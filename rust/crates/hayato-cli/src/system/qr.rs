@@ -564,8 +564,8 @@ impl Screen for QrScreen {
                             "",
                             "While viewing a QR code:",
                             "  s / Ctrl+S   Save PNG to ~/Pictures/Screenshots",
-                            "  c / Ctrl+C   Copy raw payload to clipboard",
-                            "  o / Ctrl+O   Open saved PNG",
+                            "  c / Ctrl+Y   Copy raw payload to clipboard",
+                            "  o            Open saved PNG",
                         ] {
                             if ry >= r_in.bottom().saturating_sub(1) {
                                 break;
@@ -592,28 +592,40 @@ impl Screen for QrScreen {
             return Outcome::Continue;
         }
         if matches!(self.mode, QrMode::Viewing { .. }) {
+            let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+            let alt = key.modifiers.contains(KeyModifiers::ALT);
+            if ctrl && matches!(key.code, KeyCode::Char('c' | 'C')) {
+                return Outcome::Continue;
+            }
             match self.view_strip.handle(key) {
                 ActionStripEvent::Activated(id) => return self.run_view_action(id),
                 ActionStripEvent::Consumed => return Outcome::Consumed,
                 ActionStripEvent::Ignored => {}
             }
-            let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
             match key.code {
-                KeyCode::Char('s') | KeyCode::Char('S')
-                    if !key.modifiers.contains(KeyModifiers::ALT) =>
-                {
+                KeyCode::Char('s' | 'S') if !alt => {
                     return self.run_view_action("save");
                 }
-                KeyCode::Char('y') | KeyCode::Char('Y') if ctrl => {
+                KeyCode::Char('y' | 'Y') if ctrl && !alt => {
                     return self.run_view_action("copy");
                 }
-                KeyCode::Char('c') | KeyCode::Char('C') if !ctrl => {
+                KeyCode::Char('c' | 'C') if !ctrl && !alt => {
                     return self.run_view_action("copy");
                 }
-                KeyCode::Char('o') | KeyCode::Char('O') => {
+                KeyCode::Char('o' | 'O') if !ctrl && !alt => {
                     return self.run_view_action("open");
                 }
-                KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') if !ctrl => {
+                KeyCode::Esc | KeyCode::Enter => {
+                    let is_direct = matches!(self.mode, QrMode::Viewing { direct: true, .. });
+                    if is_direct {
+                        return Outcome::Done(hayato_ui::app::exit::OK);
+                    }
+                    self.mode = QrMode::Menu;
+                    self.status = "Enter shows the code \u{00b7} Escape closes".to_string();
+                    self.sync_chrome();
+                    return Outcome::Consumed;
+                }
+                KeyCode::Char('q') if !ctrl && !alt => {
                     let is_direct = matches!(self.mode, QrMode::Viewing { direct: true, .. });
                     if is_direct {
                         return Outcome::Done(hayato_ui::app::exit::OK);

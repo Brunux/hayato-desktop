@@ -1855,35 +1855,81 @@ impl Screen for DisplayScreen {
             }
         }
 
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let plain = !ctrl && !alt;
         match key.code {
             KeyCode::Esc => Outcome::Done(hayato_ui::app::exit::ESCAPE),
-            KeyCode::Up | KeyCode::Char('k') => {
+            KeyCode::Up => {
                 if self.cursor > 0 {
                     self.cursor -= 1;
                 }
                 Outcome::Consumed
             }
-            KeyCode::Down | KeyCode::Char('j') => {
+            KeyCode::Char('k') if plain => {
+                if self.cursor > 0 {
+                    self.cursor -= 1;
+                }
+                Outcome::Consumed
+            }
+            KeyCode::Char('p') if ctrl && !alt => {
+                if self.cursor > 0 {
+                    self.cursor -= 1;
+                }
+                Outcome::Consumed
+            }
+            KeyCode::Down => {
                 if self.cursor + 1 < self.controls.len() {
                     self.cursor += 1;
                 }
                 Outcome::Consumed
             }
-            KeyCode::Left | KeyCode::Char('h') => {
-                if let Some(&ctrl) = self.controls.get(self.cursor) {
-                    self.adjust_row(ctrl, -1);
+            KeyCode::Char('j') if plain => {
+                if self.cursor + 1 < self.controls.len() {
+                    self.cursor += 1;
                 }
                 Outcome::Consumed
             }
-            KeyCode::Right | KeyCode::Char('l') => {
-                if let Some(&ctrl) = self.controls.get(self.cursor) {
-                    self.adjust_row(ctrl, 1);
+            KeyCode::Char('n') if ctrl && !alt => {
+                if self.cursor + 1 < self.controls.len() {
+                    self.cursor += 1;
                 }
                 Outcome::Consumed
             }
-            KeyCode::Enter | KeyCode::Char(' ') => {
-                if let Some(&ctrl) = self.controls.get(self.cursor) {
-                    self.activate_row(ctrl)
+            KeyCode::Left => {
+                if let Some(&ctrl_row) = self.controls.get(self.cursor) {
+                    self.adjust_row(ctrl_row, -1);
+                }
+                Outcome::Consumed
+            }
+            KeyCode::Char('h') if plain => {
+                if let Some(&ctrl_row) = self.controls.get(self.cursor) {
+                    self.adjust_row(ctrl_row, -1);
+                }
+                Outcome::Consumed
+            }
+            KeyCode::Right => {
+                if let Some(&ctrl_row) = self.controls.get(self.cursor) {
+                    self.adjust_row(ctrl_row, 1);
+                }
+                Outcome::Consumed
+            }
+            KeyCode::Char('l') if plain => {
+                if let Some(&ctrl_row) = self.controls.get(self.cursor) {
+                    self.adjust_row(ctrl_row, 1);
+                }
+                Outcome::Consumed
+            }
+            KeyCode::Enter => {
+                if let Some(&ctrl_row) = self.controls.get(self.cursor) {
+                    self.activate_row(ctrl_row)
+                } else {
+                    Outcome::Continue
+                }
+            }
+            KeyCode::Char(' ') if plain => {
+                if let Some(&ctrl_row) = self.controls.get(self.cursor) {
+                    self.activate_row(ctrl_row)
                 } else {
                     Outcome::Continue
                 }

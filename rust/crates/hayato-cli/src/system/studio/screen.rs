@@ -173,7 +173,7 @@ impl StudioScreen {
                     .unwrap_or_default();
                 self.last_snap = Some(path);
                 self.recent = scan_recent();
-                self.status_line = format!("Snapped {name} · Ctrl+S shares · Enter opens");
+                self.status_line = format!("Snapped {name} · ^S shares · ^O opens folder");
             }
             Err(e) => {
                 self.status_line = format!("Snap failed: {e}");
@@ -678,6 +678,11 @@ impl Screen for StudioScreen {
         if key.kind != KeyEventKind::Press {
             return Outcome::Continue;
         }
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        if ctrl && matches!(key.code, KeyCode::Char('c' | 'C')) {
+            return Outcome::Continue;
+        }
         if let StudioPhase::ConfirmDelete { path, confirm } = &mut self.phase {
             match confirm.handle(key) {
                 ConfirmAction::Chosen(1) => {
@@ -736,54 +741,83 @@ impl Screen for StudioScreen {
             }
         }
 
+        let plain = !ctrl && !alt;
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         match key.code {
             KeyCode::Esc => return Outcome::Done(hayato_ui::app::exit::ESCAPE),
-            KeyCode::Char('1') => {
+            KeyCode::Tab if plain && !shift => {
+                self.mode = match self.mode {
+                    StudioMode::Screen => StudioMode::Webcam,
+                    StudioMode::Webcam => StudioMode::Photo,
+                    StudioMode::Photo => StudioMode::Screen,
+                };
+                self.sync_chrome();
+                return Outcome::Consumed;
+            }
+            KeyCode::BackTab => {
+                self.mode = match self.mode {
+                    StudioMode::Screen => StudioMode::Photo,
+                    StudioMode::Webcam => StudioMode::Screen,
+                    StudioMode::Photo => StudioMode::Webcam,
+                };
+                self.sync_chrome();
+                return Outcome::Consumed;
+            }
+            KeyCode::Tab if plain && shift => {
+                self.mode = match self.mode {
+                    StudioMode::Screen => StudioMode::Photo,
+                    StudioMode::Webcam => StudioMode::Screen,
+                    StudioMode::Photo => StudioMode::Webcam,
+                };
+                self.sync_chrome();
+                return Outcome::Consumed;
+            }
+            KeyCode::Char('1') if plain => {
                 self.mode = StudioMode::Screen;
                 self.sync_chrome();
                 return Outcome::Consumed;
             }
-            KeyCode::Char('2') => {
+            KeyCode::Char('2') if plain => {
                 self.mode = StudioMode::Webcam;
                 self.sync_chrome();
                 return Outcome::Consumed;
             }
-            KeyCode::Char('3') => {
+            KeyCode::Char('3') if plain => {
                 self.mode = StudioMode::Photo;
                 self.sync_chrome();
                 return Outcome::Consumed;
             }
-            KeyCode::Char('r') => {
+            KeyCode::Char('r') if plain => {
                 self.options.quality = self.options.quality.cycle();
                 self.save_opts();
                 return Outcome::Consumed;
             }
-            KeyCode::Char('a') => {
+            KeyCode::Char('a') if plain => {
                 self.options.audio = self.options.audio.cycle();
                 self.save_opts();
                 return Outcome::Consumed;
             }
-            KeyCode::Char('w') => {
+            KeyCode::Char('w') if plain => {
                 self.options.webcam = !self.options.webcam;
                 self.save_opts();
                 return Outcome::Consumed;
             }
-            KeyCode::Char('c') => {
+            KeyCode::Char('c') if plain => {
                 self.options.corner = self.options.corner.cycle();
                 self.save_opts();
                 return Outcome::Consumed;
             }
-            KeyCode::Char('z') => {
+            KeyCode::Char('z') if plain => {
                 self.options.pip_size = self.options.pip_size.cycle();
                 self.save_opts();
                 return Outcome::Consumed;
             }
-            KeyCode::Char('s') => {
+            KeyCode::Char('s') if plain => {
                 self.options.sticky = !self.options.sticky;
                 self.save_opts();
                 return Outcome::Consumed;
             }
-            KeyCode::Char('m') => {
+            KeyCode::Char('m') if plain => {
                 self.options.mirror = !self.options.mirror;
                 self.save_opts();
                 if self.viewfinder_pid.is_some() {
@@ -791,7 +825,7 @@ impl Screen for StudioScreen {
                 }
                 return Outcome::Consumed;
             }
-            KeyCode::Char('t') => {
+            KeyCode::Char('t') if plain => {
                 if self.mode == StudioMode::Photo {
                     self.options.timer_secs = match self.options.timer_secs {
                         0 => 3,
@@ -804,11 +838,11 @@ impl Screen for StudioScreen {
                 }
                 return Outcome::Consumed;
             }
-            KeyCode::Char('v') if self.mode == StudioMode::Photo => {
+            KeyCode::Char('v') if plain && self.mode == StudioMode::Photo => {
                 self.toggle_viewfinder(design.reduced_motion());
                 return Outcome::Consumed;
             }
-            KeyCode::Char('d') if self.mode == StudioMode::Photo => {
+            KeyCode::Char('d') if plain && self.mode == StudioMode::Photo => {
                 let target = self.last_snap.clone().or_else(|| {
                     self.recent
                         .iter()
@@ -830,7 +864,36 @@ impl Screen for StudioScreen {
                 }
                 return Outcome::Consumed;
             }
-            KeyCode::Enter | KeyCode::Char(' ') => match self.mode {
+            KeyCode::Enter => match self.mode {
+                StudioMode::Screen => {
+                    self.save_opts();
+                    if let Some(pid) = self.viewfinder_pid.take() {
+                        super::stop_pid_if_comm(pid, &["mpv"]);
+                    }
+                    super::trigger_start("screen", self.area);
+                    return Outcome::Done(hayato_ui::app::exit::OK);
+                }
+                StudioMode::Webcam => {
+                    self.save_opts();
+                    if let Some(pid) = self.viewfinder_pid.take() {
+                        super::stop_pid_if_comm(pid, &["mpv"]);
+                    }
+                    super::trigger_start("webcam", false);
+                    return Outcome::Done(hayato_ui::app::exit::OK);
+                }
+                StudioMode::Photo => {
+                    if self.options.timer_secs > 0 {
+                        self.phase = StudioPhase::Countdown {
+                            remaining: self.options.timer_secs,
+                            started: Instant::now(),
+                        };
+                    } else {
+                        self.do_snap();
+                    }
+                    return Outcome::Consumed;
+                }
+            },
+            KeyCode::Char(' ') if plain => match self.mode {
                 StudioMode::Screen => {
                     self.save_opts();
                     if let Some(pid) = self.viewfinder_pid.take() {

@@ -2192,15 +2192,15 @@ if [ -r "$HOME/.config/waybar/style.css" ]; then
 		warn "style.css has no #custom-vnc.control: remote control looks like a read-only view"
 fi
 if [ -r "$HOME/.config/waybar/config.jsonc" ]; then
-	grep -qs 'hayato sysmon --bar' "$HOME/.config/waybar/config.jsonc" &&
-		ok "the bar hosts live system telemetry on the H_ brand (custom/brand)" ||
-		warn "waybar config.jsonc does not wire hayato sysmon --bar onto custom/brand"
+	grep -qs '"custom/sysmon"' "$HOME/.config/waybar/config.jsonc" &&
+		ok "the bar carries the system monitor indicator (custom/sysmon)" ||
+		warn "waybar config.jsonc has no custom/sysmon indicator beside the clock"
 fi
 if [ -r "$HOME/.config/waybar/style.css" ]; then
-	grep -qs '#custom-brand.warn' "$HOME/.config/waybar/style.css" &&
-		grep -qs '#custom-brand.critical' "$HOME/.config/waybar/style.css" &&
-		ok "style.css styles custom/brand warning and critical pressure states (H only)" ||
-		warn "style.css lacks #custom-brand.warn/.critical (run \`hayato theme set\`)"
+	grep -qs '#custom-sysmon.warn' "$HOME/.config/waybar/style.css" &&
+		grep -qs '#custom-sysmon.critical' "$HOME/.config/waybar/style.css" &&
+		ok "style.css styles custom/sysmon warning and critical pressure states" ||
+		warn "style.css lacks #custom-sysmon.warn/.critical (run \`hayato theme set\`)"
 fi
 if command -v hayato >/dev/null 2>&1; then
 	_sysmon_json=$(hayato sysmon --bar 2>/dev/null || true)

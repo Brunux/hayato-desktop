@@ -1177,6 +1177,11 @@ impl Screen for ExportSetupScreen {
         if key.kind != KeyEventKind::Press {
             return Outcome::Continue;
         }
+        if key.modifiers.contains(KeyModifiers::CONTROL)
+            && matches!(key.code, KeyCode::Char('c' | 'C'))
+        {
+            return Outcome::Continue;
+        }
         match key.code {
             KeyCode::Esc => return Outcome::Done(hayato_ui::app::exit::ESCAPE),
             KeyCode::BackTab => {

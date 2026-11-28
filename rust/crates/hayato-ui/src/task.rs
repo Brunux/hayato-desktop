@@ -27,7 +27,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ratatui::buffer::Buffer;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use unicode_width::UnicodeWidthStr;
@@ -1326,9 +1326,13 @@ impl Screen for TaskView {
             return Outcome::Continue;
         }
 
+        let plain = !key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+
         // The failure's own words, on the clipboard: the reason a person opens
         // a failed task is usually to paste it somewhere.
-        if self.task.state == TaskState::Failed && key.code == KeyCode::Char('c') {
+        if plain && self.task.state == TaskState::Failed && key.code == KeyCode::Char('c') {
             let text = self
                 .task
                 .error_line
@@ -1344,7 +1348,7 @@ impl Screen for TaskView {
         }
 
         match key.code {
-            KeyCode::Char('s') | KeyCode::Char('S') => {
+            KeyCode::Char('s' | 'S') if plain => {
                 if self.task.child.is_some() {
                     // This view owns the child (a test or a runner): stop it.
                     self.task.stop();
@@ -1355,14 +1359,13 @@ impl Screen for TaskView {
                 self.update_keybar();
                 Outcome::Continue
             }
-            KeyCode::Char('l') | KeyCode::Char('L') => {
+            KeyCode::Char('l' | 'L') if plain => {
                 self.log_focused = !self.log_focused;
                 self.update_keybar();
                 Outcome::Continue
             }
-            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('Q') => {
-                Outcome::Done(crate::app::exit::ESCAPE)
-            }
+            KeyCode::Esc => Outcome::Done(crate::app::exit::ESCAPE),
+            KeyCode::Char('q' | 'Q') if plain => Outcome::Done(crate::app::exit::ESCAPE),
             KeyCode::Enter
                 if matches!(
                     self.task.state,

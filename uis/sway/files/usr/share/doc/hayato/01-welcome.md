@@ -26,8 +26,9 @@ On first boot, `hayato-welcome` opens the **Personal Setup Assistant** (`hayato 
 | **7. Privacy** | Local-only vs. Cloud AI posture, clipboard history toggle & wipe, default microphone mute, USB auto-mount, and notification / DND settings |
 | **8. Protection** | Encrypted profile backup (`hayato-profile`), full bare-metal system image backup (`backup-system.sh`), boot-type recovery guidance, auxiliary swap, and free space cleanup |
 
-Useful CLI flags:
+Useful navigation & CLI flags:
 
+* **Steps & Actions:** `Tab` / `Right` / `l` / `]` advances (wrapping 8→1) and `Shift+Tab` / `Left` / `h` / `[` goes back (1→8); `1`–`8` jumps directly; `Up`/`Down`/`j`/`k`/`Ctrl+P`/`Ctrl+N` or mouse wheel scrolls rows; `Enter`/`Space` runs the selected action; `d` marks the step done, `s` skips it, `f` finishes first-run setup, and `Esc` pauses without losing progress (`q` is reserved for closing external previews such as the camera window).
 * `hayato menu setup --step <name>` — jump straight to a step (`welcome`, `security`, `connectivity`, `personalization`, `hardware`, `software`, `privacy`, `protection`).
 * `hayato menu setup --status` — print a one-line progress summary (`X/8 steps done`).
 * `hayato menu welcome --briefing` — open the classic 4-tab Mission Briefing reference card.

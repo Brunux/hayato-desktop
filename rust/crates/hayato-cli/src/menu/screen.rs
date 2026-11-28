@@ -645,6 +645,10 @@ impl Screen for MenuScreen {
                 // With no agent, Enter is the Agents menu: the only thing this
                 // window can do that changes the answer.
                 if self.setup.agent.is_none() {
+                    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+                    if ctrl && matches!(key.code, KeyCode::Char('c' | 'C')) {
+                        return Outcome::Continue;
+                    }
                     match key.code {
                         KeyCode::Enter => {
                             self.chosen = Some(Picked::Run {
@@ -948,26 +952,50 @@ impl Answer {
                 },
             };
         }
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let plain = !ctrl && !alt;
         match key.code {
-            KeyCode::Esc | KeyCode::Char('q') => {
+            KeyCode::Esc => Outcome::Done(if self.state() == Some(TaskState::Done) {
+                OK
+            } else {
+                ESCAPE
+            }),
+            KeyCode::Char('q') if plain => {
                 Outcome::Done(if self.state() == Some(TaskState::Done) {
                     OK
                 } else {
                     ESCAPE
                 })
             }
-            KeyCode::Char('c') if self.state() == Some(TaskState::Done) => {
+            KeyCode::Char('c') if plain && self.state() == Some(TaskState::Done) => {
                 self.message = Some(match hayato_ui::card::copy_to_clipboard(&self.text()) {
                     Ok(()) => "Copied to the clipboard".to_string(),
                     Err(_) => "Could not copy: wl-copy did not take it".to_string(),
                 });
                 Outcome::Continue
             }
-            KeyCode::Up | KeyCode::Char('k') => {
+            KeyCode::Up => {
                 self.scroll = self.scroll.saturating_sub(1);
                 Outcome::Continue
             }
-            KeyCode::Down | KeyCode::Char('j') => {
+            KeyCode::Char('k') if plain => {
+                self.scroll = self.scroll.saturating_sub(1);
+                Outcome::Continue
+            }
+            KeyCode::Char('p') if ctrl && !alt => {
+                self.scroll = self.scroll.saturating_sub(1);
+                Outcome::Continue
+            }
+            KeyCode::Down => {
+                self.scroll = (self.scroll + 1).min(self.wrapped.len().saturating_sub(1));
+                Outcome::Continue
+            }
+            KeyCode::Char('j') if plain => {
+                self.scroll = (self.scroll + 1).min(self.wrapped.len().saturating_sub(1));
+                Outcome::Continue
+            }
+            KeyCode::Char('n') if ctrl && !alt => {
                 self.scroll = (self.scroll + 1).min(self.wrapped.len().saturating_sub(1));
                 Outcome::Continue
             }

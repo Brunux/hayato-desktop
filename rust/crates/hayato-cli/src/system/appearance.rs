@@ -673,7 +673,7 @@ impl BarModules {
 
     fn center_modules(self) -> &'static [&'static str] {
         match self {
-            Self::Full | Self::Compact | Self::Minimal => &["clock"],
+            Self::Full | Self::Compact | Self::Minimal => &["clock", "custom/sysmon"],
         }
     }
 

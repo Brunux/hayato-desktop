@@ -90,6 +90,7 @@ tooltip label {
 #custom-busy,
 #custom-rec,
 #custom-cassette,
+#custom-sysmon,
 #privacy,
 #custom-updates,
 #tray,
@@ -151,6 +152,16 @@ tooltip label {
     color: {{ accent }};
 }
 
+/* System monitor icon beside the clock: muted `dim` at rest (matching the
+   coffee cup when auto-sleep is enabled) and `accent` on pointer hover. */
+#custom-sysmon {
+    color: {{ dim }};
+}
+
+#custom-sysmon:hover {
+    color: {{ accent }};
+}
+
 /* The battery icon stays in the reading colour above 5% and switches to the
    readable warning colour when discharging at <= 5%. */
 #battery.critical:not(.charging) {
@@ -206,11 +217,13 @@ tooltip label {
 #custom-keyboard-layout.empty,
 #custom-vnc.empty,
 #custom-vpn.empty,
-#custom-drives.empty {
+#custom-drives.empty,
+#custom-sysmon.empty {
     padding: 0;
     margin: 0;
     border: none;
     background: transparent;
+    background-image: none;
 }
 
 #custom-cassette.playing {
@@ -221,6 +234,57 @@ tooltip label {
 #custom-cassette.paused {
     color: {{ dim }};
 }
+
+#custom-cassette.playing,
+#custom-cassette.paused {
+    background-size: 100% 2px;
+    background-repeat: no-repeat;
+    background-position: bottom;
+}
+
+#custom-cassette.playing.p0 { background-image: linear-gradient(to right, rgba({{ border:rgb }}, 0.35), rgba({{ border:rgb }}, 0.35)); }
+#custom-cassette.playing.p5 { background-image: linear-gradient(to right, {{ accent }} 5%, rgba({{ border:rgb }}, 0.35) 5%); }
+#custom-cassette.playing.p10 { background-image: linear-gradient(to right, {{ accent }} 10%, rgba({{ border:rgb }}, 0.35) 10%); }
+#custom-cassette.playing.p15 { background-image: linear-gradient(to right, {{ accent }} 15%, rgba({{ border:rgb }}, 0.35) 15%); }
+#custom-cassette.playing.p20 { background-image: linear-gradient(to right, {{ accent }} 20%, rgba({{ border:rgb }}, 0.35) 20%); }
+#custom-cassette.playing.p25 { background-image: linear-gradient(to right, {{ accent }} 25%, rgba({{ border:rgb }}, 0.35) 25%); }
+#custom-cassette.playing.p30 { background-image: linear-gradient(to right, {{ accent }} 30%, rgba({{ border:rgb }}, 0.35) 30%); }
+#custom-cassette.playing.p35 { background-image: linear-gradient(to right, {{ accent }} 35%, rgba({{ border:rgb }}, 0.35) 35%); }
+#custom-cassette.playing.p40 { background-image: linear-gradient(to right, {{ accent }} 40%, rgba({{ border:rgb }}, 0.35) 40%); }
+#custom-cassette.playing.p45 { background-image: linear-gradient(to right, {{ accent }} 45%, rgba({{ border:rgb }}, 0.35) 45%); }
+#custom-cassette.playing.p50 { background-image: linear-gradient(to right, {{ accent }} 50%, rgba({{ border:rgb }}, 0.35) 50%); }
+#custom-cassette.playing.p55 { background-image: linear-gradient(to right, {{ accent }} 55%, rgba({{ border:rgb }}, 0.35) 55%); }
+#custom-cassette.playing.p60 { background-image: linear-gradient(to right, {{ accent }} 60%, rgba({{ border:rgb }}, 0.35) 60%); }
+#custom-cassette.playing.p65 { background-image: linear-gradient(to right, {{ accent }} 65%, rgba({{ border:rgb }}, 0.35) 65%); }
+#custom-cassette.playing.p70 { background-image: linear-gradient(to right, {{ accent }} 70%, rgba({{ border:rgb }}, 0.35) 70%); }
+#custom-cassette.playing.p75 { background-image: linear-gradient(to right, {{ accent }} 75%, rgba({{ border:rgb }}, 0.35) 75%); }
+#custom-cassette.playing.p80 { background-image: linear-gradient(to right, {{ accent }} 80%, rgba({{ border:rgb }}, 0.35) 80%); }
+#custom-cassette.playing.p85 { background-image: linear-gradient(to right, {{ accent }} 85%, rgba({{ border:rgb }}, 0.35) 85%); }
+#custom-cassette.playing.p90 { background-image: linear-gradient(to right, {{ accent }} 90%, rgba({{ border:rgb }}, 0.35) 90%); }
+#custom-cassette.playing.p95 { background-image: linear-gradient(to right, {{ accent }} 95%, rgba({{ border:rgb }}, 0.35) 95%); }
+#custom-cassette.playing.p100 { background-image: linear-gradient(to right, {{ accent }}, {{ accent }}); }
+
+#custom-cassette.paused.p0 { background-image: linear-gradient(to right, rgba({{ border:rgb }}, 0.35), rgba({{ border:rgb }}, 0.35)); }
+#custom-cassette.paused.p5 { background-image: linear-gradient(to right, {{ dim }} 5%, rgba({{ border:rgb }}, 0.35) 5%); }
+#custom-cassette.paused.p10 { background-image: linear-gradient(to right, {{ dim }} 10%, rgba({{ border:rgb }}, 0.35) 10%); }
+#custom-cassette.paused.p15 { background-image: linear-gradient(to right, {{ dim }} 15%, rgba({{ border:rgb }}, 0.35) 15%); }
+#custom-cassette.paused.p20 { background-image: linear-gradient(to right, {{ dim }} 20%, rgba({{ border:rgb }}, 0.35) 20%); }
+#custom-cassette.paused.p25 { background-image: linear-gradient(to right, {{ dim }} 25%, rgba({{ border:rgb }}, 0.35) 25%); }
+#custom-cassette.paused.p30 { background-image: linear-gradient(to right, {{ dim }} 30%, rgba({{ border:rgb }}, 0.35) 30%); }
+#custom-cassette.paused.p35 { background-image: linear-gradient(to right, {{ dim }} 35%, rgba({{ border:rgb }}, 0.35) 35%); }
+#custom-cassette.paused.p40 { background-image: linear-gradient(to right, {{ dim }} 40%, rgba({{ border:rgb }}, 0.35) 40%); }
+#custom-cassette.paused.p45 { background-image: linear-gradient(to right, {{ dim }} 45%, rgba({{ border:rgb }}, 0.35) 45%); }
+#custom-cassette.paused.p50 { background-image: linear-gradient(to right, {{ dim }} 50%, rgba({{ border:rgb }}, 0.35) 50%); }
+#custom-cassette.paused.p55 { background-image: linear-gradient(to right, {{ dim }} 55%, rgba({{ border:rgb }}, 0.35) 55%); }
+#custom-cassette.paused.p60 { background-image: linear-gradient(to right, {{ dim }} 60%, rgba({{ border:rgb }}, 0.35) 60%); }
+#custom-cassette.paused.p65 { background-image: linear-gradient(to right, {{ dim }} 65%, rgba({{ border:rgb }}, 0.35) 65%); }
+#custom-cassette.paused.p70 { background-image: linear-gradient(to right, {{ dim }} 70%, rgba({{ border:rgb }}, 0.35) 70%); }
+#custom-cassette.paused.p75 { background-image: linear-gradient(to right, {{ dim }} 75%, rgba({{ border:rgb }}, 0.35) 75%); }
+#custom-cassette.paused.p80 { background-image: linear-gradient(to right, {{ dim }} 80%, rgba({{ border:rgb }}, 0.35) 80%); }
+#custom-cassette.paused.p85 { background-image: linear-gradient(to right, {{ dim }} 85%, rgba({{ border:rgb }}, 0.35) 85%); }
+#custom-cassette.paused.p90 { background-image: linear-gradient(to right, {{ dim }} 90%, rgba({{ border:rgb }}, 0.35) 90%); }
+#custom-cassette.paused.p95 { background-image: linear-gradient(to right, {{ dim }} 95%, rgba({{ border:rgb }}, 0.35) 95%); }
+#custom-cassette.paused.p100 { background-image: linear-gradient(to right, {{ dim }}, {{ dim }}); }
 
 /* Studio recording icon: 0px when idle (.empty), pulsing danger glyph when live. */
 @keyframes hayato-rec-pulse {
@@ -242,13 +306,13 @@ tooltip label {
     font-weight: 700;
 }
 
-/* Brand `H` hosts live sysmon telemetry: only `H` switches to warn/critical
-   pressure colours while `_` (`#custom-brand-dot`) keeps the accent colour. */
-#custom-brand.warn {
+/* System monitor attention states (>= 90% CPU/RAM/disk): the glyph takes the
+   warn/danger text colour, paired with an explicit status word in the tooltip. */
+#custom-sysmon.warn {
     color: {{ warn_text }};
 }
 
-#custom-brand.critical {
+#custom-sysmon.critical {
     color: {{ danger_text }};
 }
 

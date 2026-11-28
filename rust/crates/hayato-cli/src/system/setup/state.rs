@@ -119,6 +119,15 @@ impl StepId {
             .checked_sub(1)
             .and_then(|i| Self::ALL.get(i).copied())
     }
+
+    pub fn next_wrap(self) -> Self {
+        Self::ALL[(self.index() + 1) % Self::ALL.len()]
+    }
+
+    pub fn prev_wrap(self) -> Self {
+        let len = Self::ALL.len();
+        Self::ALL[(self.index() + len - 1) % len]
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -301,8 +301,8 @@ impl ClipScreen {
 
     fn build_rows(&mut self) {
         self.strip.set_items(vec![
-            ActionItem::new("share", "^Y", "Share").glyph(Glyph::Qr),
-            ActionItem::new("save", "^S", "Save img").glyph(Glyph::Image),
+            ActionItem::new("share", "^S", "Share").glyph(Glyph::Qr),
+            ActionItem::new("save", "^W", "Save img").glyph(Glyph::Image),
             ActionItem::new("wipe", "^X", format!("Clear ({})", self.entries.len()))
                 .glyph(Glyph::Trash),
         ]);
@@ -891,6 +891,12 @@ impl Screen for ClipScreen {
             return Outcome::Continue;
         }
 
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        if ctrl && matches!(key.code, KeyCode::Char('c' | 'C')) {
+            return Outcome::Continue;
+        }
+
         if let ClipMode::ConfirmWipe(confirm) = &mut self.mode {
             match confirm.handle(key) {
                 ConfirmAction::Chosen(1) => {
@@ -905,26 +911,26 @@ impl Screen for ClipScreen {
             return Outcome::Consumed;
         }
 
-        if key.code == KeyCode::Tab {
+        if key.code == KeyCode::Tab && !ctrl && !alt {
             self.cycle_kind_filter(1);
             return Outcome::Consumed;
         }
-        if key.code == KeyCode::BackTab {
+        if key.code == KeyCode::BackTab && !ctrl && !alt {
             self.cycle_kind_filter(-1);
             return Outcome::Consumed;
         }
 
-        if key.code == KeyCode::Right && self.list.filter().is_empty() {
+        if key.code == KeyCode::Right && !ctrl && !alt && self.list.filter().is_empty() {
             self.cycle_kind_filter(1);
             return Outcome::Consumed;
         }
-        if key.code == KeyCode::Left && self.list.filter().is_empty() {
+        if key.code == KeyCode::Left && !ctrl && !alt && self.list.filter().is_empty() {
             self.cycle_kind_filter(-1);
             return Outcome::Consumed;
         }
-        if key.modifiers.contains(KeyModifiers::CONTROL) {
+        if ctrl && !alt {
             match key.code {
-                KeyCode::Char('s') | KeyCode::Char('S') => {
+                KeyCode::Char('s' | 'S' | 'y' | 'Y') => {
                     return self.run_strip_action("share");
                 }
                 KeyCode::Char('w') | KeyCode::Char('W') => {

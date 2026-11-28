@@ -18,7 +18,7 @@ use hayato_ui::widgets::{
     ActionItem, ActionStrip, ActionStripEvent, Header, Input, InputAction, KeyHint, ListAction,
     ListState, Row, draw_card_with, draw_filter_bar, put, put_trunc,
 };
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 
@@ -845,6 +845,14 @@ impl Screen for GreeterSettingsScreen {
     }
 
     fn key(&mut self, key: KeyEvent, design: &Design) -> Outcome {
+        if key.kind != KeyEventKind::Press {
+            return Outcome::Continue;
+        }
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        if ctrl && matches!(key.code, KeyCode::Char('c' | 'C')) {
+            return Outcome::Continue;
+        }
         match self.mode {
             SettingsMode::ThemePicker => {
                 let h = self.picker_height.get().max(1);
@@ -974,28 +982,11 @@ impl Screen for GreeterSettingsScreen {
                 _ => Outcome::Consumed,
             },
             SettingsMode::Main => {
-                let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-                if ctrl && key.code == KeyCode::Char('p') {
+                if ctrl && matches!(key.code, KeyCode::Char('p' | 'P')) {
                     return self.trigger_strip_action("preview");
                 }
-                if ctrl && key.code == KeyCode::Char('r') {
+                if ctrl && matches!(key.code, KeyCode::Char('r' | 'R')) {
                     return self.trigger_strip_action("reset");
-                }
-                if key.code == KeyCode::Esc {
-                    return Outcome::Done(1);
-                }
-                if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
-                    self.focus = match self.focus {
-                        Focus::List => {
-                            self.strip.set_focused(true);
-                            Focus::Strip
-                        }
-                        Focus::Strip => {
-                            self.strip.set_focused(false);
-                            Focus::List
-                        }
-                    };
-                    return Outcome::Consumed;
                 }
                 if self.focus == Focus::Strip {
                     match self.strip.handle(key) {
@@ -1013,7 +1004,23 @@ impl Screen for GreeterSettingsScreen {
                         ActionStripEvent::Ignored => {}
                     }
                 }
-                if self.focus == Focus::List && key.code == KeyCode::Char(' ') {
+                if key.code == KeyCode::Esc {
+                    return Outcome::Done(1);
+                }
+                if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
+                    self.focus = match self.focus {
+                        Focus::List => {
+                            self.strip.set_focused(true);
+                            Focus::Strip
+                        }
+                        Focus::Strip => {
+                            self.strip.set_focused(false);
+                            Focus::List
+                        }
+                    };
+                    return Outcome::Consumed;
+                }
+                if self.focus == Focus::List && !ctrl && !alt && key.code == KeyCode::Char(' ') {
                     return self.activate_selected_row();
                 }
                 let h = self.list_height.get().max(1);

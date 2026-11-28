@@ -260,19 +260,22 @@ fn format_time(secs: u64) -> String {
     format!("{:02}:{:02}", secs / 60, secs % 60)
 }
 
+fn progress_bucket(position_secs: u64, duration_secs: u64) -> u64 {
+    position_secs
+        .min(duration_secs)
+        .saturating_mul(100)
+        .checked_div(duration_secs)
+        .map_or(0, |pct| (pct / 5 * 5).min(100))
+}
+
 fn bar_json_from(now: Option<&NowPlayingFile>) -> String {
     let Some(now) = now.filter(|n| n.state != PlayState::Stopped && !n.title.is_empty()) else {
         return r#"{"class":"empty"}"#.to_string();
     };
-    let state_word = if now.state == PlayState::Playing {
-        "PLAYING"
+    let (icon, state_word, class) = if now.state == PlayState::Playing {
+        ("\u{f001}", "PLAYING", "playing")
     } else {
-        "PAUSED"
-    };
-    let icon = if now.state == PlayState::Playing {
-        "\u{f001}"
-    } else {
-        "\u{f04c}"
+        ("\u{00b7}", "PAUSED", "paused")
     };
     let short_title = if now.title.chars().count() > 20 {
         format!("{}…", now.title.chars().take(19).collect::<String>())
@@ -285,22 +288,18 @@ fn bar_json_from(now: Option<&NowPlayingFile>) -> String {
          <span alpha='45%'>│</span> <span alpha='60%'>TRK</span>  {}\n\
          <span alpha='45%'>│</span> <span alpha='60%'>ART</span>  {}\n\
          <span alpha='45%'>│</span> <span alpha='60%'>SRC</span>  {} · {} / {}\n\
-         <span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] toggle · [RMB] pause · [SCR] prev/next</span>",
+         <span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] pause · [RMB] toggle · [SCR] next/prev</span>",
         escape_pango(&now.title),
         escape_pango(&now.artist),
         escape_pango(&now.codec_label),
         format_time(now.position_secs),
         format_time(now.duration_secs),
     );
-    let class = if now.state == PlayState::Playing {
-        "playing"
-    } else {
-        "paused"
-    };
+    let pct_class = format!("p{}", progress_bucket(now.position_secs, now.duration_secs));
     serde_json::json!({
         "text": text,
         "tooltip": tooltip,
-        "class": class,
+        "class": [class, pct_class],
     })
     .to_string()
 }
@@ -339,19 +338,22 @@ mod tests {
         let mut playing = sample_now(PlayState::Playing, "A Very Long Track Name & <Title>");
         playing.artist = "Artist & Co".to_string();
         let v: serde_json::Value = serde_json::from_str(&bar_json_from(Some(&playing))).unwrap();
-        assert_eq!(v["class"], "playing");
+        assert_eq!(v["class"], serde_json::json!(["playing", "p5"]));
         let text = v["text"].as_str().unwrap();
         assert!(text.starts_with("\u{f001} "));
         assert!(text.ends_with('…'));
         assert_eq!(text.chars().count(), 2 + 20);
         let tip = v["tooltip"].as_str().unwrap();
         assert!(tip.contains("CASSETTE // PLAYING"));
-        assert!(tip.contains("[LMB] toggle · [RMB] pause · [SCR] prev/next"));
+        assert!(tip.contains("[LMB] pause · [RMB] toggle · [SCR] next/prev"));
 
         let paused = sample_now(PlayState::Paused, "Short");
         let vp: serde_json::Value = serde_json::from_str(&bar_json_from(Some(&paused))).unwrap();
-        assert_eq!(vp["class"], "paused");
-        assert_eq!(vp["text"], "\u{f04c} Short");
+        assert_eq!(vp["class"], serde_json::json!(["paused", "p5"]));
+        assert_eq!(vp["text"], "\u{00b7} Short");
+
+        assert_eq!(progress_bucket(0, 0), 0);
+        assert_eq!(progress_bucket(150, 120), 100);
     }
 
     #[test]

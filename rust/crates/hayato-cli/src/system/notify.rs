@@ -380,6 +380,11 @@ impl Screen for NotifyScreen {
         if key.kind != KeyEventKind::Press {
             return Outcome::Continue;
         }
+        if key.modifiers.contains(KeyModifiers::CONTROL)
+            && matches!(key.code, KeyCode::Char('c' | 'C'))
+        {
+            return Outcome::Continue;
+        }
         if let NotifyMode::ConfirmDismiss(confirm) = &mut self.mode {
             match confirm.handle(key) {
                 ConfirmAction::Chosen(1) => {

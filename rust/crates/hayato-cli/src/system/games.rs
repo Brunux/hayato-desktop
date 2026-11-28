@@ -822,30 +822,66 @@ impl GamesScreen {
     }
 
     fn options_key(&mut self, key: KeyEvent) -> Outcome {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let plain = !ctrl && !alt;
+        if ctrl && matches!(key.code, KeyCode::Char('c' | 'C')) {
+            return Outcome::Continue;
+        }
         let row = match &self.mode {
             Mode::Options(state) => state.row,
             _ => return Outcome::Continue,
         };
         match key.code {
-            KeyCode::Up | KeyCode::Char('k') => {
+            KeyCode::Up => {
                 if let Mode::Options(state) = &mut self.mode {
                     state.row = (row + OPTION_ROWS - 1) % OPTION_ROWS;
                 }
                 Outcome::Consumed
             }
-            KeyCode::Down | KeyCode::Char('j') => {
+            KeyCode::Char('k') if plain => {
+                if let Mode::Options(state) = &mut self.mode {
+                    state.row = (row + OPTION_ROWS - 1) % OPTION_ROWS;
+                }
+                Outcome::Consumed
+            }
+            KeyCode::Char('p') if ctrl && !alt => {
+                if let Mode::Options(state) = &mut self.mode {
+                    state.row = (row + OPTION_ROWS - 1) % OPTION_ROWS;
+                }
+                Outcome::Consumed
+            }
+            KeyCode::Down => {
                 if let Mode::Options(state) = &mut self.mode {
                     state.row = (row + 1) % OPTION_ROWS;
                 }
                 Outcome::Consumed
             }
-            KeyCode::Left | KeyCode::Char('h') => {
+            KeyCode::Char('j') if plain => {
+                if let Mode::Options(state) = &mut self.mode {
+                    state.row = (row + 1) % OPTION_ROWS;
+                }
+                Outcome::Consumed
+            }
+            KeyCode::Char('n') if ctrl && !alt => {
+                if let Mode::Options(state) = &mut self.mode {
+                    state.row = (row + 1) % OPTION_ROWS;
+                }
+                Outcome::Consumed
+            }
+            KeyCode::Left => {
                 if row + 1 < OPTION_ROWS {
                     self.cycle_option(row, -1);
                 }
                 Outcome::Consumed
             }
-            KeyCode::Right | KeyCode::Char('l') | KeyCode::Enter | KeyCode::Char(' ') => {
+            KeyCode::Char('h') if plain => {
+                if row + 1 < OPTION_ROWS {
+                    self.cycle_option(row, -1);
+                }
+                Outcome::Consumed
+            }
+            KeyCode::Right | KeyCode::Enter => {
                 if row + 1 == OPTION_ROWS {
                     self.open_controller();
                 } else {
@@ -853,7 +889,19 @@ impl GamesScreen {
                 }
                 Outcome::Consumed
             }
-            KeyCode::Esc | KeyCode::Char('o') | KeyCode::Char('q') => {
+            KeyCode::Char('l' | ' ') if plain => {
+                if row + 1 == OPTION_ROWS {
+                    self.open_controller();
+                } else {
+                    self.cycle_option(row, 1);
+                }
+                Outcome::Consumed
+            }
+            KeyCode::Esc => {
+                self.mode = Mode::Library;
+                Outcome::Consumed
+            }
+            KeyCode::Char('o' | 'q') if plain => {
                 self.mode = Mode::Library;
                 Outcome::Consumed
             }
@@ -862,18 +910,25 @@ impl GamesScreen {
     }
 
     fn manual_key(&mut self, key: KeyEvent) -> Outcome {
-        if matches!(
-            key.code,
-            KeyCode::Esc | KeyCode::Char('m') | KeyCode::Char('q')
-        ) {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let plain = !ctrl && !alt;
+        if ctrl && matches!(key.code, KeyCode::Char('c' | 'C')) {
+            return Outcome::Continue;
+        }
+        if key.code == KeyCode::Esc || (plain && matches!(key.code, KeyCode::Char('m' | 'q'))) {
             self.mode = Mode::Library;
             return Outcome::Consumed;
         }
         if let Mode::Manual(manual) = &mut self.mode {
             let page = i32::from(manual.height.saturating_sub(1)).max(1);
             match key.code {
-                KeyCode::Up | KeyCode::Char('k') => manual.scroll_by(-1),
-                KeyCode::Down | KeyCode::Char('j') => manual.scroll_by(1),
+                KeyCode::Up => manual.scroll_by(-1),
+                KeyCode::Char('k') if plain => manual.scroll_by(-1),
+                KeyCode::Char('p') if ctrl && !alt => manual.scroll_by(-1),
+                KeyCode::Down => manual.scroll_by(1),
+                KeyCode::Char('j') if plain => manual.scroll_by(1),
+                KeyCode::Char('n') if ctrl && !alt => manual.scroll_by(1),
                 KeyCode::PageUp => manual.scroll_by(-page),
                 KeyCode::PageDown => manual.scroll_by(page),
                 KeyCode::Home => manual.home(),

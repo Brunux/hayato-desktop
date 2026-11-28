@@ -792,74 +792,126 @@ impl Screen for AboutScreen {
                 let _ = self.list.handle(key, rows_height, design);
                 Outcome::Continue
             }
-            AboutMode::Detail => match key.code {
-                KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('h') | KeyCode::Left => {
-                    self.view_mode = AboutMode::List;
-                    Outcome::Consumed
-                }
-                KeyCode::Char('c') => {
-                    let _ = std::process::Command::new("wl-copy")
-                        .arg(&self.content)
-                        .stdin(std::process::Stdio::null())
-                        .stdout(std::process::Stdio::null())
-                        .stderr(std::process::Stdio::null())
-                        .status();
-                    self.status_note = Some(format!("Copied {} to clipboard", self.detail_title));
-                    Outcome::Consumed
-                }
-                KeyCode::Char('y') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                    let _ = std::process::Command::new("wl-copy")
-                        .arg(&self.content)
-                        .stdin(std::process::Stdio::null())
-                        .stdout(std::process::Stdio::null())
-                        .stderr(std::process::Stdio::null())
-                        .status();
-                    self.status_note = Some(format!("Copied {} to clipboard", self.detail_title));
-                    Outcome::Consumed
-                }
-                KeyCode::Up | KeyCode::Char('k') => {
-                    let scroll = self.content_scroll.get();
-                    if scroll > 0 {
-                        self.content_scroll.set(scroll - 1);
+            AboutMode::Detail => {
+                let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+                let alt = key.modifiers.contains(KeyModifiers::ALT);
+                let plain = !ctrl && !alt;
+                match key.code {
+                    KeyCode::Esc | KeyCode::Left => {
+                        self.view_mode = AboutMode::List;
+                        Outcome::Consumed
                     }
-                    Outcome::Consumed
-                }
-                KeyCode::PageDown | KeyCode::Char(' ') => {
-                    let scroll = self.content_scroll.get() as usize;
-                    let max = self.content_lines.len().saturating_sub(1);
-                    let next = (scroll + 15).min(max).min(u16::MAX as usize);
-                    self.content_scroll.set(next as u16);
-                    Outcome::Consumed
-                }
-                KeyCode::PageUp | KeyCode::Char('b') => {
-                    self.content_scroll
-                        .set(self.content_scroll.get().saturating_sub(15));
-                    Outcome::Consumed
-                }
-                KeyCode::Home | KeyCode::Char('g') => {
-                    self.content_scroll.set(0);
-                    Outcome::Consumed
-                }
-                KeyCode::End | KeyCode::Char('G') => {
-                    let max = self
-                        .content_lines
-                        .len()
-                        .saturating_sub(1)
-                        .min(u16::MAX as usize);
-                    self.content_scroll.set(max as u16);
-                    Outcome::Consumed
-                }
-                KeyCode::Down | KeyCode::Char('j') => {
-                    let scroll = self.content_scroll.get() as usize;
-                    let total = self.content_lines.len();
-                    if scroll + 1 < total {
+                    KeyCode::Char('q' | 'h') if plain => {
+                        self.view_mode = AboutMode::List;
+                        Outcome::Consumed
+                    }
+                    KeyCode::Char('c') if plain => {
+                        let _ = std::process::Command::new("wl-copy")
+                            .arg(&self.content)
+                            .stdin(std::process::Stdio::null())
+                            .stdout(std::process::Stdio::null())
+                            .stderr(std::process::Stdio::null())
+                            .status();
+                        self.status_note =
+                            Some(format!("Copied {} to clipboard", self.detail_title));
+                        Outcome::Consumed
+                    }
+                    KeyCode::Char('y') if ctrl && !alt => {
+                        let _ = std::process::Command::new("wl-copy")
+                            .arg(&self.content)
+                            .stdin(std::process::Stdio::null())
+                            .stdout(std::process::Stdio::null())
+                            .stderr(std::process::Stdio::null())
+                            .status();
+                        self.status_note =
+                            Some(format!("Copied {} to clipboard", self.detail_title));
+                        Outcome::Consumed
+                    }
+                    KeyCode::Up => {
+                        let scroll = self.content_scroll.get();
+                        if scroll > 0 {
+                            self.content_scroll.set(scroll - 1);
+                        }
+                        Outcome::Consumed
+                    }
+                    KeyCode::Char('k') if plain => {
+                        let scroll = self.content_scroll.get();
+                        if scroll > 0 {
+                            self.content_scroll.set(scroll - 1);
+                        }
+                        Outcome::Consumed
+                    }
+                    KeyCode::PageDown => {
+                        let scroll = self.content_scroll.get() as usize;
+                        let max = self.content_lines.len().saturating_sub(1);
+                        let next = (scroll + 15).min(max).min(u16::MAX as usize);
+                        self.content_scroll.set(next as u16);
+                        Outcome::Consumed
+                    }
+                    KeyCode::Char(' ') if plain => {
+                        let scroll = self.content_scroll.get() as usize;
+                        let max = self.content_lines.len().saturating_sub(1);
+                        let next = (scroll + 15).min(max).min(u16::MAX as usize);
+                        self.content_scroll.set(next as u16);
+                        Outcome::Consumed
+                    }
+                    KeyCode::PageUp => {
                         self.content_scroll
-                            .set((scroll + 1).min(u16::MAX as usize) as u16);
+                            .set(self.content_scroll.get().saturating_sub(15));
+                        Outcome::Consumed
                     }
-                    Outcome::Consumed
+                    KeyCode::Char('b') if plain => {
+                        self.content_scroll
+                            .set(self.content_scroll.get().saturating_sub(15));
+                        Outcome::Consumed
+                    }
+                    KeyCode::Home => {
+                        self.content_scroll.set(0);
+                        Outcome::Consumed
+                    }
+                    KeyCode::Char('g') if plain => {
+                        self.content_scroll.set(0);
+                        Outcome::Consumed
+                    }
+                    KeyCode::End => {
+                        let max = self
+                            .content_lines
+                            .len()
+                            .saturating_sub(1)
+                            .min(u16::MAX as usize);
+                        self.content_scroll.set(max as u16);
+                        Outcome::Consumed
+                    }
+                    KeyCode::Char('G') if plain => {
+                        let max = self
+                            .content_lines
+                            .len()
+                            .saturating_sub(1)
+                            .min(u16::MAX as usize);
+                        self.content_scroll.set(max as u16);
+                        Outcome::Consumed
+                    }
+                    KeyCode::Down => {
+                        let scroll = self.content_scroll.get() as usize;
+                        let total = self.content_lines.len();
+                        if scroll + 1 < total {
+                            self.content_scroll
+                                .set((scroll + 1).min(u16::MAX as usize) as u16);
+                        }
+                        Outcome::Consumed
+                    }
+                    KeyCode::Char('j') if plain => {
+                        let scroll = self.content_scroll.get() as usize;
+                        let total = self.content_lines.len();
+                        if scroll + 1 < total {
+                            self.content_scroll
+                                .set((scroll + 1).min(u16::MAX as usize) as u16);
+                        }
+                        Outcome::Consumed
+                    }
+                    _ => Outcome::Continue,
                 }
-                _ => Outcome::Continue,
-            },
+            }
         }
     }
 
@@ -880,6 +932,7 @@ impl Screen for AboutScreen {
                 self.trigger_strip_action(id);
                 return Outcome::Consumed;
             }
+            self.strip.set_focused(false);
             self.list.set_cursor(row);
             if let Some(index) = self.list.selected_index() {
                 if let Some(action) = self.facts.get(index).and_then(|f| f.action.clone()) {

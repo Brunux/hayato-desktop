@@ -20,7 +20,7 @@ use hayato_ui::{
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::buffer::Buffer;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 
@@ -1211,45 +1211,81 @@ impl Screen for WelcomeScreen {
         if key.kind != KeyEventKind::Press {
             return Outcome::Continue;
         }
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
         match key.code {
-            KeyCode::Esc | KeyCode::Char('q') => {
+            KeyCode::Esc => {
                 self.pending_launch = Some(LaunchAction::EnterDesktop);
                 Outcome::Done(0)
             }
-            KeyCode::Char('1') => {
+            KeyCode::Char('q') if !ctrl && !alt => {
+                self.pending_launch = Some(LaunchAction::EnterDesktop);
+                Outcome::Done(0)
+            }
+            KeyCode::Char('1') if !ctrl && !alt => {
                 self.tab = WelcomeTab::Boot;
                 Outcome::Consumed
             }
-            KeyCode::Char('2') => {
+            KeyCode::Char('2') if !ctrl && !alt => {
                 self.tab = WelcomeTab::Hotkeys;
                 Outcome::Consumed
             }
-            KeyCode::Char('3') => {
+            KeyCode::Char('3') if !ctrl && !alt => {
                 self.tab = WelcomeTab::Tools;
                 Outcome::Consumed
             }
-            KeyCode::Char('4') => {
+            KeyCode::Char('4') if !ctrl && !alt => {
                 self.tab = WelcomeTab::Launchpad;
                 Outcome::Consumed
             }
-            KeyCode::Tab | KeyCode::Right | KeyCode::Char('l') => {
+            KeyCode::Tab | KeyCode::Right if !ctrl && !alt => {
+                if key.modifiers.contains(KeyModifiers::SHIFT) {
+                    self.tab = self.tab.prev();
+                } else {
+                    self.tab = self.tab.next();
+                }
+                Outcome::Consumed
+            }
+            KeyCode::Char('l') if !ctrl && !alt => {
                 self.tab = self.tab.next();
                 Outcome::Consumed
             }
-            KeyCode::BackTab | KeyCode::Left | KeyCode::Char('h') => {
+            KeyCode::BackTab | KeyCode::Left if !ctrl && !alt => {
                 self.tab = self.tab.prev();
                 Outcome::Consumed
             }
-            KeyCode::Down | KeyCode::Char('j') if self.tab == WelcomeTab::Launchpad => {
+            KeyCode::Char('h') if !ctrl && !alt => {
+                self.tab = self.tab.prev();
+                Outcome::Consumed
+            }
+            KeyCode::Down if self.tab == WelcomeTab::Launchpad && !ctrl && !alt => {
                 self.launchpad_idx = (self.launchpad_idx + 1) % LaunchAction::ALL.len();
                 Outcome::Consumed
             }
-            KeyCode::Up | KeyCode::Char('k') if self.tab == WelcomeTab::Launchpad => {
+            KeyCode::Char('j') if self.tab == WelcomeTab::Launchpad && !ctrl && !alt => {
+                self.launchpad_idx = (self.launchpad_idx + 1) % LaunchAction::ALL.len();
+                Outcome::Consumed
+            }
+            KeyCode::Up if self.tab == WelcomeTab::Launchpad && !ctrl && !alt => {
                 self.launchpad_idx =
                     (self.launchpad_idx + LaunchAction::ALL.len() - 1) % LaunchAction::ALL.len();
                 Outcome::Consumed
             }
-            KeyCode::Enter | KeyCode::Char(' ') => {
+            KeyCode::Char('k') if self.tab == WelcomeTab::Launchpad && !ctrl && !alt => {
+                self.launchpad_idx =
+                    (self.launchpad_idx + LaunchAction::ALL.len() - 1) % LaunchAction::ALL.len();
+                Outcome::Consumed
+            }
+            KeyCode::Enter => {
+                if self.tab == WelcomeTab::Launchpad {
+                    self.pending_launch = Some(LaunchAction::ALL[self.launchpad_idx]);
+                    Outcome::Done(0)
+                } else {
+                    self.tab = self.tab.next();
+                    Outcome::Consumed
+                }
+            }
+            KeyCode::Char(' ') if !ctrl && !alt => {
                 if self.tab == WelcomeTab::Launchpad {
                     self.pending_launch = Some(LaunchAction::ALL[self.launchpad_idx]);
                     Outcome::Done(0)
@@ -1279,11 +1315,19 @@ impl Screen for WelcomeScreen {
 
         // Launchpad button hit-test when on Tab 4.
         if self.tab == WelcomeTab::Launchpad {
+            let footer_h = u16::from(area.height >= 12);
+            let content_bottom = area.bottom().saturating_sub(footer_h);
+            let inner_x0 = area.x.saturating_add(1);
+            let inner_x1 = area.right().saturating_sub(1);
+            if x < inner_x0 || x >= inner_x1 || y >= content_bottom {
+                return None;
+            }
             let (start_y, stride) = Self::launchpad_layout(area, design.density());
             let row_h = if stride >= 3 { 2 } else { 1 };
             for i in 0..LaunchAction::ALL.len() {
                 let ry = start_y.saturating_add((i as u16) * stride);
-                if y >= ry && y < ry.saturating_add(row_h) {
+                let r_bottom = ry.saturating_add(row_h).min(content_bottom);
+                if y >= ry && y < r_bottom {
                     return Some(LAUNCH_HIT_BASE + i);
                 }
             }
@@ -1293,7 +1337,7 @@ impl Screen for WelcomeScreen {
 
     fn click(&mut self, row: Option<usize>) -> Outcome {
         let Some(id) = row else {
-            return Outcome::Consumed;
+            return Outcome::Continue;
         };
         if id < WelcomeTab::ALL.len() {
             self.tab = WelcomeTab::from_index(id);

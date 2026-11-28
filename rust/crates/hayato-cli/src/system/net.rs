@@ -1064,9 +1064,15 @@ impl Screen for NetScreen {
         if key.kind != KeyEventKind::Press {
             return Outcome::Continue;
         }
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let plain = !ctrl && !alt;
+        if ctrl && matches!(key.code, KeyCode::Char('c' | 'C')) {
+            return Outcome::Continue;
+        }
         match &mut self.mode {
             NetMode::WifiQr { payload, .. } => match key.code {
-                KeyCode::Char('s') | KeyCode::Char('S') => {
+                KeyCode::Char('s' | 'S') if plain => {
                     match super::qr::save_qr_png(payload, "wifi-qr") {
                         Ok(path) => {
                             let name = path
@@ -1090,7 +1096,7 @@ impl Screen for NetScreen {
                     self.sync_chrome();
                     Outcome::Consumed
                 }
-                KeyCode::Char('o') | KeyCode::Char('O') => {
+                KeyCode::Char('o' | 'O') if plain => {
                     let target = super::qr::save_qr_png(payload, "wifi-qr")
                         .unwrap_or_else(|_| super::qr::qr_target_dir());
                     crate::system::spawn_detached(&format!("exec xdg-open '{}'", target.display()));
@@ -1099,7 +1105,7 @@ impl Screen for NetScreen {
                     self.sync_chrome();
                     Outcome::Consumed
                 }
-                KeyCode::Char('c') | KeyCode::Char('C') => {
+                KeyCode::Char('c' | 'C') if plain => {
                     if let Ok(mut child) = Command::new("wl-copy")
                         .stdin(Stdio::piped())
                         .stdout(Stdio::null())
@@ -1116,7 +1122,13 @@ impl Screen for NetScreen {
                     self.sync_chrome();
                     Outcome::Consumed
                 }
-                KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => {
+                KeyCode::Esc | KeyCode::Enter => {
+                    self.mode = NetMode::List;
+                    self.runner.clear_status();
+                    self.sync_chrome();
+                    Outcome::Consumed
+                }
+                KeyCode::Char('q') if plain => {
                     self.mode = NetMode::List;
                     self.runner.clear_status();
                     self.sync_chrome();

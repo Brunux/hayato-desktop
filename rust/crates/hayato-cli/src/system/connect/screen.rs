@@ -1613,6 +1613,10 @@ impl Screen for ConnectScreen {
             return Outcome::Continue;
         }
 
+        if ctrl && matches!(key.code, KeyCode::Char('c' | 'C')) {
+            return Outcome::Continue;
+        }
+
         // Modal phases first
         if matches!(self.phase, ConnectPhase::AuthorizePeer { .. }) {
             let quick = if !ctrl {
@@ -1997,7 +2001,8 @@ impl Screen for ConnectScreen {
             return Outcome::Consumed;
         }
         self.list.set_cursor(r);
-        if let Some(Some(act)) = self.actions.get(r).cloned() {
+        let idx = self.list.selected_index().unwrap_or(r);
+        if let Some(Some(act)) = self.actions.get(idx).cloned() {
             return self.activate_row_action(act);
         }
         Outcome::Consumed
