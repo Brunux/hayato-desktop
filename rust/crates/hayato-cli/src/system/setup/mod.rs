@@ -917,7 +917,7 @@ impl SetupScreen {
                     "Alert: pre-built image default password detected — change it below."
                         .to_string()
                 } else {
-                    "Account password configured · sudo is passwordless for admin tasks."
+                    "Account password configured · admin tasks ask for it once per window."
                         .to_string()
                 },
             ],
@@ -1626,6 +1626,20 @@ fn run_delegate(
                 return Ok(());
             }
             if let Some(script) = bundles::build_install_script(&ids) {
+                // The script's `sudo -n` runs on the primed timestamp.
+                if script.contains("sudo -n") {
+                    let req = crate::system::privileged::PrivRequest::new(
+                        "Setup",
+                        "Install the selected bundles",
+                        "Installing software changes the system for every user.",
+                    )
+                    .run("apt-get update")
+                    .run("apt-get install --no-install-recommends …");
+                    if let Err(refusal) = crate::system::privileged::ensure(&req) {
+                        screen.set_status(ColorRole::Warn, refusal.message());
+                        return Ok(());
+                    }
+                }
                 if run_interactive_cmd(terminal, "sh", &["-c", &script]) {
                     screen.selected_bundles.clear();
                     screen
@@ -1643,6 +1657,16 @@ fn run_delegate(
         }
         DelegateAction::SystemBackup(mp) => match backup::validate_system_backup_target(&mp) {
             Ok(target) => {
+                let req = crate::system::privileged::PrivRequest::new(
+                    "Setup",
+                    format!("Back up the system to {}", target.display()),
+                    "A system backup reads every file, so it needs administrator rights.",
+                )
+                .run("backup-system.sh");
+                if let Err(refusal) = crate::system::privileged::ensure(&req) {
+                    screen.set_status(ColorRole::Warn, refusal.message());
+                    return Ok(());
+                }
                 let cmd = format!(
                     "sudo -n /usr/libexec/hayato/backup-system.sh \"{}\"; rc=$?; echo; read -r -p 'Press Enter to return...' _; exit $rc",
                     target.display()

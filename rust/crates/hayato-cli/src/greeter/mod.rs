@@ -500,8 +500,8 @@ pub fn load_greeter_config(path: &Path) -> GreeterConfig {
         .unwrap_or_default()
 }
 
-/// Save [`GreeterConfig`] to `path`, using passwordless `sudo -n` if `path` is
-/// system-owned (such as `/etc/hayato/greeter.toml`).
+/// Save [`GreeterConfig`] to `path`, through the shared admin gate and
+/// `sudo -n` if `path` is system-owned (such as `/etc/hayato/greeter.toml`).
 pub fn save_greeter_config(path: &Path, cfg: &GreeterConfig) -> Result<(), String> {
     let body = format_greeter_config(cfg);
     if hayato_theme::store::write_atomic(path, &body).is_ok() {
@@ -530,6 +530,18 @@ pub fn save_greeter_config(path: &Path, cfg: &GreeterConfig) -> Result<(), Strin
         tmp.flush().map_err(|e| format!("flush temp config: {e}"))?;
     }
 
+    // System-owned: root through the shared admin card (invariant 31), then
+    // the unchanged `sudo -n install`.
+    let req = crate::system::privileged::PrivRequest::new(
+        "Greeter settings",
+        "Save the login screen settings",
+        "The login screen is shared by every user of this computer.",
+    )
+    .run(format!("install -m 0644 {}", path.display()));
+    if let Err(refusal) = crate::system::privileged::ensure(&req) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(refusal.message());
+    }
     let status = Command::new("sudo")
         .args([
             "-n", "install", "-D", "-m", "0644", "-o", "root", "-g", "root",

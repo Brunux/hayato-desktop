@@ -51,6 +51,14 @@ pub fn set(locale: &str) -> Result<(), String> {
     if locale.is_empty() || locale.contains(char::is_whitespace) {
         return Err("that is not a locale name".to_string());
     }
+    let req = super::privileged::PrivRequest::new(
+        "Settings",
+        format!("Set the language to {locale}"),
+        "The system language is shared by every user (it applies at the next login).",
+    )
+    .run(format!("localectl set-locale LANG={locale}"))
+    .run(format!("locale-gen {locale}"));
+    super::privileged::ensure(&req)?;
     run_cached(&["localectl", "set-locale", &format!("LANG={locale}")])?;
     // Debian keeps locale generation separate. A missing helper is not fatal:
     // the locale is still selected, and a later login can generate it.

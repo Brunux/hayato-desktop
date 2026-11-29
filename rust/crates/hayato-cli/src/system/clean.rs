@@ -257,6 +257,29 @@ impl CleanScreen {
             CleanTarget::Journal => "Vacuuming systemd journal to 100 MB\u{2026}",
             CleanTarget::AllSafe => "Cleaning trash, thumbnails, APT & journal\u{2026}",
         };
+        // The APT cache and the journal are root's: prime sudo on the UI thread
+        // before the runner starts (its closure only uses `sudo -n`).
+        let root_steps: &[&str] = match target {
+            CleanTarget::Apt => &["apt-get clean"],
+            CleanTarget::Journal => &["journalctl --vacuum-size=100M"],
+            CleanTarget::AllSafe => &["apt-get clean", "journalctl --vacuum-size=100M"],
+            CleanTarget::Trash | CleanTarget::Thumbnails => &[],
+        };
+        if !root_steps.is_empty() {
+            let req = super::privileged::PrivRequest::new(
+                "Free space",
+                label.trim_end_matches('\u{2026}'),
+                "The package cache and the system journal belong to the system.",
+            )
+            .runs(root_steps.iter().map(|s| s.to_string()).collect());
+            if let Err(refusal) = super::privileged::ensure(&req) {
+                // "Clean all safe" still empties the trash and thumbnails.
+                if !matches!(target, CleanTarget::AllSafe) {
+                    self.runner.set_persistent_error(refusal.message());
+                    return;
+                }
+            }
+        }
         let before = self
             .rec
             .as_ref()

@@ -647,6 +647,15 @@ pub fn menu(
         format!("Wait for kernel partition node {part}"),
         format!("Write {fs} filesystem (label {LABEL})"),
     ];
+    let req = super::privileged::PrivRequest::new(
+        "Format a disk",
+        format!("Format {dev} as {fs}"),
+        "Formatting erases everything on this disk. It needs administrator rights.",
+    )
+    .runs(step_labels.clone());
+    if !super::privileged::ensure_flow(&req)? {
+        return Ok(1);
+    }
     let task = Task::start_steps(
         &tag,
         format!("Format {dev} ({fs})"),

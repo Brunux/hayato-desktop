@@ -133,6 +133,10 @@ fn a_sudo_argv_starts_with_dash_n_outside_the_gate() {
             if !(before.ends_with('[') || before.ends_with('(')) {
                 continue;
             }
+            // `for name in ["sudo", "audio"]` is a list of names, not argv.
+            if before.ends_with(" in [") {
+                continue;
+            }
             seen += 1;
             if next_literal(&code, end) != Some("-n") {
                 let line = code[..start].lines().count();

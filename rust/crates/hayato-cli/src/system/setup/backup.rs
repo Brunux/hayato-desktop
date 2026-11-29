@@ -48,6 +48,17 @@ pub fn toggle_ufw(currently_active: bool) -> Result<String, String> {
     } else {
         "enable"
     };
+    let req = crate::system::privileged::PrivRequest::new(
+        "Setup",
+        if currently_active {
+            "Turn off the firewall"
+        } else {
+            "Turn on the firewall"
+        },
+        "The firewall protects the whole computer, for every user.",
+    )
+    .run(format!("ufw --force {action}"));
+    crate::system::privileged::ensure(&req)?;
     let out = Command::new("sudo")
         .args(["-n", "ufw", "--force", action])
         .stdin(Stdio::null())

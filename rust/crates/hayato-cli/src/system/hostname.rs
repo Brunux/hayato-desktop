@@ -19,6 +19,14 @@ pub fn current() -> String {
 pub fn set(name: &str) -> Result<(), String> {
     let name = name.trim();
     validate_hostname(name).map_err(str::to_string)?;
+    let req = super::privileged::PrivRequest::new(
+        "Settings",
+        format!("Rename this computer to {name}"),
+        "The computer's name is a system setting, shared by every user.",
+    )
+    .run(format!("hostnamectl set-hostname {name}"))
+    .run("sed -i /etc/hosts");
+    super::privileged::ensure(&req)?;
     run_cached(&["hostnamectl", "set-hostname", name])?;
     // Keep the local host entry in step. A missing line is not an error: the
     // hostname itself is already written.

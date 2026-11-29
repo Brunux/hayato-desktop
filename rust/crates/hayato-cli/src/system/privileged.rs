@@ -313,6 +313,24 @@ fn run_gate(mut gate: PrivGate) -> Result<(), Refusal> {
     std::process::exit(hayato_ui::app::exit::ESCAPE);
 }
 
+/// [`ensure`], then [`run_cached`]: the one-call form for a blocking site on
+/// the UI thread. A refusal becomes its sentence.
+pub fn gated(req: &PrivRequest, argv: &[&str]) -> Result<String, String> {
+    ensure(req)?;
+    run_cached(argv)
+}
+
+/// [`ensure`] for a menu flow that returns `Result<i32, Failure>`: `Ok(true)`
+/// to go on, `Ok(false)` when the person cancelled (the flow just returns),
+/// and the failure card for every other refusal.
+pub fn ensure_flow(req: &PrivRequest) -> Result<bool, crate::Failure> {
+    match ensure(req) {
+        Ok(()) => Ok(true),
+        Err(Refusal::Denied(Denial::Cancelled)) => Ok(false),
+        Err(refusal) => Err(crate::Failure::new(req.surface.clone(), refusal.message())),
+    }
+}
+
 /// Headless / CLI entry: ensure root for `req`, then run `argv` through the
 /// primed timestamp.
 pub fn run(argv: &[&str], req: &PrivRequest) -> Outcome {

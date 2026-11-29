@@ -155,5 +155,6 @@ notify "Hibernating to $SWAP_DEV"
 # enough swap space" is the same to a person as the key doing nothing. It replaces
 # the "Hibernating to" card, which is the right order - the last card says what
 # actually happened.
-_out=$(sudo -n systemctl hibernate 2>&1) ||
+# logind lets the active session hibernate; no sudo (invariant 31).
+_out=$(systemctl hibernate 2>&1) ||
 	refuse "systemd refused to hibernate: ${_out:-no reason given}"

@@ -14,7 +14,7 @@ use std::time::Duration;
 use hayato_ui::widgets::{Confirm, ConfirmAction, put, put_trunc};
 use hayato_ui::{
     BodyCtx, ColorRole, Design, Glyph, Header, Input, KeyHint, ListAction, ListState, Outcome, Row,
-    Screen, Task, TaskView, TextStyle, draw_card, draw_empty, draw_filter_bar,
+    Screen, TaskView, TextStyle, draw_card, draw_empty, draw_filter_bar,
 };
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -23,6 +23,7 @@ use ratatui::style::{Modifier, Style};
 
 use crate::system::missing;
 use crate::system::pkg_guard::{self, Verdict};
+use crate::system::privileged;
 
 /// A package entry.
 #[derive(Clone, Debug)]
@@ -532,14 +533,17 @@ impl PkgScreen {
     fn run_install(&mut self, name: &str) {
         let tag = format!("pkg-install-{}", std::process::id());
         let cmd = pkg_guard::install_argv(name);
-        if let Ok(task) = Task::start_steps(
-            &tag,
+        let labels = vec![format!("apt-get install -y --no-install-recommends {name}")];
+        let req = privileged::PrivRequest::new(
+            "Packages",
             format!("Install {name}"),
-            vec![format!("apt-get install -y --no-install-recommends {name}")],
-            false,
-            vec![cmd],
-        ) {
-            self.stage = PkgStage::Installing(Box::new(TaskView::new(task)));
+            "Package changes apply to the whole system, for every user.",
+        )
+        .runs(labels.clone());
+        if let Ok(view) =
+            privileged::start_task(&req, &tag, format!("Install {name}"), labels, false, vec![cmd])
+        {
+            self.stage = PkgStage::Installing(Box::new(view));
         }
     }
 
@@ -554,14 +558,17 @@ impl PkgScreen {
             "-y".to_string(),
             name.to_string(),
         ];
-        if let Ok(task) = Task::start_steps(
-            &tag,
+        let labels = vec![format!("apt-get remove -y {name}")];
+        let req = privileged::PrivRequest::new(
+            "Packages",
             format!("Remove {name}"),
-            vec![format!("apt-get remove -y {name}")],
-            false,
-            vec![cmd],
-        ) {
-            self.stage = PkgStage::Installing(Box::new(TaskView::new(task)));
+            "Package changes apply to the whole system, for every user.",
+        )
+        .runs(labels.clone());
+        if let Ok(view) =
+            privileged::start_task(&req, &tag, format!("Remove {name}"), labels, false, vec![cmd])
+        {
+            self.stage = PkgStage::Installing(Box::new(view));
         }
     }
 
@@ -573,14 +580,17 @@ impl PkgScreen {
             "apt-get".to_string(),
             "update".to_string(),
         ];
-        if let Ok(task) = Task::start_steps(
-            &tag,
+        let labels = vec!["apt-get update".to_string()];
+        let req = privileged::PrivRequest::new(
+            "Packages",
             "Update package lists",
-            vec!["apt-get update".to_string()],
-            true,
-            vec![cmd],
-        ) {
-            self.stage = PkgStage::Installing(Box::new(TaskView::new(task)));
+            "Package changes apply to the whole system, for every user.",
+        )
+        .runs(labels.clone());
+        if let Ok(view) =
+            privileged::start_task(&req, &tag, "Update package lists", labels, true, vec![cmd])
+        {
+            self.stage = PkgStage::Installing(Box::new(view));
         }
     }
 
@@ -607,17 +617,20 @@ impl PkgScreen {
                 "Dpkg::Options::=--force-confold".to_string(),
             ],
         ];
-        if let Ok(task) = Task::start_steps(
-            &tag,
-            "System package upgrade",
-            vec![
+        let labels = vec![
                 "Refresh package lists (apt-get update)".to_string(),
                 "Upgrade installed packages (apt-get full-upgrade -y)".to_string(),
-            ],
-            false,
-            steps,
-        ) {
-            self.stage = PkgStage::Installing(Box::new(TaskView::new(task)));
+            ];
+        let req = privileged::PrivRequest::new(
+            "Packages",
+            "System package upgrade",
+            "Package changes apply to the whole system, for every user.",
+        )
+        .runs(labels.clone());
+        if let Ok(view) =
+            privileged::start_task(&req, &tag, "System package upgrade", labels, false, steps)
+        {
+            self.stage = PkgStage::Installing(Box::new(view));
         }
     }
 }
