@@ -16,6 +16,8 @@ Opus, WAV, M4A/AAC) side by side.
 
 - Press **`Alt+M`** (or choose **Cassette** in `Alt+Space`) to summon Hayato Cassette.
 - Press **`Alt+M`** or **`Esc`** on the library view to hide it to Sway's scratchpad while music keeps playing.
+  Hiding does **not** quit: the process stays alive until you press `q`. The key bar shows both
+  (`Esc hide` · `q quit`), and so does the bar pill's tooltip.
 - Press **`q`** to stop playback and quit cleanly (zero background processes).
 - Press **`w`** to toggle between the full Cyberdeck (`1120×680`) and the compact **Mini HUD** (`560×300`). Your chosen size persists across Waybar clicks, `Alt+M` toggles, and restarts.
 
@@ -62,4 +64,9 @@ hardware media keys (`XF86AudioPlay`, `Next`, `Prev`) and `playerctl` control it
    **`D`** → **`E`** in the Device Picker) for 1-click pairing — or tap **`Hayato Cassette`**
    in Spotify on your phone on the same Wi-Fi. Once paired, Cassette defaults Spotify playback
    to **This Device** (`● This Device ▾`) on every launch and shuts down cleanly when closed.
+   **Nothing is advertised on the network until you do this**: Cassette announces
+   `Hayato Cassette` on the LAN (mDNS plus a listening port) only after you choose This Device
+   Audio, or on later launches once it holds This Device credentials. Signing out of Spotify
+   removes those credentials and stops the announcement. Opening Cassette just to play local
+   music never opens a LAN port.
 4. Credentials are stored strictly at `~/.config/hayato/cassette/` (`0600`).

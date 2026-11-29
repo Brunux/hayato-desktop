@@ -6,11 +6,15 @@
 //! - Cached credentials live in `~/.config/hayato/cassette/librespot/credentials.json` (`0600`).
 //! - On launch, if cached credentials exist, `Spirc` connects immediately and activates
 //!   `"Hayato Cassette"` as a `DeviceType::Chromebook` Spotify Connect receiver.
-//! - If not yet paired, Cassette:
-//!   1. Advertises `"Hayato Cassette"` via LAN Zeroconf (`librespot-discovery`) so tapping
-//!      it in any Spotify app on the same Wi-Fi pairs it automatically.
-//!   2. Supports 1-click browser PKCE pairing (`PairOAuth`) using `librespot`'s built-in
-//!      Keymaster client ID with the `streaming` scope (silent — zero stdout writes).
+//! - If not yet paired, Cassette listens on nothing. When the person picks This Device
+//!   (`PairOAuth`), it:
+//!   1. Runs 1-click browser PKCE pairing using `librespot`'s built-in Keymaster client
+//!      ID with the `streaming` scope (silent — zero stdout writes; loopback callback).
+//!   2. Starts advertising `"Hayato Cassette"` via LAN Zeroconf (`librespot-discovery`)
+//!      so tapping it in any Spotify app on the same Wi-Fi pairs it too.
+//! - The Zeroconf advert (mDNS + a TCP listener on all interfaces) runs only while
+//!   receiver credentials exist or after that explicit pick, and stops on log out
+//!   (`ClearAndDisconnect`). Browsing the library never opens a LAN listener.
 //! - On `Drop` / `Shutdown`, `Spirc::shutdown()` disconnects cleanly.
 
 use std::fs;
@@ -348,68 +352,129 @@ async fn connect_loop(
         let _ = ev_tx.send(ConnectEvent::Unpaired);
     }
 
-    // 2. Also advertise via LAN Zeroconf so any Spotify app on the Wi-Fi can pair us.
-    let mut discovery = Discovery::builder(device_id.clone(), client_id.clone())
-        .name(LOCAL_CONNECT_NAME)
-        .device_type(DeviceType::Chromebook)
-        .launch()
-        .ok();
+    // 2. LAN Zeroconf (mDNS + a TCP listener on every interface) is opt-in: it
+    //    starts only when this device already holds receiver credentials or the
+    //    person picks This Device, and stops when they are cleared. Opening
+    //    Cassette to browse the library advertises nothing on the network.
+    let mut discovery = if advertise_on_launch(cache.credentials().is_some()) {
+        launch_discovery(&device_id, &client_id)
+    } else {
+        None
+    };
 
     loop {
-        if let Some(disc) = discovery.as_mut() {
+        let wake = if let Some(disc) = discovery.as_mut() {
             tokio::select! {
-                cmd = cmd_rx.recv() => {
-                    if !handle_cmd(cmd, &mut active, &device_id, &client_id, initial_volume_pct, &cache, &tap, &pcm_active, &ev_tx).await {
-                        break;
-                    }
-                }
-                ev = disc.next() => {
-                    if let Some(creds) = ev {
-                        if let Some(old) = active.take() {
-                            old.stop();
-                        }
-                        cache.save_credentials(&creds);
-                        tighten_credentials_perms();
-                        match start_spirc(&device_id, initial_volume_pct, &cache, creds, Arc::clone(&tap), Arc::clone(&pcm_active)).await {
-                            Ok(sp) => {
-                                active = Some(sp);
-                                let _ = ev_tx.send(ConnectEvent::Ready {
-                                    device_id: device_id.clone(),
-                                });
-                                let _ = ev_tx.send(ConnectEvent::Status(
-                                    "This Device audio ready (Hayato Cassette)".into(),
-                                ));
-                            }
-                            Err(e) => {
-                                let _ = ev_tx.send(ConnectEvent::Error(e));
-                            }
-                        }
-                    }
-                }
+                cmd = cmd_rx.recv() => Wake::Cmd(cmd),
+                ev = disc.next() => match ev {
+                    Some(creds) => Wake::Paired(creds),
+                    None => Wake::DiscoveryEnded,
+                },
             }
         } else {
-            let cmd = cmd_rx.recv().await;
-            if !handle_cmd(
-                cmd,
-                &mut active,
-                &device_id,
-                &client_id,
-                initial_volume_pct,
-                &cache,
-                &tap,
-                &pcm_active,
-                &ev_tx,
-            )
-            .await
-            {
-                break;
+            Wake::Cmd(cmd_rx.recv().await)
+        };
+        let cmd = match wake {
+            Wake::Cmd(cmd) => cmd,
+            Wake::DiscoveryEnded => {
+                discovery = None;
+                continue;
             }
+            Wake::Paired(creds) => {
+                if let Some(old) = active.take() {
+                    old.stop();
+                }
+                cache.save_credentials(&creds);
+                tighten_credentials_perms();
+                match start_spirc(
+                    &device_id,
+                    initial_volume_pct,
+                    &cache,
+                    creds,
+                    Arc::clone(&tap),
+                    Arc::clone(&pcm_active),
+                )
+                .await
+                {
+                    Ok(sp) => {
+                        active = Some(sp);
+                        let _ = ev_tx.send(ConnectEvent::Ready {
+                            device_id: device_id.clone(),
+                        });
+                        let _ = ev_tx.send(ConnectEvent::Status(
+                            "This Device audio ready (Hayato Cassette)".into(),
+                        ));
+                    }
+                    Err(e) => {
+                        let _ = ev_tx.send(ConnectEvent::Error(e));
+                    }
+                }
+                continue;
+            }
+        };
+        match discovery_after(cmd.as_ref(), discovery.is_some()) {
+            DiscoveryChange::Start => discovery = launch_discovery(&device_id, &client_id),
+            DiscoveryChange::Stop => discovery = None,
+            DiscoveryChange::Keep => {}
+        }
+        if !handle_cmd(
+            cmd,
+            &mut active,
+            &device_id,
+            &client_id,
+            initial_volume_pct,
+            &cache,
+            &tap,
+            &pcm_active,
+            &ev_tx,
+        )
+        .await
+        {
+            break;
         }
     }
 
     if let Some(sp) = active.take() {
         sp.stop();
     }
+}
+
+/// What woke the receiver loop.
+enum Wake {
+    Cmd(Option<ConnectCmd>),
+    Paired(Credentials),
+    DiscoveryEnded,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum DiscoveryChange {
+    Start,
+    Stop,
+    Keep,
+}
+
+/// The LAN advert starts at launch only for a device that was already enabled
+/// as This Device (it holds receiver credentials).
+fn advertise_on_launch(has_credentials: bool) -> bool {
+    has_credentials
+}
+
+/// Picking This Device starts the LAN advert; clearing the credentials (log
+/// out) stops it. Nothing else changes it.
+fn discovery_after(cmd: Option<&ConnectCmd>, running: bool) -> DiscoveryChange {
+    match cmd {
+        Some(ConnectCmd::PairOAuth) if !running => DiscoveryChange::Start,
+        Some(ConnectCmd::ClearAndDisconnect) if running => DiscoveryChange::Stop,
+        _ => DiscoveryChange::Keep,
+    }
+}
+
+fn launch_discovery(device_id: &str, client_id: &str) -> Option<Discovery> {
+    Discovery::builder(device_id.to_string(), client_id.to_string())
+        .name(LOCAL_CONNECT_NAME)
+        .device_type(DeviceType::Chromebook)
+        .launch()
+        .ok()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -648,5 +713,24 @@ mod tests {
         assert_eq!(a, b);
         assert_eq!(a.len(), 40);
         assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn a_device_that_never_enabled_this_device_advertises_nothing() {
+        assert!(!advertise_on_launch(false));
+        assert!(advertise_on_launch(true));
+    }
+
+    #[test]
+    fn only_picking_this_device_starts_the_lan_advert() {
+        let pair = ConnectCmd::PairOAuth;
+        let clear = ConnectCmd::ClearAndDisconnect;
+        let play = ConnectCmd::Play;
+        assert_eq!(discovery_after(Some(&pair), false), DiscoveryChange::Start);
+        assert_eq!(discovery_after(Some(&pair), true), DiscoveryChange::Keep);
+        assert_eq!(discovery_after(Some(&clear), true), DiscoveryChange::Stop);
+        assert_eq!(discovery_after(Some(&clear), false), DiscoveryChange::Keep);
+        assert_eq!(discovery_after(Some(&play), false), DiscoveryChange::Keep);
+        assert_eq!(discovery_after(None, true), DiscoveryChange::Keep);
     }
 }

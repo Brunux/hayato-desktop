@@ -1489,6 +1489,7 @@ impl CassetteScreen {
                     KeyHint::new("/", "search"),
                     KeyHint::new("d", "device"),
                     KeyHint::new("Esc", "hide"),
+                    KeyHint::new("q", "quit"),
                 ],
                 Focus::RightDrawer => vec![
                     KeyHint::new("Enter", "jump"),
@@ -1505,6 +1506,7 @@ impl CassetteScreen {
                         KeyHint::new("l", "lyrics"),
                         KeyHint::new("o", "options"),
                         KeyHint::new("Esc", "hide"),
+                        KeyHint::new("q", "quit"),
                     ],
                     _ => vec![
                         KeyHint::new("Space", "play/pause"),
@@ -1514,6 +1516,7 @@ impl CassetteScreen {
                         KeyHint::new("o", "options"),
                         KeyHint::new("?", "help"),
                         KeyHint::new("Esc", "hide"),
+                        KeyHint::new("q", "quit"),
                     ],
                 },
             },
@@ -3026,7 +3029,7 @@ impl CassetteScreen {
                 ctx.buf,
                 inner.x,
                 inner.bottom().saturating_sub(1),
-                "p prev · Space play · n next · d device · w full · Esc hide",
+                "p prev · Space play · n next · d device · w full · Esc hide · q quit",
                 inner.width,
                 ctx.design.style(TextStyle::Dim),
             );

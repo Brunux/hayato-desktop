@@ -30,6 +30,11 @@ Rootfs assembly, bootloaders, image creation, and eMMC installers belong in `hay
   - `hayato-cassette`: terminal-native Cyberdeck music player (`hayato-cassette`, symlink `hayato-music`,
     `Alt+M` Sway scratchpad toggle via direct `$SWAYSOCK` `i3-ipc`, Waybar `custom/cassette` pill, `SIGUSR1`
     live theme reload, `Design::ramp` zero-alloc beat-pulse/spectrum LUTs, and `hayato_ui::pictures` Sixel art).
+    The embedded Spotify Connect receiver opens **no LAN listener** (Zeroconf mDNS + TCP) until the
+    person picks This Device or librespot credentials already exist, and drops it on log out
+    (`connect::discovery_after`, unit-tested). `Esc` hides to the scratchpad and the process lives
+    until `q`, so the key bar, the in-window status line and the `custom/cassette` tooltip all say
+    `q` quits.
   - `spike-sixel`: Sixel image preview probe.
 
 ## Enforced Architecture & Design-System Invariants
