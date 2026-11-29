@@ -29,7 +29,7 @@ use hayato_ui::{
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
 
-use crate::system::{missing, out, sudo};
+use crate::system::{missing, out, privileged::run_cached};
 
 const NEEDED: &[&str] = &["qrencode", "nmcli", "sudo"];
 
@@ -150,7 +150,7 @@ pub fn payload_wifi() -> Option<(String, String)> {
     if ssid.is_empty() {
         return None;
     }
-    let psk = sudo(&[
+    let psk = run_cached(&[
         "nmcli",
         "-s",
         "-g",

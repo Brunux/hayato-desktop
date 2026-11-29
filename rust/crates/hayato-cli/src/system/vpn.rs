@@ -27,7 +27,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 
-use super::{checked, have, out, sudo};
+use super::{checked, have, out, privileged::run_cached};
 use crate::Failure;
 
 /// What the menu needs before it offers anything.
@@ -243,7 +243,7 @@ fn enrich_profile(p: &mut VpnProfile) {
 
         if p.kind == VpnKind::WireGuard && have("wg") {
             p.endpoint = out(&["wg", "show", dev, "endpoints"])
-                .or_else(|| sudo(&["wg", "show", dev, "endpoints"]).ok())
+                .or_else(|| run_cached(&["wg", "show", dev, "endpoints"]).ok())
                 .and_then(|s| {
                     s.lines().find_map(|l| {
                         let ep = l.split_whitespace().nth(1)?;
@@ -402,7 +402,7 @@ fn nmcli_run(args: &[&str]) -> Result<String, String> {
     argv.extend_from_slice(args);
     match checked(&argv) {
         Ok(out) => Ok(out),
-        Err(first_err) => sudo(&argv).map_err(|_| first_err),
+        Err(first_err) => run_cached(&argv).map_err(|_| first_err),
     }
 }
 
@@ -1063,7 +1063,7 @@ impl TunnelForm {
 
     fn from_existing_profile(p: &VpnProfile, focus_auth: bool) -> Self {
         let raw = out(&["nmcli", "-s", "-t", "connection", "show", "uuid", &p.uuid])
-            .or_else(|| sudo(&["nmcli", "-s", "-t", "connection", "show", "uuid", &p.uuid]).ok())
+            .or_else(|| run_cached(&["nmcli", "-s", "-t", "connection", "show", "uuid", &p.uuid]).ok())
             .unwrap_or_default();
 
         match p.kind {

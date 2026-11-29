@@ -370,7 +370,7 @@ fn ensure_resume_none() {
     {
         return;
     }
-    let _ = crate::system::sudo(&[
+    let _ = crate::system::privileged::run_cached(&[
         "sh",
         "-c",
         "mkdir -p /etc/initramfs-tools/conf.d && printf 'RESUME=none\\n' >/etc/initramfs-tools/conf.d/resume",

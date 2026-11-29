@@ -16,7 +16,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 
-use super::{out, sudo};
+use super::{out, privileged::run_cached};
 
 /// What the menu needs before it offers anything.
 pub const NEEDED: &[&str] = &["systemctl", "sshd"];
@@ -453,11 +453,11 @@ pub fn menu(
                 let _ = out(&["wl-copy", cmd]);
                 status_note = Some(format!("Copied to clipboard: {cmd}"));
             }
-            "disable" => match sudo(&["systemctl", "disable", "--now", "ssh"]) {
+            "disable" => match run_cached(&["systemctl", "disable", "--now", "ssh"]) {
                 Ok(_) => status_note = Some("Disabled and stopped ssh.service".to_string()),
                 Err(e) => status_note = Some(format!("Could not disable ssh: {e}")),
             },
-            "enable" => match sudo(&["systemctl", "enable", "--now", "ssh"]) {
+            "enable" => match run_cached(&["systemctl", "enable", "--now", "ssh"]) {
                 Ok(_) => status_note = Some("Enabled and started ssh.service".to_string()),
                 Err(e) => status_note = Some(format!("Could not enable ssh: {e}")),
             },

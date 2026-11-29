@@ -280,6 +280,21 @@ fn state_log_path() -> std::path::PathBuf {
     base.join("hayato").join("state.log")
 }
 
+/// Set when something other than the running [`App`] drew on the terminal (the
+/// shared admin password card, `system::privileged::ensure`, runs its own App
+/// on the same tty while a host screen waits): the host's ratatui buffer no
+/// longer matches the screen, so its next frame must be a full repaint.
+static FULL_REDRAW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Ask the running window to repaint every cell on its next frame.
+pub fn request_full_redraw() {
+    FULL_REDRAW.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn take_full_redraw() -> bool {
+    FULL_REDRAW.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The shell: a header, the screen's body, and the keys that are not obvious.
 pub struct App<'a> {
     header: Header,
@@ -513,6 +528,9 @@ impl<'a> App<'a> {
         let mut first_frame = true;
         loop {
             self.log_phase();
+            if take_full_redraw() {
+                terminal.clear()?;
+            }
             terminal.draw(|frame| self.render(frame))?;
             if first_frame {
                 first_frame = false;

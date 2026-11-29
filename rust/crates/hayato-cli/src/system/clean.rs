@@ -23,7 +23,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 
-use super::{out, sudo};
+use super::{out, privileged::run_cached};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Reclaimable {
@@ -275,13 +275,13 @@ impl CleanScreen {
                     let _ = fs::remove_dir_all(Path::new(&home).join(".cache/thumbnails"));
                 }
                 CleanTarget::Apt => {
-                    if let Err(e) = sudo(&["apt-get", "clean"]) {
+                    if let Err(e) = run_cached(&["apt-get", "clean"]) {
                         ok = false;
                         err_msg = e;
                     }
                 }
                 CleanTarget::Journal => {
-                    if let Err(e) = sudo(&["journalctl", "--vacuum-size=100M"]) {
+                    if let Err(e) = run_cached(&["journalctl", "--vacuum-size=100M"]) {
                         ok = false;
                         err_msg = e;
                     }
@@ -290,8 +290,8 @@ impl CleanScreen {
                     let _ = fs::remove_dir_all(Path::new(&home).join(".local/share/Trash/files"));
                     let _ = fs::remove_dir_all(Path::new(&home).join(".local/share/Trash/info"));
                     let _ = fs::remove_dir_all(Path::new(&home).join(".cache/thumbnails"));
-                    let _ = sudo(&["apt-get", "clean"]);
-                    let _ = sudo(&["journalctl", "--vacuum-size=100M"]);
+                    let _ = run_cached(&["apt-get", "clean"]);
+                    let _ = run_cached(&["journalctl", "--vacuum-size=100M"]);
                 }
             }
             let rec = calculate_reclaimable();

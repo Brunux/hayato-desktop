@@ -6,7 +6,7 @@
 //! generated when `locale-gen` is present, because a name that is set but not
 //! generated gives every program a warning instead of a translated UI.
 
-use super::{out, sudo};
+use super::{out, privileged::run_cached};
 
 pub fn current() -> String {
     parse_status(&out(&["localectl", "status"]).unwrap_or_default())
@@ -51,11 +51,11 @@ pub fn set(locale: &str) -> Result<(), String> {
     if locale.is_empty() || locale.contains(char::is_whitespace) {
         return Err("that is not a locale name".to_string());
     }
-    sudo(&["localectl", "set-locale", &format!("LANG={locale}")])?;
+    run_cached(&["localectl", "set-locale", &format!("LANG={locale}")])?;
     // Debian keeps locale generation separate. A missing helper is not fatal:
     // the locale is still selected, and a later login can generate it.
     if std::path::Path::new("/usr/sbin/locale-gen").is_file() {
-        let _ = sudo(&["/usr/sbin/locale-gen", locale]);
+        let _ = run_cached(&["/usr/sbin/locale-gen", locale]);
     }
     Ok(())
 }

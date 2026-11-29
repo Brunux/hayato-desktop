@@ -14,7 +14,7 @@
 //! passwordless sudo by design, so `-n` turns a missing permission into a
 //! message instead of a prompt with nowhere to appear.
 
-use super::{checked, sudo};
+use super::{checked, privileged::run_cached};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
@@ -44,7 +44,7 @@ impl Step {
     fn run(&self) -> Result<String, String> {
         let argv: Vec<&str> = self.argv.iter().map(String::as_str).collect();
         if self.root {
-            sudo(&argv)
+            run_cached(&argv)
         } else {
             checked(&argv)
         }

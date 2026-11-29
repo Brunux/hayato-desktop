@@ -5,7 +5,7 @@
 //! installer's validator is reused, which keeps a hostname typed here subject
 //! to the same rules as one typed during installation.
 
-use super::{out, sudo};
+use super::{out, privileged::run_cached};
 use crate::installer::config::validate_hostname;
 
 pub fn current() -> String {
@@ -19,11 +19,11 @@ pub fn current() -> String {
 pub fn set(name: &str) -> Result<(), String> {
     let name = name.trim();
     validate_hostname(name).map_err(str::to_string)?;
-    sudo(&["hostnamectl", "set-hostname", name])?;
+    run_cached(&["hostnamectl", "set-hostname", name])?;
     // Keep the local host entry in step. A missing line is not an error: the
     // hostname itself is already written.
     let expression = format!("s/^127\\.0\\.1\\.1[[:space:]].*/127.0.1.1\\t{name}/");
-    let _ = sudo(&["/usr/bin/sed", "-i", &expression, "/etc/hosts"]);
+    let _ = run_cached(&["/usr/bin/sed", "-i", &expression, "/etc/hosts"]);
     Ok(())
 }
 

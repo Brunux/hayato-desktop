@@ -26,7 +26,7 @@ use ratatui::style::{Modifier, Style};
 
 use super::pick::{Picker, Question, row};
 
-use super::{checked, out, sudo};
+use super::{checked, out, privileged::run_cached};
 use crate::installer::config::validate_password;
 
 /// What the menu needs before it offers anything.
@@ -1879,7 +1879,7 @@ fn dispatch_key(
             let on = wifi_on();
             let action = if on { "off" } else { "on" };
             if checked(&["nmcli", "radio", "wifi", action]).is_err()
-                && sudo(&["nmcli", "radio", "wifi", action]).is_err()
+                && run_cached(&["nmcli", "radio", "wifi", action]).is_err()
             {
                 banner = Some(format!("Could not turn Wi-Fi radio {action}"));
             } else {
@@ -1890,7 +1890,7 @@ fn dispatch_key(
             let on = bt_on();
             let action = if on { "off" } else { "on" };
             if checked(&["bluetoothctl", "power", action]).is_err()
-                && sudo(&["bluetoothctl", "power", action]).is_err()
+                && run_cached(&["bluetoothctl", "power", action]).is_err()
             {
                 banner = Some(format!("Could not power Bluetooth controller {action}"));
             } else {
@@ -2816,7 +2816,7 @@ fn dispatch_key(
                     .unwrap_or(100);
                 let next = if cur <= 85 { "100" } else { "80" };
                 let p = path.to_string_lossy().to_string();
-                match sudo(&["sh", "-c", "printf '%s\\n' \"$1\" > \"$2\"", "sh", next, &p]) {
+                match run_cached(&["sh", "-c", "printf '%s\\n' \"$1\" > \"$2\"", "sh", next, &p]) {
                     Ok(_) => banner = Some(format!("Battery charge limit set to {next}%")),
                     Err(e) => banner = Some(format!("Could not set charge limit: {e}")),
                 }
@@ -2829,11 +2829,11 @@ fn dispatch_key(
             let _ = super::vpn::menu(terminal, design)?;
         }
         "firewall" => match firewall_enabled() {
-            Some(true) => match sudo(&["ufw", "disable"]) {
+            Some(true) => match run_cached(&["ufw", "disable"]) {
                 Ok(_) => banner = Some("Firewall (UFW) disabled".to_string()),
                 Err(e) => banner = Some(format!("Could not disable firewall: {e}")),
             },
-            Some(false) => match sudo(&["ufw", "--force", "enable"]) {
+            Some(false) => match run_cached(&["ufw", "--force", "enable"]) {
                 Ok(_) => banner = Some("Firewall (UFW) enabled".to_string()),
                 Err(e) => banner = Some(format!("Could not enable firewall: {e}")),
             },
@@ -2933,7 +2933,7 @@ fn change_password(password: &str) -> Result<(), String> {
         // SSH screen stops warning. Best effort: a marker left behind only
         // keeps a harmless warning.
         if super::ssh::default_password_set() {
-            let _ = super::sudo(&["rm", "-f", super::ssh::DEFAULT_PASSWORD_MARKER]);
+            let _ = super::privileged::run_cached(&["rm", "-f", super::ssh::DEFAULT_PASSWORD_MARKER]);
         }
         Ok(())
     } else {
