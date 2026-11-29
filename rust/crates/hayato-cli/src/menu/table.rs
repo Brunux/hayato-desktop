@@ -881,6 +881,35 @@ pub const PALETTE_EXTRA: &[MenuItem] = &[
         Session,
         session("sway-hibernate"),
     ),
+    // The bar's two keyboard-unreachable clicks: the system monitor
+    // (`custom/sysmon`) and the layout cycle (`custom/keyboard-layout`).
+    item(
+        "sysmon",
+        "System monitor",
+        "btop: processes, memory and disks",
+        Glyph::Chip,
+        System,
+        Action::Run {
+            program: Program::System("foot"),
+            args: &[
+                Arg::Lit("--app-id=hayato-wide"),
+                Arg::Lit("--window-size-pixels=1220x800"),
+                Arg::Lit("-e"),
+                Arg::Lit("btop"),
+            ],
+        },
+    ),
+    item(
+        "layout-next",
+        "Next keyboard layout",
+        "cycle the input layouts, like a click on the bar's keyboard pill",
+        Glyph::Keyboard,
+        System,
+        Action::Run {
+            program: Program::Session("bar-key"),
+            args: &[Arg::Lit("next")],
+        },
+    ),
 ];
 
 /// Every legacy `bar-menu` row key; each must remain reachable in `ROOT` or `PALETTE_EXTRA`.
