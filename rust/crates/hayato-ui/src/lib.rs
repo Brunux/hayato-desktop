@@ -35,6 +35,7 @@ pub mod glyphs;
 #[cfg(feature = "pictures")]
 pub mod pictures;
 pub mod recording;
+pub mod runtime;
 pub mod task;
 pub mod widgets;
 

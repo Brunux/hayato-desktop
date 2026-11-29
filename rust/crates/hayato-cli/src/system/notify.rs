@@ -66,8 +66,7 @@ fn history_path() -> PathBuf {
 }
 
 fn dnd_path() -> PathBuf {
-    let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".to_string());
-    PathBuf::from(runtime)
+    hayato_ui::runtime::runtime_dir()
         .join("hayato")
         .join("notify")
         .join("dnd")

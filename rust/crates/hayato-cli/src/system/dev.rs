@@ -2066,10 +2066,12 @@ pub fn menu(
                                 Some("A passphrase is required to decrypt the profile".to_string());
                             continue;
                         }
-                        let runtime =
-                            std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".to_string());
-                        let pass_file =
-                            format!("{}/hayato-profile-pass-{}", runtime, std::process::id());
+                        let runtime = hayato_ui::runtime::runtime_dir();
+                        let pass_file = format!(
+                            "{}/hayato-profile-pass-{}",
+                            runtime.display(),
+                            std::process::id()
+                        );
                         use std::os::unix::fs::OpenOptionsExt;
                         if let Ok(mut f) = std::fs::OpenOptions::new()
                             .write(true)
@@ -2146,9 +2148,12 @@ pub fn menu(
 
                 let p1 = setup.passphrase().to_string();
                 let include_home = setup.include_home;
-                let runtime =
-                    std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".to_string());
-                let pass_file = format!("{}/hayato-profile-pass-{}", runtime, std::process::id());
+                let runtime = hayato_ui::runtime::runtime_dir();
+                let pass_file = format!(
+                    "{}/hayato-profile-pass-{}",
+                    runtime.display(),
+                    std::process::id()
+                );
                 use std::os::unix::fs::OpenOptionsExt;
                 let pass_opt = if let Ok(mut f) = std::fs::OpenOptions::new()
                     .write(true)

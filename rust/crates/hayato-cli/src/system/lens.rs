@@ -101,8 +101,8 @@ fn capture_region() -> Result<Option<(String, &'static str)>, String> {
     if region.is_empty() {
         return Ok(None);
     }
-    let runtime_dir = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".to_string());
-    let png = PathBuf::from(&runtime_dir).join(format!("hayato-lens-{}.png", std::process::id()));
+    let runtime_dir = hayato_ui::runtime::runtime_dir();
+    let png = runtime_dir.join(format!("hayato-lens-{}.png", std::process::id()));
     let grim_ok = Command::new("grim")
         .args(["-g", &region])
         .arg(&png)

@@ -31,21 +31,15 @@ pub const DIR: &str = "hayato-capture";
 /// recording session (`session.json`, PipeWire mixer module IDs, `mpv.sock`).
 pub const STUDIO_DIR: &str = "hayato-studio";
 
-/// `$XDG_RUNTIME_DIR/hayato-capture`, or `/tmp/hayato-capture` in a session
-/// that has no runtime directory.
+/// `$XDG_RUNTIME_DIR/hayato-capture`, or the private fallback of
+/// [`crate::runtime::runtime_dir`] in a session that has none (never `/tmp`).
 pub fn state_dir() -> PathBuf {
-    match std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()) {
-        Some(dir) => PathBuf::from(dir).join(DIR),
-        None => PathBuf::from("/tmp").join(DIR),
-    }
+    crate::runtime::runtime_dir().join(DIR)
 }
 
-/// `$XDG_RUNTIME_DIR/hayato-studio`, or `/tmp/hayato-studio` when unset.
+/// `$XDG_RUNTIME_DIR/hayato-studio`, or the private fallback when unset.
 pub fn studio_state_dir() -> PathBuf {
-    match std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()) {
-        Some(dir) => PathBuf::from(dir).join(STUDIO_DIR),
-        None => PathBuf::from("/tmp").join(STUDIO_DIR),
-    }
+    crate::runtime::runtime_dir().join(STUDIO_DIR)
 }
 
 /// The pid the capture menu saved, if the file is readable and a number.

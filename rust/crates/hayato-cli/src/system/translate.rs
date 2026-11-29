@@ -202,10 +202,8 @@ pub fn run_translate() -> i32 {
 
         if translated.len() > 400 || translated.lines().count() > 3 {
             // Open floated viewer
-            let runtime_dir =
-                std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".to_string());
-            let doc = std::path::Path::new(&runtime_dir)
-                .join(format!("hayato-translate.{}.txt", std::process::id()));
+            let runtime_dir = hayato_ui::runtime::runtime_dir();
+            let doc = runtime_dir.join(format!("hayato-translate.{}.txt", std::process::id()));
             let content = format!("{title}\n\n{translated}\n\n── what was selected ──\n{text}\n");
             if std::fs::write(&doc, content).is_ok() {
                 let escaped_title = title.replace('\'', "'\\''");
