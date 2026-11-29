@@ -291,7 +291,7 @@ pub fn load() -> Effects {
 }
 
 /// The workspace's one atomic writer (temp + fsync + rename).
-fn write_atomic(path: &PathBuf, body: &str) -> Result<(), String> {
+fn write_atomic(path: &Path, body: &str) -> Result<(), String> {
     hayato_theme::store::write_atomic(path, body)
 }
 

@@ -8,7 +8,7 @@
 //! commands are sent through `swaymsg` so the current session changes now.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use hayato_ui::{Design, Glyph};
@@ -29,7 +29,7 @@ fn config_path() -> PathBuf {
 }
 
 /// The workspace's one atomic writer (temp + fsync + rename).
-fn write_atomic(path: &PathBuf, body: &str) -> Result<(), String> {
+fn write_atomic(path: &Path, body: &str) -> Result<(), String> {
     hayato_theme::store::write_atomic(path, body)
 }
 

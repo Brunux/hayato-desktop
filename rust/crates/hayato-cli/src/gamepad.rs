@@ -202,15 +202,11 @@ pub fn run() -> i32 {
                     evdev::EventSummary::AbsoluteAxis(_, axis, value) => match axis {
                         evdev::AbsoluteAxisCode::ABS_X => stick.0 = normalise(value, pad.x),
                         evdev::AbsoluteAxisCode::ABS_Y => stick.1 = normalise(value, pad.y),
-                        evdev::AbsoluteAxisCode::ABS_HAT0X if value != 0 => {
-                            if focus.active() {
-                                send_key(if value < 0 { "Left" } else { "Right" });
-                            }
+                        evdev::AbsoluteAxisCode::ABS_HAT0X if value != 0 && focus.active() => {
+                            send_key(if value < 0 { "Left" } else { "Right" });
                         }
-                        evdev::AbsoluteAxisCode::ABS_HAT0Y if value != 0 => {
-                            if focus.active() {
-                                send_key(if value < 0 { "Up" } else { "Down" });
-                            }
+                        evdev::AbsoluteAxisCode::ABS_HAT0Y if value != 0 && focus.active() => {
+                            send_key(if value < 0 { "Up" } else { "Down" });
                         }
                         _ => {}
                     },
