@@ -80,21 +80,36 @@ fn read_from(path: &Path) -> (Mode, u16) {
     (mode, warmth)
 }
 
+const HEADER: &str = "# Hayato night light. mode = auto (sunset), warm (always) or off.\n\
+                      # Written by Settings -> Display & Sound; night-light apply reads it.\n";
+
+/// Read-modify-write: Settings owns `mode` and `warmth` only. Every other line
+/// (`lat=`/`lon=` for the sunset location, a person's own comments) is kept, so
+/// saving the warmth never drops the location. Written atomically.
 fn write_to(path: &Path, mode: Mode, warmth: u16) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+    let existing = std::fs::read_to_string(path).unwrap_or_default();
+    let body = merged_body(&existing, mode, warmth);
+    hayato_theme::store::write_atomic(path, &body).map_err(io::Error::other)
+}
+
+fn merged_body(existing: &str, mode: Mode, warmth: u16) -> String {
+    let mut body = String::from(HEADER);
+    body.push_str(&format!("mode={}\nwarmth={warmth}\n", mode.as_str()));
+    for line in existing.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || HEADER.lines().any(|header| header == trimmed) {
+            continue;
+        }
+        let owned = trimmed
+            .split_once('=')
+            .is_some_and(|(key, _)| matches!(key.trim(), "mode" | "warmth"));
+        if owned {
+            continue;
+        }
+        body.push_str(line);
+        body.push('\n');
     }
-    let tmp = path.with_extension("part");
-    std::fs::write(
-        &tmp,
-        format!(
-            "# Hayato night light. mode = auto (sunset), warm (always) or off.\n\
-             # Written by Settings -> Display & Sound; night-light apply reads it.\n\
-             mode={}\nwarmth={warmth}\n",
-            mode.as_str()
-        ),
-    )?;
-    std::fs::rename(&tmp, path)
+    body
 }
 
 pub fn read() -> (Mode, u16) {
@@ -169,6 +184,23 @@ mod tests {
         assert_eq!(read_from(&path), (Mode::Warm, 3500));
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("mode=warm\nwarmth=3500\n"));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn saving_keeps_the_location_and_lines_settings_does_not_own() {
+        let path = temp_path("preserve");
+        std::fs::write(&path, "mode=off\nlat=40.4\n# mine\nwarmth=3000\nlon=-3.7\n").unwrap();
+        write_to(&path, Mode::Warm, 3500).unwrap();
+        write_to(&path, Mode::Auto, 4500).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(read_from(&path), (Mode::Auto, 4500));
+        assert!(text.contains("lat=40.4\n"), "{text}");
+        assert!(text.contains("lon=-3.7\n"), "{text}");
+        assert!(text.contains("# mine\n"), "{text}");
+        assert_eq!(text.matches("mode=").count(), 1, "{text}");
+        assert_eq!(text.matches("warmth=").count(), 1, "{text}");
+        assert_eq!(text.matches("# Hayato night light").count(), 1, "{text}");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 

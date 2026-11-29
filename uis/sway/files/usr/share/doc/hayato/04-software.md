@@ -713,7 +713,9 @@ asks for after a fresh card.
 The session starts `wlsunset` at login: in **Sunset** mode it warms the screen
 after dark and leaves it alone by day. **Settings → Display & Sound → Night
 light** offers **Off**, **Sunset** and **Warm now**, plus 3500/4000/4500 K
-warmth. The choice is written to `~/.config/hayato/night-light.conf`;
+warmth. The choice is written to `~/.config/hayato/night-light.conf`
+(Settings rewrites only the `mode` and `warmth` lines and keeps every other
+line, such as a `lat=`/`lon=` location or your own comments);
 `~/.config/bin/night-light` (`apply`, `login`, `start`, `stop`, `resume`,
 `status`, `config`) reads it, so the login line and the Settings row cannot
 disagree. The remembered mode is one line in
