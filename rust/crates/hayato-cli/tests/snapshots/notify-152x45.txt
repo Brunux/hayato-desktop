@@ -1,7 +1,7 @@
 Hayato · Notifications                                                                                                                                  
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ╭ History ─────────────────────────────────────────────────────────────────╮ ╭ Message Inspector ──────────────────────────────────────────────────────╮
-│  ^D   DND: OFF   ^R   Restore   ^X   Clear (0)          [Tab] actions │ │                                                                         │
+│  ^D   DND: OFF   ^Z   Restore   ^X   Clear (0)          [Tab] actions │ │                                                                         │
 │                                                                          │ │                                                                         │
 │  Notification history is empty · Tab focuses actions · Esc backs out    │ │                                                                         │
 │                                                                          │ │                                                                         │

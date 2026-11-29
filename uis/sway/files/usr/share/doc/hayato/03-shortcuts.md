@@ -29,7 +29,7 @@ the arrows, Enter and Escape into the focused `hayato-*` window with `wtype`.
 The game library is one of those windows, so its tabs are **← / →**, its list
 is **↑ / ↓**, and the manual it opens with **Ctrl+M** (or **Y**) scrolls with the
 same arrows. X, Y and L1 are sent as **F21**, **F22** and **F23** (matching **Ctrl+O**,
-**Ctrl+M** and **Ctrl+R** inside Games): bare letters type into filters, and `Alt` belongs
+**Ctrl+M** and **Ctrl+G** inside Games): bare letters type into filters, and `Alt` belongs
 to Sway.
 Every button can be reassigned in **Settings → Input → Controller** (or **`Ctrl+O` →
 Controller** in the game library). The screen shows the pad it found, or

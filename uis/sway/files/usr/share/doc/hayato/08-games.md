@@ -33,11 +33,11 @@ never loads a web page; its scan, ids and launch rules live in
 | ↑ / ↓ | move through the games in the tab |
 | Enter | play the selected game |
 | type | filter the current tab by title or platform |
-| **Ctrl+F** | favourite / unfavourite |
+| **Ctrl+B** | favourite / unfavourite |
 | **Ctrl+O** | **options**: sort, layout, covers, hide missing cores |
 | **Ctrl+M** | **this manual**, inside the library: scroll it, Esc goes back |
-| **Ctrl+R** | open the game's folder in Files |
-| **Ctrl+S** | rescan `~/Games` |
+| **Ctrl+G** | open the game's folder in Files |
+| **Ctrl+R** | refresh: rescan `~/Games` |
 | Esc | clear the filter, then close the library |
 | Alt+F | fullscreen on or off (the compositor) |
 
@@ -53,8 +53,10 @@ options, **Y** the manual and **L1** the game's folder in Files. They are sent
 as **F21**, **F22** and **F23**, not as bare letters or `Alt+...`, because a bare
 letter types into filters and Sway reserves `Alt` as `$mod`; `F21`–`F23` are
 unbound everywhere else, so a press still cannot move two things at once.
-**Ctrl+F** (favourite) and **Ctrl+S** (rescan) are keyboard
-keys.
+**Ctrl+B** (favourite) and **Ctrl+R** (refresh) are keyboard
+keys. They follow the desktop's verb table: `Ctrl+R` refreshes in every window,
+`Ctrl+S` shares and `Ctrl+F` finds, so the library binds neither of the last two
+(until v0.7 they were rescan and favourite).
 
 Those are the defaults, and they fit a **DualShock 4** as well as an Xbox pad:
 **Cross** confirms, **Circle** cancels, **Square** opens the options,

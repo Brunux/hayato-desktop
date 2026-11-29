@@ -173,7 +173,7 @@ hardware brightness controls) to prevent software audio distortion.
 `hayato-notify` logs notifications into structured JSONL at
 `$XDG_STATE_HOME/hayato/notify/history.jsonl`. **Alt+Ctrl+N** opens the history
 viewer (`hayato menu notify`): Enter copies a notification to the clipboard,
-"Restore the last one" re-issues the most recent toast, and Do Not Disturb toggles
+"Restore the last one" (`Ctrl+Z`) re-issues the most recent toast, and Do Not Disturb toggles
 quiet mode without suppressing critical system alerts. Secrets never appear in
 notification bodies: tokens and passwords go directly to the clipboard.
 
@@ -255,7 +255,7 @@ The `--status` subcommand returns the current servers and ignore-auto-dns state.
 
 The native **VPN** client (`hayato menu vpn`, Settings → *Network → VPN*, or the command palette) manages **WireGuard** (`.conf`) and **OpenVPN** (`.ovpn`) tunnels directly through NetworkManager without spawning `nmtui`:
 
-* **Create & Edit (`n` / `e`)**: single-screen multi-field form with inline `[WireGuard | OpenVPN]` protocol switching, live config preview & validation, instant WireGuard keypair generation (`Ctrl+G`) with copyable derived Public Key (`Ctrl+Y`), secret reveal (`Ctrl+R`), and optional OpenVPN CA file browsing via **Files** (`Ctrl+O`).
+* **Create & Edit (`n` / `e`)**: single-screen multi-field form with inline `[WireGuard | OpenVPN]` protocol switching, live config preview & validation, instant WireGuard keypair generation (`Ctrl+G`) with copyable derived Public Key (`Ctrl+Y`), secret reveal (`Ctrl+T`), and optional OpenVPN CA file browsing via **Files** (`Ctrl+O`).
 * **Smart Clipboard Paste (`v` or `Ctrl+V`)**: parses a WireGuard `.conf` or OpenVPN `.ovpn` directly from your clipboard into the form for instant review and save (`Ctrl+S`).
 * **Import (`i`)**: opens Hayato's native **Files** browser (with live config preview) to pick any `.conf` (WireGuard) or `.ovpn` (OpenVPN) file from disk.
 * **Connect / Disconnect (`Enter` or `c`)**: brings the tunnel up or down and shows its live IPv4 address and `↑` / `↓` transfer counters from `/sys/class/net/<dev>/statistics/`.

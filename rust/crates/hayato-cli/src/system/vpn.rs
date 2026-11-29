@@ -1544,7 +1544,7 @@ impl VpnScreen {
                         KeyHint::new("Ctrl+Y", "copy pub"),
                         KeyHint::new("Ctrl+O", "browse"),
                         KeyHint::new("Ctrl+V", "paste"),
-                        KeyHint::new("Ctrl+R", "reveal"),
+                        KeyHint::new("Ctrl+T", "reveal"),
                         KeyHint::new("Esc", "cancel"),
                     ],
                     FormProtocol::OpenVpn => vec![
@@ -1552,7 +1552,7 @@ impl VpnScreen {
                         KeyHint::new("Ctrl+S", "save"),
                         KeyHint::new("Ctrl+O", "browse"),
                         KeyHint::new("Ctrl+V", "paste"),
-                        KeyHint::new("Ctrl+R", "reveal"),
+                        KeyHint::new("Ctrl+T", "reveal"),
                         KeyHint::new("Esc", "cancel"),
                     ],
                 };
@@ -2258,7 +2258,7 @@ impl VpnScreen {
                     "Password",
                     FormFocus::OvpnPassword,
                     &form.ovpn_password,
-                    "optional (Ctrl+R reveal)",
+                    "optional (Ctrl+T reveal)",
                     None,
                 );
                 y += gap;
@@ -2614,7 +2614,9 @@ impl Screen for VpnScreen {
                         }
                         return Outcome::Consumed;
                     }
-                    KeyCode::Char('r') | KeyCode::Char('R') => {
+                    // Show/hide the secret. Not Ctrl+R, which is refresh
+                    // everywhere; Ctrl+U/W/A/E are the input's own edit keys.
+                    KeyCode::Char('t') | KeyCode::Char('T') => {
                         match form.protocol {
                             FormProtocol::WireGuard => {
                                 let m = !form.private_key.is_masked();
