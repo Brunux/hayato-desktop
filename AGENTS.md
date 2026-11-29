@@ -62,12 +62,35 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
    `ratatui::Frame` or `&mut Frame` inside `hayato-cli/src/` fails `tests/frame.rs`.
 3. **Zero allocations per steady-state frame**: `hayato-ui/tests/no_alloc.rs` asserts `0` frame
    allocations when redrawing cached rows. Pre-format widget state on events/state changes, not per tick.
-4. **No resident daemons except `cliphist`, `workstyle` and `hayato gamepad`**: Never add polling
+4. **The resident set is this table, and nothing joins it without a row**: never add polling
    daemons or background units in `uis/sway/`. Tool discovery runs async in-window on open; progress
    lives in `TaskView` or in-window `ActionRunner` banners (`hayato-notify` is strictly for headless
-   events). `hayato gamepad` is the one input helper: it reads `/dev/input` and injects
-   arrows/Enter/Escape into the focused `hayato-*` window, because a USB or Bluetooth pad must
-   navigate every framework menu, not only the Games library; its pid lock keeps it single.
+   events). RSS is measured on google-asurada (audit 2026-11-28); the budget is the ceiling a
+   change may not cross without updating the row. Started by the sway config (`exec`), so a reload
+   does not duplicate them:
+
+   | Process | RSS (budget) | Why it is resident |
+   |---|---|---|
+   | `sway` | 137-218 MB (250 MB) | the compositor; RssShmem is client buffers |
+   | `waybar` | 104 MB (128 MB) | the statusline (invariant 21: signal-driven, no module under 5 s but busy) |
+   | `hayato-notify` | 44 MB (64 MB) | the notification daemon (`org.freedesktop.Notifications`); idle in `poll(2)` |
+   | `lxpolkit` | 34 MB (48 MB) | the polkit agent: an `pkexec`/udisks prompt needs a live agent |
+   | `swaybg` | 17 MB (32 MB) | draws the wallpaper |
+   | `hayato gamepad` | 6 MB (8 MB) | the one input helper (invariant 15): blocks in `poll(2)` + inotify, zero wakeups with no pad |
+   | `workstyle` | 5 MB (8 MB) | workspace names from window icons |
+   | `swayidle` | 3 MB (4 MB) | the idle/lock chain |
+   | `wl-paste --watch cliphist store` | 1.5 MB (4 MB) | clipboard history, only while `clipboard.conf` enables it |
+   | `wlsunset` | 2 MB (4 MB) | night light, only while a schedule is on |
+
+   On demand, then idle out (systemd user units, allowlisted in `check-desktop.sh`): PipeWire,
+   WirePlumber, the xdg portals, gvfs while Filer is open, dconf, gpg-agent/keyboxd, and
+   `gnome-keyring-daemon.service` — **one** keyring: `/usr/local/share/dbus-1/services/
+   org.freedesktop.secrets.service` routes Secret Service activation through that unit
+   (`SystemdService=`), which `check-desktop.sh` asserts. A window that the person hides keeps its
+   process: Cassette in the scratchpad lives until `q` and opens no LAN listener without the This
+   Device opt-in. `hayato gamepad` reads `/dev/input` and injects arrows/Enter/Escape into the
+   focused `hayato-*` window, because a USB or Bluetooth pad must navigate every framework menu,
+   not only the Games library; its pid lock keeps it single.
 5. **Dual density & dual-pane split contract**: `Screen::key` and `Screen::hit` receive
    `&Design` (`$XDG_RUNTIME_DIR/hayato-tablet`) rather than caching hit boxes across normal vs
    tablet row spacing. Dual-pane screens split horizontally at

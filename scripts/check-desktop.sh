@@ -3650,10 +3650,21 @@ if have systemctl; then
 		pipewire.service|pipewire-pulse.service|filter-chain.service|\
 		wireplumber.service|wireplumber@*.service|xdg-desktop-portal*.service|\
 		xdg-document-portal.service|xdg-permission-store.service|\
-		gpg-agent.service|keyboxd.service) ;;
+		gpg-agent.service|keyboxd.service|gnome-keyring-daemon.service) ;;
 		*) _unknown_units="$_unknown_units $_u" ;;
 		esac
 	done
+	# One keyring (HI-006): the D-Bus activation file routes through the unit,
+	# so a second, D-Bus-started daemon means the override is missing.
+	_kr=$(pgrep -cx gnome-keyring-d 2>/dev/null || true)
+	if [ "${_kr:-0}" -gt 1 ]; then
+		fail "$_kr gnome-keyring-daemon processes: /usr/local/share/dbus-1/services/org.freedesktop.secrets.service must route activation through gnome-keyring-daemon.service"
+	elif [ -r /usr/local/share/dbus-1/services/org.freedesktop.secrets.service ] &&
+		grep -q '^SystemdService=gnome-keyring-daemon.service' /usr/local/share/dbus-1/services/org.freedesktop.secrets.service; then
+		ok "the Secret Service is activated through its systemd unit (one keyring daemon at most)"
+	else
+		warn "the Secret Service D-Bus override is not installed: the first client may start a second keyring daemon"
+	fi
 	if [ -z "$_unknown_units" ]; then
 		ok "the user units are the expected ones (PipeWire, WirePlumber, portals, gvfs)"
 	else
