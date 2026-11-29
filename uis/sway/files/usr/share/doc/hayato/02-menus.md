@@ -354,6 +354,38 @@ directly (`gvfs` is not needed); SMB and phone mounts are not installed, so its
 Network places are off. `10-files.md` is its manual and `04-software.md` § *Files
 in a window* has the rest.
 
+## Phones: Share and Connect
+
+**Pairing a phone with Connect.** Scan the QR code on the Connect window. The
+phone page and the desktop each show a 6-digit code; approve only when the two
+are the same. Each side works its code out on its own and the desktop never
+sends its code to the phone, so a code that appears on both screens was not
+copied from one to the other. The phone page uses the fingerprint in the QR
+code you scanned, not one the page was sent. A browser cannot see the
+certificate it is talking to, so the QR code is still what you trust: scan it
+only from the Connect window, and press Deny when you did not just scan it.
+The QR code changes after every pairing and every 10 minutes. After a denied
+or unanswered request, the same address must wait before it can ask again
+(10 s, doubling up to 5 minutes).
+
+**KDE Connect phones** are pinned to their certificate. A device on the Wi-Fi
+that only borrows a paired phone's name cannot unpair it or take its place.
+
+**What the desktop accepts.** Share and Connect answer only on the Wi-Fi
+address in the QR code. Each session accepts up to 2 GiB of uploads (512 MiB
+per file) and leaves at least 256 MiB free on the disk. Received files are
+private to you (`0600`). A folder-sync upload goes to a temporary file first
+and replaces your copy only once the whole file has arrived, so a dropped
+connection never empties or deletes it. Sync refuses any path that goes
+through a symbolic link. Download links on the phone page work once and expire
+after 60 seconds; your device secret never goes in a URL. A shared link has to
+start with `http://` or `https://`; anything else is shared as plain text.
+Shared folders are zipped with their symbolic links stored as links, so the
+files those links point to are not included.
+
+**LocalSend.** Sending to an `https` LocalSend device checks that its
+certificate matches the fingerprint it announced, and stops if it does not.
+
 ## Screenshot, Studio, Lens & Share
 
 **Alt+Ctrl+C** (`hayato-capture`, **Screenshot** in `Alt+Space`) snaps still images (whole screen, area, window) and annotates with `swappy`. For screen recording or webcam video/photos use **Studio** (**Alt+Ctrl+R**), for OCR / QR scanning use **Lens** (**Alt+I**), and for sending/receiving files, clipboard text, or Wi-Fi QR codes use **Share** (**Alt+Ctrl+U**).
