@@ -3526,7 +3526,8 @@ impl Screen for CassetteScreen {
                     MainStage::Collection => {
                         self.focus = Focus::Main;
                         self.collection_list.set_cursor(idx);
-                        self.activate_collection_row(idx);
+                        let row = self.collection_list.selected_index().unwrap_or(idx);
+                        self.activate_collection_row(row);
                     }
                     MainStage::Search => {
                         self.focus = Focus::SearchBar;
@@ -3536,7 +3537,8 @@ impl Screen for CassetteScreen {
                     MainStage::Settings => {
                         self.focus = Focus::Main;
                         self.settings_list.set_cursor(idx);
-                        self.activate_settings_row(idx);
+                        let row = self.settings_list.selected_index().unwrap_or(idx);
+                        self.activate_settings_row(row);
                     }
                     MainStage::Visualizer => {}
                 }
@@ -3546,7 +3548,8 @@ impl Screen for CassetteScreen {
                 self.focus = Focus::RightDrawer;
                 let idx = c - HIT_DRAWER_BASE;
                 self.queue_list.set_cursor(idx);
-                self.activate_queue_row(idx);
+                let row = self.queue_list.selected_index().unwrap_or(idx);
+                self.activate_queue_row(row);
                 self.sync_chrome();
             }
             _ => return Outcome::Continue,
@@ -3907,6 +3910,11 @@ impl Screen for CassetteScreen {
         }
 
         // 1. Active modal phases
+        if key.modifiers.contains(KeyModifiers::CONTROL)
+            && matches!(key.code, KeyCode::Char('c' | 'C'))
+        {
+            return Outcome::Continue;
+        }
         if let CassettePhase::ConfirmClearQueue(c) = &mut self.phase {
             match c.handle(key) {
                 ConfirmAction::Chosen(1) => {
@@ -4037,6 +4045,10 @@ impl Screen for CassetteScreen {
                 KeyCode::Tab => {
                     self.source_filter = self.source_filter.cycle();
                     self.rebuild_search_rows();
+                    return Outcome::Consumed;
+                }
+                KeyCode::BackTab => {
+                    self.cycle_pane(true);
                     return Outcome::Consumed;
                 }
                 KeyCode::Up | KeyCode::Down => {
@@ -4224,7 +4236,25 @@ impl Screen for CassetteScreen {
                 );
                 return Outcome::Consumed;
             }
-            KeyCode::Char('f' | 'V') => {
+            KeyCode::Char('V') => {
+                self.stage = if self.stage == MainStage::Visualizer {
+                    MainStage::Collection
+                } else {
+                    MainStage::Visualizer
+                };
+                self.focus = Focus::Main;
+                self.fx = Some(fx::sweep_in(
+                    Motion::LeftToRight,
+                    6,
+                    0,
+                    design.color(ColorRole::Bg),
+                    EffectTimer::from_ms(140, Interpolation::QuadOut),
+                ));
+                self.last_fx_tick = Instant::now();
+                self.sync_chrome();
+                return Outcome::Consumed;
+            }
+            KeyCode::Char('f') if self.focus != Focus::Sidebar => {
                 self.stage = if self.stage == MainStage::Visualizer {
                     MainStage::Collection
                 } else {
@@ -4314,7 +4344,27 @@ impl Screen for CassetteScreen {
                 self.sync_chrome();
                 return Outcome::Consumed;
             }
-            KeyCode::Char('l' | 'L') => {
+            KeyCode::Char('L') => {
+                if self.drawer == RightDrawer::Lyrics {
+                    self.drawer = RightDrawer::Hidden;
+                    if self.focus == Focus::RightDrawer {
+                        self.focus = Focus::Main;
+                    }
+                } else {
+                    if let Some(t) = self.current_track().cloned() {
+                        self.request_lyrics_for(&t);
+                    }
+                    self.drawer = RightDrawer::Lyrics;
+                }
+                self.sync_chrome();
+                return Outcome::Consumed;
+            }
+            KeyCode::Char('l')
+                if !matches!(self.focus, Focus::Sidebar)
+                    && !(self.focus == Focus::Main
+                        && self.stage == MainStage::Collection
+                        && self.drawer == RightDrawer::Queue) =>
+            {
                 if self.drawer == RightDrawer::Lyrics {
                     self.drawer = RightDrawer::Hidden;
                     if self.focus == Focus::RightDrawer {

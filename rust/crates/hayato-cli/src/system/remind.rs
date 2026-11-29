@@ -584,6 +584,11 @@ impl Screen for RemindScreen {
                 },
             },
             RemindMode::NewWhen(title) => {
+                if key.modifiers.contains(KeyModifiers::CONTROL)
+                    && matches!(key.code, KeyCode::Char('c' | 'C'))
+                {
+                    return Outcome::Continue;
+                }
                 let title = title.clone();
                 match key.code {
                     KeyCode::Esc => {

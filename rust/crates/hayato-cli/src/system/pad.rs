@@ -22,7 +22,7 @@ use hayato_ui::widgets::put_trunc;
 use hayato_ui::{
     BodyCtx, ColorRole, Design, Header, KeyHint, Outcome, Screen, TextStyle, draw_card,
 };
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 
@@ -381,25 +381,56 @@ impl Screen for ControllerScreen {
         if key.kind != KeyEventKind::Press {
             return Outcome::Continue;
         }
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let plain = !ctrl && !alt;
+        if ctrl && matches!(key.code, KeyCode::Char('c' | 'C')) {
+            return Outcome::Continue;
+        }
         match key.code {
-            KeyCode::Esc | KeyCode::Char('q') => Outcome::Done(hayato_ui::app::exit::ESCAPE),
-            KeyCode::Up | KeyCode::Char('k') => {
+            KeyCode::Esc => Outcome::Done(hayato_ui::app::exit::ESCAPE),
+            KeyCode::Char('q') if plain => Outcome::Done(hayato_ui::app::exit::ESCAPE),
+            KeyCode::Up => {
                 self.move_row(-1);
                 Outcome::Consumed
             }
-            KeyCode::Down | KeyCode::Char('j') => {
+            KeyCode::Char('k') if plain => {
+                self.move_row(-1);
+                Outcome::Consumed
+            }
+            KeyCode::Char('p') if ctrl && !alt => {
+                self.move_row(-1);
+                Outcome::Consumed
+            }
+            KeyCode::Down => {
                 self.move_row(1);
                 Outcome::Consumed
             }
-            KeyCode::Left | KeyCode::Char('h') => {
+            KeyCode::Char('j') if plain => {
+                self.move_row(1);
+                Outcome::Consumed
+            }
+            KeyCode::Char('n') if ctrl && !alt => {
+                self.move_row(1);
+                Outcome::Consumed
+            }
+            KeyCode::Left => {
                 self.change(-1);
                 Outcome::Consumed
             }
-            KeyCode::Right | KeyCode::Char('l') | KeyCode::Enter | KeyCode::Char(' ') => {
+            KeyCode::Char('h') if plain => {
+                self.change(-1);
+                Outcome::Consumed
+            }
+            KeyCode::Right | KeyCode::Enter => {
                 self.activate();
                 Outcome::Consumed
             }
-            KeyCode::Char('r') => {
+            KeyCode::Char('l' | ' ') if plain => {
+                self.activate();
+                Outcome::Consumed
+            }
+            KeyCode::Char('r') if plain => {
                 self.reset();
                 Outcome::Consumed
             }

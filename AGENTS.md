@@ -150,10 +150,17 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
 12b. **Personal Setup Assistant (`hayato menu setup` / `hayato menu welcome`)**:
    `system/setup/` implements the 8-step optional, recoverable, resumable first-run wizard
    persisted atomically to `$XDG_STATE_HOME/hayato/setup.json` (keyed by `/etc/machine-id` and
-   `/etc/hayato/installation` epoch). Sub-screens run inline inside the same `foot` terminal via
-   single-window delegation (`settings::run_key`, `net::menu`, `vpn::menu`, `theme_picker::menu`,
-   etc.) with live `Design::for_session(None)` reload after theme switches; never duplicate
-   Settings or picker UIs inside `setup/`. `hayato-welcome` preserves `--print` and its RC=0/RC=1
+   `/etc/hayato/installation` epoch). `SetupScreen` implements `needs_tick()` for background
+   probing and async hardware/backup jobs, shares `compute_layout()` geometry between `draw()` and
+   `hit()` (dual-pane `>= DUAL_PANE_MIN_WIDTH`, clickable single-pane compact step tabs below `84`
+   cols), wraps step navigation across `Tab`/`BackTab`/`Left`/`Right`/`h`/`l`/`[`/`]`, omits `q`
+   so `mpv` camera previews close cleanly, restores mouse capture around interactive child commands,
+   and gates `Done` status on actual delegate exit codes (`Ok(0)`). Sub-screens run inline inside
+   the same `foot` terminal via single-window delegation (`settings::run_key`, `net::menu`,
+   `vpn::menu`, `theme_picker::menu`, etc.) with live `Design::for_session(None)` reload after theme
+   switches; never duplicate Settings or picker UIs inside `setup/`. Every `Screen::key()` handler
+   across TUI tools must pass `Ctrl+C` (`Outcome::Continue`) through modals and text inputs so
+   `App::handle` can always unwind cleanly. `hayato-welcome` preserves `--print` and its RC=0/RC=1
    marker contract checked by `scripts/check-desktop.sh`.
 12c. **Native VPN Client (`hayato menu vpn`) & Per-App Audio Mixer (`hayato menu audio`)**:
    `system/vpn.rs` manages WireGuard (`.conf`, native NetworkManager kernel backend) and OpenVPN
@@ -544,5 +551,6 @@ Every user-facing change ships with:
 - The procedural wallpaper scripts are imported by `scripts/tests/test_*.py`; keep generation behind
   `main()` so importing them does not write files or run `ffmpeg`. Run them with
   `python3 -m unittest discover -s scripts/tests -p 'test_*.py'`.
-- **Waybar `H_` brand telemetry (`hayato sysmon --bar` / `--bar-dot`)**: Stateless one-shot telemetry hosted directly on `custom/brand` (`H`, `ok`/`warn`/`critical` pressure classes only on `H`) and `custom/brand-dot` (`_`, fixed `accent` class `ok`, read-only delta sample against `$XDG_RUNTIME_DIR/hayato/sysmon.stat` so hovering `H` or `_` shares one tooltip without racing CPU deltas); `[LMB]` root menu, `[RMB]` terminal, `[MMB]` `btop`.
+- **Waybar `custom/sysmon` & static `H_` (`hayato sysmon --bar`)**: Stateless one-shot telemetry renders on `custom/sysmon` (`\uf4bc`, `dim` at rest, `accent` on hover, `.warn`/`.critical` colours at `>= 90%`/`95%` pressure) beside `clock` in `modules-center` (`[LMB]` `btop`, `[RMB]` `ncdu ~`), keeping `$XDG_RUNTIME_DIR/hayato/sysmon.stat` deltas non-blocking; `custom/brand` (`H`, reading colour) and `custom/brand-dot` (`_`, accent) stay static with the `HAYATO // DECK` quick-reference tooltip (`[LMB]` menu, `[RMB]` terminal).
+- **Waybar `custom/cassette` progress hairline (`hayato-cassette --bar`)**: Single pill showing `\u{f001}` (`♫ <track>`, `accent`) when playing and `\u{00b7}` (`· <track>`, `dim`) when paused, emitting quantized 5% `p0..p100` classes styled as a `2 px` bottom `linear-gradient` hairline (`accent` playing, `dim` paused) with `[LMB]` play/pause, `[RMB]` toggle, `[SCR]` next/prev.
 - **`.github/workflows/rust.yml`** runs both `cargo test --workspace --all-targets` and the Python suite.

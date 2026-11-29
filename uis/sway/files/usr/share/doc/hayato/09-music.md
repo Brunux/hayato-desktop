@@ -42,11 +42,11 @@ Opus, WAV, M4A/AAC) side by side.
 
 ## Waybar & Media Keys
 
-While Cassette is playing or paused, a compact **`♫ <track>`** pill appears on Waybar
-with a micro-HUD tooltip (`CASSETTE // PLAYING`):
-- **Left-click** toggles the Cassette window.
-- **Right-click** plays/pauses.
-- **Scroll up/down** skips next/previous.
+While Cassette is playing or paused, a compact **`♫ <track>`** pill (**`· <track>`** when paused)
+appears on Waybar with a `2 px` bottom progress hairline and micro-HUD tooltip (`CASSETTE // PLAYING`):
+- **Left-click** plays/pauses playback.
+- **Right-click** toggles the Cassette window.
+- **Scroll up/down** skips next/previous track.
 
 Cassette exposes a standard MPRIS2 service (`org.mpris.MediaPlayer2.hayato_cassette`), so
 hardware media keys (`XF86AudioPlay`, `Next`, `Prev`) and `playerctl` control it natively.

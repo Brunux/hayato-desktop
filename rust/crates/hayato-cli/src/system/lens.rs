@@ -19,7 +19,7 @@ use hayato_ui::{
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::buffer::Buffer;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 
@@ -458,15 +458,22 @@ impl Screen for LensScreen {
         if key.kind != KeyEventKind::Press {
             return Outcome::Continue;
         }
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let plain = !ctrl && !alt;
         match key.code {
             KeyCode::Esc => return Outcome::Done(hayato_ui::app::exit::ESCAPE),
-            KeyCode::Char('c') => return self.run_action("copy"),
-            KeyCode::Char('o') if self.url.is_some() => return self.run_action("open-url"),
-            KeyCode::Char('u') if self.url.is_some() => return self.run_action("clean-url"),
-            KeyCode::Char('t') => return self.run_action("translate"),
-            KeyCode::Char('n') => return self.run_action("note"),
-            KeyCode::Char('q') => return self.run_action("qr"),
-            KeyCode::Char('s') => return self.run_action("share"),
+            KeyCode::Char('c') if plain => return self.run_action("copy"),
+            KeyCode::Char('o') if plain && self.url.is_some() => {
+                return self.run_action("open-url");
+            }
+            KeyCode::Char('u') if plain && self.url.is_some() => {
+                return self.run_action("clean-url");
+            }
+            KeyCode::Char('t') if plain => return self.run_action("translate"),
+            KeyCode::Char('n') if plain => return self.run_action("note"),
+            KeyCode::Char('q') if plain => return self.run_action("qr"),
+            KeyCode::Char('s') if plain => return self.run_action("share"),
             _ => {}
         }
         match self.list.handle(key, self.rows_height.get(), design) {

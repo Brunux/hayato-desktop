@@ -441,6 +441,11 @@ impl Screen for FormatScreen {
         if key.kind != KeyEventKind::Press {
             return Outcome::Continue;
         }
+        if key.modifiers.contains(KeyModifiers::CONTROL)
+            && matches!(key.code, KeyCode::Char('c' | 'C'))
+        {
+            return Outcome::Continue;
+        }
         if let FormatMode::Confirm { dev, fs, confirm } = &mut self.mode {
             match confirm.handle(key) {
                 ConfirmAction::Chosen(1) => {

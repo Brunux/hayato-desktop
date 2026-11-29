@@ -571,6 +571,11 @@ impl Screen for GrepScreen {
             return Outcome::Continue;
         }
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let plain = !control && !alt;
+        if control && matches!(key.code, KeyCode::Char('c' | 'C')) {
+            return Outcome::Continue;
+        }
         let outcome = match &mut self.mode {
             Mode::Prompt(input) => match input.handle(key) {
                 InputAction::Submitted => {
@@ -629,15 +634,31 @@ impl Screen for GrepScreen {
                         self.mode = Mode::Results;
                         Outcome::Consumed
                     }
-                    KeyCode::Char('o') => {
+                    KeyCode::Char('o') if plain => {
                         self.chosen = Some(Chosen::Open(view.path.clone()));
                         Outcome::Done(hayato_ui::app::exit::OK)
                     }
-                    KeyCode::Up | KeyCode::Char('k') => {
+                    KeyCode::Up => {
                         view.scroll(-1, height);
                         Outcome::Consumed
                     }
-                    KeyCode::Down | KeyCode::Char('j') => {
+                    KeyCode::Char('k') if plain => {
+                        view.scroll(-1, height);
+                        Outcome::Consumed
+                    }
+                    KeyCode::Char('p') if control && !alt => {
+                        view.scroll(-1, height);
+                        Outcome::Consumed
+                    }
+                    KeyCode::Down => {
+                        view.scroll(1, height);
+                        Outcome::Consumed
+                    }
+                    KeyCode::Char('j') if plain => {
+                        view.scroll(1, height);
+                        Outcome::Consumed
+                    }
+                    KeyCode::Char('n') if control && !alt => {
                         view.scroll(1, height);
                         Outcome::Consumed
                     }
@@ -645,15 +666,27 @@ impl Screen for GrepScreen {
                         view.scroll(-(height as isize), height);
                         Outcome::Consumed
                     }
-                    KeyCode::PageDown | KeyCode::Char(' ') => {
+                    KeyCode::PageDown => {
                         view.scroll(height as isize, height);
                         Outcome::Consumed
                     }
-                    KeyCode::Home | KeyCode::Char('g') => {
+                    KeyCode::Char(' ') if plain => {
+                        view.scroll(height as isize, height);
+                        Outcome::Consumed
+                    }
+                    KeyCode::Home => {
                         view.top.set(0);
                         Outcome::Consumed
                     }
-                    KeyCode::End | KeyCode::Char('G') => {
+                    KeyCode::Char('g') if plain => {
+                        view.top.set(0);
+                        Outcome::Consumed
+                    }
+                    KeyCode::End => {
+                        view.scroll(isize::MAX / 2, height);
+                        Outcome::Consumed
+                    }
+                    KeyCode::Char('G') if plain => {
                         view.scroll(isize::MAX / 2, height);
                         Outcome::Consumed
                     }
@@ -695,6 +728,13 @@ impl Screen for GrepScreen {
     fn click(&mut self, row: Option<usize>) -> Outcome {
         if let (Mode::Results, Some(visible)) = (&self.mode, row) {
             self.list.set_cursor(visible);
+            if let Some(index) = self.list.selected_index()
+                && let Some(hit) = self.hits.get(index)
+            {
+                self.mode = Mode::Viewing(View::open(&hit.path, hit.line));
+                self.keys();
+                return Outcome::Consumed;
+            }
         }
         Outcome::Continue
     }

@@ -1246,6 +1246,11 @@ impl Screen for FileOpenScreen {
         if key.kind != KeyEventKind::Press {
             return Outcome::Continue;
         }
+        if key.modifiers.contains(KeyModifiers::CONTROL)
+            && matches!(key.code, KeyCode::Char('c' | 'C'))
+        {
+            return Outcome::Continue;
+        }
         match &mut self.phase {
             FileOpenPhase::Intent { list, actions } => {
                 if key.code == KeyCode::Esc {
@@ -1353,8 +1358,10 @@ impl Screen for FileOpenScreen {
             return Outcome::Continue;
         };
         match &mut self.phase {
-            FileOpenPhase::Intent { actions, .. } => {
-                if let Some(action) = actions.get(idx).cloned() {
+            FileOpenPhase::Intent { actions, list, .. } => {
+                list.set_cursor(idx);
+                let sel = list.selected_index().unwrap_or(idx);
+                if let Some(action) = actions.get(sel).cloned() {
                     return self.run_action(action);
                 }
                 Outcome::Continue

@@ -232,17 +232,25 @@ impl Screen for CalcScreen {
         if key.kind != KeyEventKind::Press {
             return Outcome::Continue;
         }
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        if ctrl && matches!(key.code, KeyCode::Char('c' | 'C')) {
+            return Outcome::Continue;
+        }
         let rows_height = self.rows_height.get();
-        if matches!(
-            key.code,
-            KeyCode::Char(_)
-                | KeyCode::Backspace
-                | KeyCode::Delete
-                | KeyCode::Left
-                | KeyCode::Right
-                | KeyCode::Home
-                | KeyCode::End
-        ) {
+        if !ctrl
+            && !alt
+            && matches!(
+                key.code,
+                KeyCode::Char(_)
+                    | KeyCode::Backspace
+                    | KeyCode::Delete
+                    | KeyCode::Left
+                    | KeyCode::Right
+                    | KeyCode::Home
+                    | KeyCode::End
+            )
+        {
             let _ = self.input.handle(key);
             return Outcome::Consumed;
         }

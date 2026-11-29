@@ -1,4 +1,4 @@
-//! Stateless system telemetry probe for Waybar (`custom/brand` `H_`, `hayato sysmon --bar`).
+//! Stateless system telemetry probe for Waybar (`custom/sysmon`, `hayato sysmon --bar`).
 //!
 //! Runs once per Waybar poll interval with zero background daemons, caching only
 //! the previous `/proc/stat` CPU sample in `$XDG_RUNTIME_DIR/hayato/sysmon.stat`
@@ -8,8 +8,7 @@ use std::fmt::Write as _;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-const BRAND_H: &str = "<span font_desc='JetBrains Mono 14' weight='bold'>H</span>";
-const BRAND_DOT: &str = "<span font_desc='JetBrains Mono 14' weight='bold'>_</span>";
+const ICON_SYSMON: &str = "<span font_desc='JetBrains Mono 13'>\u{f4bc}</span>";
 const WARN_PCT: u8 = 90;
 const CRIT_PCT: u8 = 95;
 
@@ -69,29 +68,17 @@ impl Pressure {
 /// Entrypoint for direct `hayato sysmon` invocations.
 pub fn run(args: &[String]) -> i32 {
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!(
-            "hayato sysmon [--bar | --bar-dot]: emit Waybar JSON telemetry for custom/brand (H_)"
-        );
-        return crate::EXIT_OK;
-    }
-    if args.iter().any(|a| a == "--bar-dot" || a == "bar-dot") {
-        println!("{}", bar_dot_json());
+        println!("hayato sysmon --bar: emit Waybar JSON telemetry for custom/sysmon");
         return crate::EXIT_OK;
     }
     println!("{}", bar_json());
     crate::EXIT_OK
 }
 
-/// Collect live telemetry from `/proc`, `/sys`, and `statvfs` and emit Waybar JSON for `H`.
+/// Collect live telemetry from `/proc`, `/sys`, and `statvfs` and emit Waybar JSON for `custom/sysmon`.
 pub fn bar_json() -> String {
     let snap = collect_snapshot(true);
     bar_json_for(&snap)
-}
-
-/// Emit matching Waybar telemetry tooltip for `_` (`custom/brand-dot`) without advancing `sysmon.stat`.
-pub fn bar_dot_json() -> String {
-    let snap = collect_snapshot(false);
-    bar_json_for_text(&snap, BRAND_DOT, Some("ok"))
 }
 
 fn collect_snapshot(update_state: bool) -> SysSnapshot {
@@ -442,7 +429,7 @@ fn pressure_assessment(snap: &SysSnapshot) -> (Pressure, &'static str) {
 
 /// Format Waybar JSON (`text`, `class`, `tooltip`) for a [`SysSnapshot`].
 pub fn bar_json_for(snap: &SysSnapshot) -> String {
-    bar_json_for_text(snap, BRAND_H, None)
+    bar_json_for_text(snap, ICON_SYSMON, None)
 }
 
 fn bar_json_for_text(snap: &SysSnapshot, text: &str, class_override: Option<&str>) -> String {
@@ -530,7 +517,7 @@ fn bar_json_for_text(snap: &SysSnapshot, text: &str, class_override: Option<&str
     }
 
     tooltip.push_str(
-        "\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] menu · [RMB] terminal · [MMB] btop</span>",
+        "\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] btop · [RMB] ncdu ~</span>",
     );
 
     serde_json::json!({
@@ -600,14 +587,14 @@ SwapFree:        1835008 kB
         let raw = bar_json_for(&snap);
         let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(parsed["class"], "ok");
-        assert!(parsed["text"].as_str().unwrap().contains(">H<"));
+        assert_eq!(parsed["text"], ICON_SYSMON);
         let tip = parsed["tooltip"].as_str().unwrap();
         assert!(tip.contains("SYS // LIVE"));
         assert!(tip.contains("up 4h 12m"));
         assert!(tip.contains("24%"));
         assert!(tip.contains("46°C"));
         assert!(!tip.contains("SWP"), "idle swap should be omitted: {tip}");
-        assert!(tip.contains("[LMB] menu · [RMB] terminal · [MMB] btop"));
+        assert!(tip.contains("[LMB] btop · [RMB] ncdu ~"));
 
         // Separate home partition >= 92% triggers warn with word + active swap row
         let mut high = snap.clone();
@@ -623,18 +610,6 @@ SwapFree:        1835008 kB
         assert!(high_tip.contains("SYS // DISK HIGH"));
         assert!(high_tip.contains("SWP"));
         assert!(high_tip.contains("HOM"));
-
-        // `_` brand dot always keeps `ok` class even when H warns
-        let dot_json: serde_json::Value =
-            serde_json::from_str(&bar_json_for_text(&high, BRAND_DOT, Some("ok"))).unwrap();
-        assert_eq!(dot_json["class"], "ok");
-        assert!(dot_json["text"].as_str().unwrap().contains(">_<"));
-        assert!(
-            dot_json["tooltip"]
-                .as_str()
-                .unwrap()
-                .contains("SYS // DISK HIGH")
-        );
 
         // >= 96% memory triggers critical
         let mut crit = snap;

@@ -2530,6 +2530,12 @@ impl Screen for VpnScreen {
         self.cursor_blink_on = true;
         self.last_blink = Instant::now();
 
+        if key.modifiers.contains(KeyModifiers::CONTROL)
+            && matches!(key.code, KeyCode::Char('c' | 'C'))
+        {
+            return Outcome::Continue;
+        }
+
         if let VpnPhase::ConfirmDelete {
             name,
             uuid,
@@ -2688,6 +2694,16 @@ impl Screen for VpnScreen {
                     form.recompute();
                     return Outcome::Consumed;
                 }
+                KeyCode::Left | KeyCode::Right
+                    if matches!(form.focus, FormFocus::Save | FormFocus::Cancel) =>
+                {
+                    form.focus = if form.focus == FormFocus::Save {
+                        FormFocus::Cancel
+                    } else {
+                        FormFocus::Save
+                    };
+                    return Outcome::Consumed;
+                }
                 KeyCode::Enter => {
                     match form.focus {
                         FormFocus::Save => match form.save() {
@@ -2818,7 +2834,12 @@ impl Screen for VpnScreen {
             }
         }
 
-        if key.modifiers == KeyModifiers::NONE || key.code == KeyCode::Enter {
+        if key.modifiers == KeyModifiers::NONE
+            || (key.modifiers.contains(KeyModifiers::CONTROL)
+                && !key.modifiers.contains(KeyModifiers::ALT)
+                && matches!(key.code, KeyCode::Char('p' | 'P' | 'n' | 'N')))
+            || key.code == KeyCode::Enter
+        {
             match self.list.handle(key, self.list_area.get().height, design) {
                 ListAction::Activated(_) => return self.activate_selected(),
                 ListAction::Moved => return Outcome::Consumed,
@@ -2895,6 +2916,7 @@ impl Screen for VpnScreen {
         let Some(index) = index else {
             return Outcome::Continue;
         };
+
         if let VpnPhase::ConfirmDelete {
             name,
             uuid,

@@ -1691,11 +1691,27 @@ impl Screen for SettingsScreen {
 
         if self.focus_rail {
             match key.code {
-                KeyCode::Up | KeyCode::Char('k') => {
+                KeyCode::Up => {
                     self.load_section(self.active_section.saturating_sub(1));
                     return Outcome::Consumed;
                 }
-                KeyCode::Down | KeyCode::Char('j') => {
+                KeyCode::Char('k') if !ctrl && !alt => {
+                    self.load_section(self.active_section.saturating_sub(1));
+                    return Outcome::Consumed;
+                }
+                KeyCode::Char('p' | 'P') if ctrl && !alt => {
+                    self.load_section(self.active_section.saturating_sub(1));
+                    return Outcome::Consumed;
+                }
+                KeyCode::Down => {
+                    self.load_section((self.active_section + 1).min(n - 1));
+                    return Outcome::Consumed;
+                }
+                KeyCode::Char('j') if !ctrl && !alt => {
+                    self.load_section((self.active_section + 1).min(n - 1));
+                    return Outcome::Consumed;
+                }
+                KeyCode::Char('n' | 'N') if ctrl && !alt => {
                     self.load_section((self.active_section + 1).min(n - 1));
                     return Outcome::Consumed;
                 }

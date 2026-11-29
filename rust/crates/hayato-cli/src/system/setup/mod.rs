@@ -11,20 +11,23 @@ pub mod hardware;
 pub mod probes;
 pub mod state;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::io;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
+use std::time::Duration;
 
 use hayato_ui::app::{BodyCtx, Outcome, Screen};
-use hayato_ui::design::{ColorRole, Design, TextStyle};
-use hayato_ui::widgets::{KeyHint, ListState, Row, draw_card_with, put, put_trunc};
+use hayato_ui::design::{Border, ColorRole, Design, TextStyle};
+use hayato_ui::widgets::{KeyHint, ListAction, ListState, Row, draw_card_with, put, put_trunc};
 use hayato_ui::{Glyph, Header};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
+use ratatui::crossterm::event::{
+    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEventKind,
+};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 
@@ -32,6 +35,7 @@ use crate::Failure;
 use crate::system::setup::bundles::BUNDLES;
 use crate::system::setup::probes::{SetupSnapshot, StepHealth, step_health};
 use crate::system::setup::state::{SetupState, StepId, StepSource, StepStatus};
+use crate::system::{DUAL_PANE_MIN_WIDTH, split_panes};
 
 /// An inline action that needs the outer `Terminal` (to delegate to another
 /// Hayato `Screen` in the same window or run an interactive command).
@@ -88,6 +92,30 @@ enum SetupPhase {
     Interactive,
 }
 
+enum SetupJobMsg {
+    MicRecorded(Result<(PathBuf, f32), String>),
+    ProfileBackedUp(Result<String, String>),
+}
+
+struct SetupLayout {
+    wide: bool,
+    left: Rect,
+    right: Rect,
+    rail_inner: Rect,
+    card_inner: Rect,
+    tab_y: u16,
+    subtitle_y: u16,
+    summary_y: u16,
+    rows_area: Rect,
+    toast_y: Option<u16>,
+    px: u16,
+    pw: u16,
+    rail_hits: Vec<(usize, Rect)>,
+    tab_hits: Vec<(usize, Rect)>,
+}
+
+const COMPACT_STEP_LABELS: [&str; 8] = ["Wel", "Sec", "Net", "Thm", "HW", "App", "Prv", "Saf"];
+
 pub struct SetupScreen {
     pub state: SetupState,
     pub snap: SetupSnapshot,
@@ -97,19 +125,34 @@ pub struct SetupScreen {
     selected_bundles: BTreeSet<&'static str>,
     pub pending_delegate: Option<DelegateAction>,
     pub status_msg: Option<String>,
+    status_tone: ColorRole,
     mic_sample_path: Option<PathBuf>,
     mic_peak: Option<f32>,
     touch_verified: bool,
     probe_rx: Option<mpsc::Receiver<SetupSnapshot>>,
+    job_rx: Option<mpsc::Receiver<SetupJobMsg>>,
     phase: SetupPhase,
     header: Header,
     keybar: Vec<KeyHint>,
     rows_height: Cell<u16>,
+    rows_area: Cell<Rect>,
+    step_hits: RefCell<Vec<(usize, Rect)>>,
     /// True when running in deterministic test mode (skips disk writes / probes).
     silent_test: bool,
 }
 
 impl SetupScreen {
+    fn default_keybar() -> Vec<KeyHint> {
+        vec![
+            KeyHint::new("Enter", "run"),
+            KeyHint::new("Tab", "step"),
+            KeyHint::new("d", "done"),
+            KeyHint::new("s", "skip"),
+            KeyHint::new("f", "finish"),
+            KeyHint::new("Esc", "pause"),
+        ]
+    }
+
     /// Interactive screen backed by live background probes and `setup.json`.
     pub fn new(initial_step: Option<StepId>) -> Self {
         let state = SetupState::load();
@@ -131,21 +174,18 @@ impl SetupScreen {
             selected_bundles: BTreeSet::new(),
             pending_delegate: None,
             status_msg: None,
+            status_tone: ColorRole::Ok,
             mic_sample_path: None,
             mic_peak: None,
             touch_verified: false,
             probe_rx: Some(rx),
+            job_rx: None,
             phase: SetupPhase::Probing,
             header: Header::new("Hayato").subtitle("Personal Setup Assistant"),
-            keybar: vec![
-                KeyHint::new("Enter", "run"),
-                KeyHint::new("Tab", "next step"),
-                KeyHint::new("d", "done"),
-                KeyHint::new("s", "skip"),
-                KeyHint::new("f", "finish"),
-                KeyHint::new("Esc", "pause"),
-            ],
+            keybar: Self::default_keybar(),
             rows_height: Cell::new(12),
+            rows_area: Cell::new(Rect::default()),
+            step_hits: RefCell::new(Vec::new()),
             silent_test: false,
         };
         screen.rebuild_rows();
@@ -164,25 +204,31 @@ impl SetupScreen {
             selected_bundles: BTreeSet::new(),
             pending_delegate: None,
             status_msg: None,
+            status_tone: ColorRole::Ok,
             mic_sample_path: None,
             mic_peak: None,
             touch_verified: false,
             probe_rx: None,
+            job_rx: None,
             phase: SetupPhase::Interactive,
             header: Header::new("Hayato").subtitle("Personal Setup Assistant"),
-            keybar: vec![
-                KeyHint::new("Enter", "run"),
-                KeyHint::new("Tab", "next step"),
-                KeyHint::new("d", "done"),
-                KeyHint::new("s", "skip"),
-                KeyHint::new("f", "finish"),
-                KeyHint::new("Esc", "pause"),
-            ],
+            keybar: Self::default_keybar(),
             rows_height: Cell::new(12),
+            rows_area: Cell::new(Rect::default()),
+            step_hits: RefCell::new(Vec::new()),
             silent_test: true,
         };
         screen.rebuild_rows();
         screen
+    }
+
+    fn set_status(&mut self, tone: ColorRole, msg: impl Into<String>) {
+        self.status_tone = tone;
+        self.status_msg = Some(msg.into());
+    }
+
+    fn clear_status(&mut self) {
+        self.status_msg = None;
     }
 
     pub fn refresh_probes_sync(&mut self) {
@@ -190,19 +236,73 @@ impl SetupScreen {
             return;
         }
         self.snap = SetupSnapshot::collect(&self.state);
+        self.probe_rx = None;
         self.phase = SetupPhase::Interactive;
         self.rebuild_rows();
     }
 
-    fn poll_probes(&mut self) {
-        if let Some(rx) = &self.probe_rx
-            && let Ok(snap) = rx.try_recv()
-        {
-            self.snap = snap;
-            self.probe_rx = None;
-            self.phase = SetupPhase::Interactive;
-            self.rebuild_rows();
+    fn poll_probes(&mut self) -> bool {
+        let mut changed = false;
+        if let Some(rx) = &self.probe_rx {
+            match rx.try_recv() {
+                Ok(snap) => {
+                    self.snap = snap;
+                    self.probe_rx = None;
+                    self.phase = SetupPhase::Interactive;
+                    self.rebuild_rows();
+                    changed = true;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.probe_rx = None;
+                    self.phase = SetupPhase::Interactive;
+                    changed = true;
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
         }
+        if let Some(rx) = &self.job_rx {
+            match rx.try_recv() {
+                Ok(msg) => {
+                    self.job_rx = None;
+                    match msg {
+                        SetupJobMsg::MicRecorded(Ok((path, peak))) => {
+                            self.mic_sample_path = Some(path);
+                            self.mic_peak = Some(peak);
+                            self.set_status(
+                                ColorRole::Ok,
+                                format!(
+                                    "Recorded 3s mic test · peak {:.0}% (select Play Back to listen)",
+                                    peak * 100.0
+                                ),
+                            );
+                            self.rebuild_rows();
+                        }
+                        SetupJobMsg::MicRecorded(Err(e)) => {
+                            self.set_status(ColorRole::Danger, e);
+                        }
+                        SetupJobMsg::ProfileBackedUp(Ok(msg)) => {
+                            self.snap.existing_backup_found = true;
+                            self.state
+                                .mark(StepId::Protection, StepStatus::Done, StepSource::User);
+                            self.save_state();
+                            self.set_status(ColorRole::Ok, msg);
+                            self.rebuild_rows();
+                        }
+                        SetupJobMsg::ProfileBackedUp(Err(e)) => {
+                            self.set_status(ColorRole::Danger, e);
+                        }
+                    }
+                    changed = true;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.job_rx = None;
+                    self.set_status(ColorRole::Danger, "Background task terminated unexpectedly");
+                    changed = true;
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        changed
     }
 
     fn save_state(&mut self) {
@@ -214,7 +314,8 @@ impl SetupScreen {
     fn go_step(&mut self, next: StepId) {
         self.step = next;
         self.state.last_step = next;
-        self.status_msg = None;
+        self.list.set_cursor(0);
+        self.clear_status();
         self.rebuild_rows();
     }
 
@@ -579,7 +680,7 @@ impl SetupScreen {
                     Glyph::Shield,
                     RowAction::ProfileBackup(profile_dest),
                 );
-                if let Some((label, mp, avail)) = self.snap.backup_drives.first() {
+                for (label, mp, avail) in &self.snap.backup_drives {
                     push(
                         format!("Full System Backup to {label}"),
                         format!("{avail:.1} GiB free at {}", mp.display()),
@@ -647,47 +748,47 @@ impl SetupScreen {
                     self.state
                         .mark(StepId::Security, StepStatus::Done, StepSource::User);
                     self.save_state();
-                    self.status_msg = Some(msg);
+                    self.set_status(ColorRole::Ok, msg);
                     self.rebuild_rows();
                 }
-                Err(e) => self.status_msg = Some(format!("Firewall error: {e}")),
+                Err(e) => self.set_status(ColorRole::Danger, format!("Firewall error: {e}")),
             },
             RowAction::PlaySpeakerChime => match hardware::play_speaker_chime() {
-                Ok(msg) => {
-                    self.status_msg = Some(msg);
-                }
-                Err(e) => self.status_msg = Some(e),
+                Ok(msg) => self.set_status(ColorRole::Ok, msg),
+                Err(e) => self.set_status(ColorRole::Danger, e),
             },
-            RowAction::RecordMic => match hardware::record_mic_sample() {
-                Ok((path, peak)) => {
-                    self.mic_sample_path = Some(path);
-                    self.mic_peak = Some(peak);
-                    self.status_msg = Some(format!(
-                        "Recorded 3s mic test · peak {:.0}% (select Play Back to listen)",
-                        peak * 100.0
-                    ));
-                    self.rebuild_rows();
+            RowAction::RecordMic => {
+                if self.job_rx.is_some() {
+                    self.set_status(ColorRole::Warn, "Another operation is already running…");
+                    return Outcome::Consumed;
                 }
-                Err(e) => self.status_msg = Some(e),
-            },
+                let (tx, rx) = mpsc::channel();
+                self.job_rx = Some(rx);
+                self.set_status(ColorRole::Accent, "Recording 3s microphone sample…");
+                let _ = std::thread::Builder::new()
+                    .name("hayato-setup-mic".into())
+                    .spawn(move || {
+                        let _ = tx.send(SetupJobMsg::MicRecorded(hardware::record_mic_sample()));
+                    });
+            }
             RowAction::PlaybackMic => {
                 if let Some(path) = &self.mic_sample_path {
                     match hardware::playback_mic_sample(path) {
-                        Ok(msg) => self.status_msg = Some(msg),
-                        Err(e) => self.status_msg = Some(e),
+                        Ok(msg) => self.set_status(ColorRole::Ok, msg),
+                        Err(e) => self.set_status(ColorRole::Danger, e),
                     }
                 }
             }
             RowAction::PreviewCamera(dev) => match hardware::preview_camera(&dev) {
-                Ok(msg) => self.status_msg = Some(msg),
-                Err(e) => self.status_msg = Some(e),
+                Ok(msg) => self.set_status(ColorRole::Ok, msg),
+                Err(e) => self.set_status(ColorRole::Danger, e),
             },
             RowAction::TouchConfirm => {
                 self.touch_verified = true;
                 self.state
                     .mark(StepId::Hardware, StepStatus::Done, StepSource::User);
                 self.save_state();
-                self.status_msg = Some("Touchscreen input confirmed!".to_string());
+                self.set_status(ColorRole::Ok, "Touchscreen input confirmed!");
                 self.rebuild_rows();
             }
             RowAction::ToggleBundle(id) => {
@@ -698,11 +799,15 @@ impl SetupScreen {
             }
             RowAction::InstallSelectedBundles => {
                 if self.selected_bundles.is_empty() {
-                    self.status_msg =
-                        Some("Select at least one bundle first (Enter toggles)".to_string());
+                    self.set_status(
+                        ColorRole::Warn,
+                        "Select at least one bundle first (Enter toggles)",
+                    );
                 } else if !self.snap.online {
-                    self.status_msg =
-                        Some("Offline — connect to Wi-Fi in Step 3 before installing".to_string());
+                    self.set_status(
+                        ColorRole::Warn,
+                        "Offline — connect to Wi-Fi in Step 3 before installing",
+                    );
                 } else {
                     let ids: Vec<&'static str> = self.selected_bundles.iter().copied().collect();
                     self.pending_delegate = Some(DelegateAction::InstallBundles(ids));
@@ -715,10 +820,10 @@ impl SetupScreen {
                     self.state
                         .mark(StepId::Privacy, StepStatus::Done, StepSource::User);
                     self.save_state();
-                    self.status_msg = Some(msg);
+                    self.set_status(ColorRole::Ok, msg);
                     self.rebuild_rows();
                 }
-                Err(e) => self.status_msg = Some(e),
+                Err(e) => self.set_status(ColorRole::Danger, e),
             },
             RowAction::ToggleClipboard => {
                 match backup::set_clipboard_enabled(!self.snap.clipboard_enabled) {
@@ -727,41 +832,46 @@ impl SetupScreen {
                         self.state
                             .mark(StepId::Privacy, StepStatus::Done, StepSource::User);
                         self.save_state();
-                        self.status_msg = Some(msg);
+                        self.set_status(ColorRole::Ok, msg);
                         self.rebuild_rows();
                     }
-                    Err(e) => self.status_msg = Some(e),
+                    Err(e) => self.set_status(ColorRole::Danger, e),
                 }
             }
             RowAction::ToggleMicMute => match backup::toggle_mic_mute() {
                 Ok(msg) => {
                     self.snap.mic_muted = !self.snap.mic_muted;
-                    self.status_msg = Some(msg);
+                    self.set_status(ColorRole::Ok, msg);
                     self.rebuild_rows();
                 }
-                Err(e) => self.status_msg = Some(e),
+                Err(e) => self.set_status(ColorRole::Danger, e),
             },
             RowAction::ToggleAutomount => {
                 match backup::set_automount_enabled(!self.snap.automount_enabled) {
                     Ok(msg) => {
                         self.snap.automount_enabled = !self.snap.automount_enabled;
-                        self.status_msg = Some(msg);
+                        self.set_status(ColorRole::Ok, msg);
                         self.rebuild_rows();
                     }
-                    Err(e) => self.status_msg = Some(e),
+                    Err(e) => self.set_status(ColorRole::Danger, e),
                 }
             }
-            RowAction::ProfileBackup(dest) => match backup::run_profile_backup(&dest) {
-                Ok(msg) => {
-                    self.snap.existing_backup_found = true;
-                    self.state
-                        .mark(StepId::Protection, StepStatus::Done, StepSource::User);
-                    self.save_state();
-                    self.status_msg = Some(msg);
-                    self.rebuild_rows();
+            RowAction::ProfileBackup(dest) => {
+                if self.job_rx.is_some() {
+                    self.set_status(ColorRole::Warn, "Another operation is already running…");
+                    return Outcome::Consumed;
                 }
-                Err(e) => self.status_msg = Some(e),
-            },
+                let (tx, rx) = mpsc::channel();
+                self.job_rx = Some(rx);
+                self.set_status(ColorRole::Accent, "Creating encrypted profile backup…");
+                let _ = std::thread::Builder::new()
+                    .name("hayato-setup-backup".into())
+                    .spawn(move || {
+                        let _ = tx.send(SetupJobMsg::ProfileBackedUp(backup::run_profile_backup(
+                            &dest,
+                        )));
+                    });
+            }
             RowAction::FinishSetup => {
                 self.state.dismissed_first_run = true;
                 self.state
@@ -890,6 +1000,101 @@ impl SetupScreen {
             ],
         }
     }
+
+    fn compute_layout(
+        &self,
+        area: Rect,
+        design: &Design,
+        summary_len: usize,
+        has_toast: bool,
+    ) -> Option<SetupLayout> {
+        if area.width < 52 || area.height < 14 {
+            return None;
+        }
+        let wide = area.width >= DUAL_PANE_MIN_WIDTH;
+        // The card's inner rect is the block's inner rect: the border plus the
+        // design's horizontal padding. Deriving it here from the same block the
+        // draw uses keeps hit-testing and the drawn card from drifting apart.
+        let inner = |rect: Rect| design.block(Border::Rounded).inner(rect);
+        let (left, right, rail_inner, card_inner) = if wide {
+            let (left_r, right_opt) = split_panes(area, 22, 26);
+            let right_r = right_opt.unwrap_or(area);
+            (left_r, right_r, inner(left_r), inner(right_r))
+        } else {
+            (Rect::default(), area, Rect::default(), inner(area))
+        };
+
+        let px = card_inner.x + 1;
+        let pw = card_inner.width.saturating_sub(2);
+        let mut rail_hits = Vec::new();
+        let mut tab_hits = Vec::new();
+        let tab_y = card_inner.y;
+
+        let subtitle_y = if wide {
+            for (i, ry) in (rail_inner.y..rail_inner.bottom())
+                .take(StepId::ALL.len())
+                .enumerate()
+            {
+                rail_hits.push((i, Rect::new(rail_inner.x, ry, rail_inner.width, 1)));
+            }
+            card_inner.y
+        } else {
+            let mut tx = px;
+            for (i, label) in COMPACT_STEP_LABELS.iter().enumerate() {
+                let chip_w = (4 + label.chars().count()) as u16;
+                if tx.saturating_add(chip_w) > px + pw {
+                    break;
+                }
+                tab_hits.push((i, Rect::new(tx, tab_y, chip_w, 1)));
+                tx = tx.saturating_add(chip_w + 1);
+            }
+            card_inner.y + 1
+        };
+
+        let summary_y = subtitle_y + 1;
+        let max_summary_end = card_inner.bottom().saturating_sub(2);
+        let drawn_summary =
+            summary_len.min(max_summary_end.saturating_sub(summary_y) as usize) as u16;
+        let mut py = summary_y + drawn_summary;
+        if py < card_inner.bottom() {
+            py += 1;
+        }
+        let reserve_toast = if has_toast { 2 } else { 0 };
+        let list_h = card_inner.bottom().saturating_sub(py + reserve_toast);
+        let rows_area = Rect::new(px, py, pw, list_h);
+        let toast_y = has_toast
+            .then(|| card_inner.bottom().saturating_sub(1))
+            .filter(|&y| y >= py);
+
+        Some(SetupLayout {
+            wide,
+            left,
+            right,
+            rail_inner,
+            card_inner,
+            tab_y,
+            subtitle_y,
+            summary_y,
+            rows_area,
+            toast_y,
+            px,
+            pw,
+            rail_hits,
+            tab_hits,
+        })
+    }
+
+    fn step_mark(&self, step: StepId) -> (&'static str, ColorRole) {
+        let health = step_health(step, &self.snap, &self.state);
+        match (self.state.status(step), health) {
+            (StepStatus::Done, StepHealth::Attention) => ("!", ColorRole::Warn),
+            (StepStatus::Done, _) => ("\u{25cf}", ColorRole::Ok),
+            (StepStatus::Skipped, _) => ("\u{2013}", ColorRole::Dim),
+            (StepStatus::Pending, StepHealth::Attention) => ("!", ColorRole::Warn),
+            (StepStatus::Pending, StepHealth::Ready) => ("\u{25cf}", ColorRole::Ok),
+            (StepStatus::Pending, StepHealth::Pending) => ("\u{25cb}", ColorRole::Dim),
+        }
+    }
 }
 
 impl Screen for SetupScreen {
@@ -905,6 +1110,14 @@ impl Screen for SetupScreen {
         Some(&self.keybar)
     }
 
+    fn needs_tick(&self) -> Option<Duration> {
+        if self.probe_rx.is_some() || self.job_rx.is_some() {
+            Some(Duration::from_millis(80))
+        } else {
+            None
+        }
+    }
+
     fn phase(&self) -> Option<&'static str> {
         Some(match self.phase {
             SetupPhase::Probing => "probing",
@@ -913,9 +1126,7 @@ impl Screen for SetupScreen {
     }
 
     fn tick(&mut self) -> Outcome {
-        let was_probing = self.probe_rx.is_some();
-        self.poll_probes();
-        if was_probing && self.probe_rx.is_none() {
+        if self.poll_probes() {
             Outcome::Consumed
         } else {
             Outcome::Continue
@@ -924,145 +1135,195 @@ impl Screen for SetupScreen {
 
     fn draw(&mut self, ctx: &mut BodyCtx) {
         self.poll_probes();
-        let area = ctx.area;
-        if area.width < 52 || area.height < 14 {
-            return;
-        }
-
-        let left_w = ((area.width as u32 * 30) / 100).clamp(24, 30) as u16;
-        let right_w = area.width.saturating_sub(left_w);
-        let left_rect = Rect::new(area.x, area.y, left_w, area.height);
-        let right_rect = Rect::new(area.x + left_w, area.y, right_w, area.height);
-
-        // ── Left Rail: 8-Step Progress Stepper ────────────────────────────
-        let progress = self.state.summary_badge();
-        let rail_title = format!("Steps · {progress}");
-        let rail = draw_card_with(
-            ctx.buf,
-            left_rect,
+        let summary = self.summary_lines();
+        let Some(layout) = self.compute_layout(
+            ctx.area,
             ctx.design,
-            Some(&rail_title),
-            ColorRole::SurfaceAlt,
-            ctx.design.style(TextStyle::Title),
-        );
+            summary.len(),
+            self.status_msg.is_some(),
+        ) else {
+            self.rows_area.set(Rect::default());
+            self.step_hits.borrow_mut().clear();
+            return;
+        };
 
-        for (i, (ry, step)) in (rail.y..rail.bottom()).zip(StepId::ALL).enumerate() {
-            let active = step == self.step;
-            let health = step_health(step, &self.snap, &self.state);
-            let status = self.state.status(step);
-            let (mark, mark_role) = match (status, health) {
-                (StepStatus::Done, StepHealth::Attention) => ("!", ColorRole::Warn),
-                (StepStatus::Done, _) => ("\u{25cf}", ColorRole::Ok),
-                (StepStatus::Skipped, _) => ("\u{2013}", ColorRole::Dim),
-                (StepStatus::Pending, StepHealth::Attention) => ("!", ColorRole::Warn),
-                (StepStatus::Pending, StepHealth::Ready) => ("\u{25cf}", ColorRole::Ok),
-                (StepStatus::Pending, StepHealth::Pending) => ("\u{25cb}", ColorRole::Dim),
-            };
-            let prefix = if active { "\u{258e} " } else { "  " };
-            let text_style = if active {
-                Style::default()
-                    .fg(ctx.design.color(ColorRole::Accent))
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                ctx.design.style(TextStyle::Body)
-            };
-            put(ctx.buf, rail.x, ry, prefix, 2, text_style);
-            put(
+        if layout.wide {
+            let progress = self.state.summary_badge();
+            let rail_title = format!("Steps · {progress}");
+            let rail = draw_card_with(
                 ctx.buf,
-                rail.x + 2,
-                ry,
-                mark,
-                1,
-                Style::default().fg(ctx.design.color(mark_role)),
+                layout.left,
+                ctx.design,
+                Some(&rail_title),
+                ColorRole::SurfaceAlt,
+                ctx.design.style(TextStyle::Title),
             );
-            put_trunc(
-                ctx.buf,
-                rail.x + 4,
-                ry,
-                &format!("{} {}", i + 1, step.title()),
-                rail.width.saturating_sub(4),
-                text_style,
-            );
+            debug_assert_eq!(rail, layout.rail_inner);
+
+            for (i, rect) in &layout.rail_hits {
+                let step = StepId::ALL[*i];
+                let active = step == self.step;
+                let (mark, mark_role) = self.step_mark(step);
+                let prefix = if active { "\u{258e} " } else { "  " };
+                let text_style = if active {
+                    Style::default()
+                        .fg(ctx.design.color(ColorRole::Accent))
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    ctx.design.style(TextStyle::Body)
+                };
+                put(ctx.buf, rect.x, rect.y, prefix, 2, text_style);
+                put(
+                    ctx.buf,
+                    rect.x + 2,
+                    rect.y,
+                    mark,
+                    1,
+                    Style::default().fg(ctx.design.color(mark_role)),
+                );
+                put_trunc(
+                    ctx.buf,
+                    rect.x + 4,
+                    rect.y,
+                    &format!("{} {}", i + 1, step.title()),
+                    rect.width.saturating_sub(4),
+                    text_style,
+                );
+            }
+            *self.step_hits.borrow_mut() = layout.rail_hits.clone();
+        } else {
+            *self.step_hits.borrow_mut() = layout.tab_hits.clone();
         }
 
-        // ── Right Pane: Step Summary + Action List ────────────────────────
-        let pane_title = format!("Step {}/8: {}", self.step.index() + 1, self.step.title());
+        let pane_title = if layout.wide {
+            format!("Step {}/8: {}", self.step.index() + 1, self.step.title())
+        } else {
+            format!(
+                "Step {}/8: {} · {}",
+                self.step.index() + 1,
+                self.step.title(),
+                self.state.summary_badge()
+            )
+        };
         let card = draw_card_with(
             ctx.buf,
-            right_rect,
+            layout.right,
             ctx.design,
             Some(&pane_title),
             ColorRole::Accent,
             ctx.design.style(TextStyle::Title),
         );
+        debug_assert_eq!(card, layout.card_inner);
 
-        let px = card.x + 1;
-        let pw = card.width.saturating_sub(2);
-        let mut py = card.y;
+        if !layout.wide {
+            for (i, rect) in &layout.tab_hits {
+                let step = StepId::ALL[*i];
+                let active = step == self.step;
+                let (mark, mark_role) = self.step_mark(step);
+                let bg = if active {
+                    ctx.design.color(ColorRole::Selection)
+                } else {
+                    ctx.design.color(ColorRole::SurfaceAlt)
+                };
+                let fg = if active {
+                    ctx.design.color(ColorRole::Accent)
+                } else {
+                    ctx.design.color(ColorRole::Dim)
+                };
+                let chip_style = if active {
+                    Style::default().fg(fg).bg(bg).add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(fg).bg(bg)
+                };
+                let label = format!(" {}{}", i + 1, mark);
+                let name = format!("{} ", COMPACT_STEP_LABELS[*i]);
+                put(ctx.buf, rect.x, rect.y, " ", 1, chip_style);
+                put(
+                    ctx.buf,
+                    rect.x + 1,
+                    rect.y,
+                    &format!("{}", i + 1),
+                    1,
+                    chip_style,
+                );
+                let _ = label;
+                put(
+                    ctx.buf,
+                    rect.x + 2,
+                    rect.y,
+                    mark,
+                    1,
+                    Style::default().fg(ctx.design.color(mark_role)).bg(bg),
+                );
+                put(
+                    ctx.buf,
+                    rect.x + 3,
+                    rect.y,
+                    &name,
+                    rect.width.saturating_sub(3),
+                    chip_style,
+                );
+            }
+        }
 
         put_trunc(
             ctx.buf,
-            px,
-            py,
+            layout.px,
+            layout.subtitle_y,
             self.step.subtitle(),
-            pw,
+            layout.pw,
             Style::default()
                 .fg(ctx.design.color(ColorRole::Accent))
                 .add_modifier(Modifier::BOLD),
         );
-        py += 1;
 
-        for line in self.summary_lines() {
-            if py + 2 >= card.bottom() {
-                break;
-            }
-            put_trunc(ctx.buf, px, py, &line, pw, ctx.design.style(TextStyle::Dim));
-            py += 1;
-        }
-        py += 1;
-
-        let reserve_toast = if self.status_msg.is_some() { 2 } else { 0 };
-        let list_h = card.bottom().saturating_sub(py + reserve_toast);
-        if list_h > 0 {
-            let rows_area = Rect::new(px, py, pw, list_h);
-            self.rows_height.set(rows_area.height);
-            self.list.render(rows_area, ctx.buf, ctx.design, true);
-        }
-
-        if let Some(msg) = &self.status_msg {
-            let ty = card.bottom().saturating_sub(1);
+        let max_summary_end = card.bottom().saturating_sub(2);
+        for (py, line) in (layout.summary_y..max_summary_end).zip(summary) {
             put_trunc(
                 ctx.buf,
-                px,
+                layout.px,
+                py,
+                &line,
+                layout.pw,
+                ctx.design.style(TextStyle::Dim),
+            );
+        }
+
+        self.rows_area.set(layout.rows_area);
+        self.rows_height.set(layout.rows_area.height);
+        if layout.rows_area.height > 0 {
+            self.list
+                .render(layout.rows_area, ctx.buf, ctx.design, true);
+        }
+
+        if let (Some(msg), Some(ty)) = (&self.status_msg, layout.toast_y) {
+            put_trunc(
+                ctx.buf,
+                layout.px,
                 ty,
                 &format!("\u{2139} {msg}"),
-                pw,
-                Style::default().fg(ctx.design.color(ColorRole::Ok)),
+                layout.pw,
+                Style::default().fg(ctx.design.color(self.status_tone)),
             );
         }
     }
 
     fn hit(&self, area: Rect, x: u16, y: u16, design: &Design) -> Option<usize> {
-        let left_w = ((area.width as u32 * 30) / 100).clamp(24, 30) as u16;
-        // Clicking a step in the left rail returns encoded index `1000 + step_idx`
-        if x >= area.x && x < area.x + left_w {
-            let step_idx = y.checked_sub(area.y + 1)? as usize;
-            if step_idx < StepId::ALL.len() {
-                return Some(1000 + step_idx);
-            }
+        if x < area.x || x >= area.right() || y < area.y || y >= area.bottom() {
             return None;
         }
-        let right_x = area.x + left_w + 2;
-        let right_w = area.width.saturating_sub(left_w + 4);
-        let summary_h = self.summary_lines().len() as u16 + 2;
-        let list_y = area.y + 1 + summary_h;
-        let rows_area = Rect::new(
-            right_x,
-            list_y,
-            right_w,
-            area.bottom().saturating_sub(list_y + 1),
-        );
-        self.list.hit_row(rows_area, x, y, design)
+        let layout = self.compute_layout(
+            area,
+            design,
+            self.summary_lines().len(),
+            self.status_msg.is_some(),
+        )?;
+        for (i, rect) in layout.rail_hits.iter().chain(layout.tab_hits.iter()) {
+            if x >= rect.x && x < rect.right() && y >= rect.y && y < rect.bottom() {
+                return Some(1000 + *i);
+            }
+        }
+        self.list.hit_row(layout.rows_area, x, y, design)
     }
 
     fn click(&mut self, row: Option<usize>) -> Outcome {
@@ -1079,62 +1340,109 @@ impl Screen for SetupScreen {
         self.execute_selected()
     }
 
+    fn event(&mut self, event: &Event, design: &Design) -> Outcome {
+        if let Event::Mouse(mouse) = event {
+            let synth = match mouse.kind {
+                MouseEventKind::ScrollUp => KeyEvent::new(KeyCode::Up, KeyModifiers::NONE),
+                MouseEventKind::ScrollDown => KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+                _ => return Outcome::Continue,
+            };
+            if self
+                .list
+                .handle(synth, self.rows_height.get().max(1), design)
+                == ListAction::Moved
+            {
+                return Outcome::Consumed;
+            }
+        }
+        Outcome::Continue
+    }
+
     fn key(&mut self, key: KeyEvent, design: &Design) -> Outcome {
         if key.kind != KeyEventKind::Press {
             return Outcome::Continue;
         }
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         match key.code {
-            KeyCode::Esc | KeyCode::Char('q') => {
+            KeyCode::Esc => {
                 // Pause for later without setting dismissed_first_run.
+                self.save_state();
                 Outcome::Done(hayato_ui::app::exit::ESCAPE)
             }
-            KeyCode::Tab | KeyCode::Right => {
-                if let Some(next) = self.step.next() {
-                    self.go_step(next);
-                }
+            KeyCode::BackTab => {
+                self.go_step(self.step.prev_wrap());
                 Outcome::Consumed
             }
-            KeyCode::BackTab | KeyCode::Left => {
-                if let Some(prev) = self.step.prev() {
-                    self.go_step(prev);
-                }
+            KeyCode::Tab if !ctrl && !alt && shift => {
+                self.go_step(self.step.prev_wrap());
                 Outcome::Consumed
             }
-            KeyCode::Char(c @ '1'..='8') => {
+            KeyCode::Tab | KeyCode::Right | KeyCode::Char('l') | KeyCode::Char(']')
+                if !ctrl && !alt =>
+            {
+                self.go_step(self.step.next_wrap());
+                Outcome::Consumed
+            }
+            KeyCode::Left | KeyCode::Char('h') | KeyCode::Char('[') if !ctrl && !alt => {
+                self.go_step(self.step.prev_wrap());
+                Outcome::Consumed
+            }
+            KeyCode::Char(c @ '1'..='8') if !ctrl && !alt => {
                 let idx = (c as usize) - ('1' as usize);
                 if let Some(&step) = StepId::ALL.get(idx) {
                     self.go_step(step);
                 }
                 Outcome::Consumed
             }
-            KeyCode::Char('d') => {
+            KeyCode::Char('d' | 'D') if !ctrl && !alt => {
                 self.state
                     .mark(self.step, StepStatus::Done, StepSource::User);
                 self.save_state();
                 if let Some(next) = self.step.next() {
                     self.go_step(next);
                 } else {
-                    self.status_msg = Some("All steps reviewed! Press f to finish.".to_string());
+                    self.set_status(ColorRole::Ok, "All steps reviewed! Press f to finish.");
                 }
                 Outcome::Consumed
             }
-            KeyCode::Char('s') => {
+            KeyCode::Char('s' | 'S') if !ctrl && !alt => {
                 self.state
                     .mark(self.step, StepStatus::Skipped, StepSource::User);
                 self.save_state();
                 if let Some(next) = self.step.next() {
                     self.go_step(next);
+                } else {
+                    self.set_status(
+                        ColorRole::Warn,
+                        "Skipped final step — press f to finish or ← to review.",
+                    );
                 }
                 Outcome::Consumed
             }
-            KeyCode::Char('f') => {
+            KeyCode::Char('f' | 'F') if !ctrl && !alt => {
                 self.state.dismissed_first_run = true;
                 self.save_state();
                 Outcome::Done(hayato_ui::app::exit::OK)
             }
-            KeyCode::Enter | KeyCode::Char(' ') => self.execute_selected(),
-            KeyCode::Up | KeyCode::Down | KeyCode::Char('j') | KeyCode::Char('k') => {
-                let _ = self.list.handle(key, self.rows_height.get(), design);
+            KeyCode::Enter => self.execute_selected(),
+            KeyCode::Char(' ') if !ctrl && !alt => self.execute_selected(),
+            KeyCode::Up
+            | KeyCode::Down
+            | KeyCode::PageUp
+            | KeyCode::PageDown
+            | KeyCode::Home
+            | KeyCode::End => {
+                let _ = self.list.handle(key, self.rows_height.get().max(1), design);
+                Outcome::Consumed
+            }
+            KeyCode::Char('j' | 'k') if !ctrl && !alt => {
+                let _ = self.list.handle(key, self.rows_height.get().max(1), design);
+                Outcome::Consumed
+            }
+            KeyCode::Char('p' | 'n') if ctrl && !alt => {
+                let _ = self.list.handle(key, self.rows_height.get().max(1), design);
                 Outcome::Consumed
             }
             _ => Outcome::Continue,
@@ -1194,20 +1502,23 @@ fn run_delegate(
             let _ = crate::system::learn::menu(terminal, design);
         }
         DelegateAction::OpenThemePicker => {
-            let _ = crate::system::theme_picker::menu(terminal, design);
+            let rc = crate::system::theme_picker::menu(terminal, design);
             // Reload live design so the Setup Assistant immediately adopts the new theme!
             *design = Design::for_session(None);
-            screen
-                .state
-                .mark(StepId::Personalization, StepStatus::Done, StepSource::User);
-            screen.save_state();
+            if matches!(rc, Ok(0)) {
+                screen
+                    .state
+                    .mark(StepId::Personalization, StepStatus::Done, StepSource::User);
+                screen.save_state();
+            }
         }
         DelegateAction::OpenNet => {
-            let _ = crate::system::net::menu(terminal, design);
-            screen
-                .state
-                .mark(StepId::Connectivity, StepStatus::Done, StepSource::User);
-            screen.save_state();
+            if matches!(crate::system::net::menu(terminal, design), Ok(0)) {
+                screen
+                    .state
+                    .mark(StepId::Connectivity, StepStatus::Done, StepSource::User);
+                screen.save_state();
+            }
         }
         DelegateAction::OpenBluetooth => {
             let _ = crate::system::bluetooth::menu(terminal, design);
@@ -1223,27 +1534,28 @@ fn run_delegate(
         }
         DelegateAction::OpenIdle => {
             if let Ok(Some(msg)) = crate::system::settings::run_key("idle", terminal, design) {
-                screen.status_msg = Some(msg);
+                screen.set_status(ColorRole::Ok, msg);
             }
         }
         DelegateAction::OpenTz => {
-            let _ = crate::system::tz::menu(terminal, design);
-            screen
-                .state
-                .mark(StepId::Personalization, StepStatus::Done, StepSource::User);
-            screen.save_state();
+            if matches!(crate::system::tz::menu(terminal, design), Ok(0)) {
+                screen
+                    .state
+                    .mark(StepId::Personalization, StepStatus::Done, StepSource::User);
+                screen.save_state();
+            }
         }
         DelegateAction::OpenLayout => {
             let _ = crate::system::layout::menu(terminal, design);
         }
         DelegateAction::OpenLocale => {
             if let Ok(Some(msg)) = crate::system::settings::run_key("locale", terminal, design) {
-                screen.status_msg = Some(msg);
+                screen.set_status(ColorRole::Ok, msg);
             }
         }
         DelegateAction::OpenTouchpad => {
             if let Ok(Some(msg)) = crate::system::settings::run_key("touchpad", terminal, design) {
-                screen.status_msg = Some(msg);
+                screen.set_status(ColorRole::Ok, msg);
             }
         }
         DelegateAction::OpenDisplay => {
@@ -1259,12 +1571,12 @@ fn run_delegate(
             if let Ok(Some(msg)) =
                 crate::system::settings::run_key("default-apps", terminal, design)
             {
-                screen.status_msg = Some(msg);
+                screen.set_status(ColorRole::Ok, msg);
             }
         }
         DelegateAction::OpenNotifySettings => {
             if let Ok(Some(msg)) = crate::system::settings::run_key("notify", terminal, design) {
-                screen.status_msg = Some(msg);
+                screen.set_status(ColorRole::Ok, msg);
             }
         }
         DelegateAction::OpenSwap => {
@@ -1281,8 +1593,10 @@ fn run_delegate(
                         .state
                         .mark(StepId::Security, StepStatus::Done, StepSource::User);
                     screen.save_state();
+                    screen.set_status(ColorRole::Ok, msg);
+                } else {
+                    screen.set_status(ColorRole::Warn, msg);
                 }
-                screen.status_msg = Some(msg);
             }
         }
         DelegateAction::OpenVpn => {
@@ -1294,35 +1608,54 @@ fn run_delegate(
                 && let Ok(crate::system::pkg_guard::Verdict::Block(lines)) =
                     crate::system::pkg_guard::check_install(&apt_pkgs)
             {
-                screen.status_msg = Some(format!(
-                    "Blocked for safety: {}",
-                    crate::system::pkg_guard::summary(&lines)
-                ));
+                screen.set_status(
+                    ColorRole::Danger,
+                    format!(
+                        "Blocked for safety: {}",
+                        crate::system::pkg_guard::summary(&lines)
+                    ),
+                );
                 return Ok(());
             }
             if let Some(script) = bundles::build_install_script(&ids) {
-                run_interactive_cmd(terminal, "sh", &["-c", &script]);
-                screen
-                    .state
-                    .mark(StepId::Software, StepStatus::Done, StepSource::User);
-                screen.save_state();
-                screen.status_msg = Some("Finished installing selected bundles".to_string());
+                if run_interactive_cmd(terminal, "sh", &["-c", &script]) {
+                    screen.selected_bundles.clear();
+                    screen
+                        .state
+                        .mark(StepId::Software, StepStatus::Done, StepSource::User);
+                    screen.save_state();
+                    screen.set_status(ColorRole::Ok, "Finished installing selected bundles");
+                } else {
+                    screen.set_status(
+                        ColorRole::Danger,
+                        "Bundle install failed — selection preserved for retry",
+                    );
+                }
             }
         }
         DelegateAction::SystemBackup(mp) => match backup::validate_system_backup_target(&mp) {
             Ok(target) => {
                 let cmd = format!(
-                    "sudo -n /usr/libexec/hayato/backup-system.sh \"{}\"; echo; read -r -p 'Press Enter to return...' _",
+                    "sudo -n /usr/libexec/hayato/backup-system.sh \"{}\"; rc=$?; echo; read -r -p 'Press Enter to return...' _; exit $rc",
                     target.display()
                 );
-                run_interactive_cmd(terminal, "sh", &["-c", &cmd]);
-                screen
-                    .state
-                    .mark(StepId::Protection, StepStatus::Done, StepSource::User);
-                screen.save_state();
-                screen.status_msg = Some(format!("System backup finished: {}", target.display()));
+                if run_interactive_cmd(terminal, "sh", &["-c", &cmd]) {
+                    screen
+                        .state
+                        .mark(StepId::Protection, StepStatus::Done, StepSource::User);
+                    screen.save_state();
+                    screen.set_status(
+                        ColorRole::Ok,
+                        format!("System backup finished: {}", target.display()),
+                    );
+                } else {
+                    screen.set_status(
+                        ColorRole::Danger,
+                        format!("System backup failed for {}", target.display()),
+                    );
+                }
             }
-            Err(e) => screen.status_msg = Some(e),
+            Err(e) => screen.set_status(ColorRole::Danger, e),
         },
     }
     Ok(())
@@ -1334,22 +1667,99 @@ fn run_interactive_cmd(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     program: &str,
     args: &[&str],
-) {
+) -> bool {
     let _ = ratatui::crossterm::terminal::disable_raw_mode();
     let _ = ratatui::crossterm::execute!(
         terminal.backend_mut(),
+        ratatui::crossterm::event::DisableMouseCapture,
+        ratatui::crossterm::cursor::Show,
         ratatui::crossterm::terminal::LeaveAlternateScreen
     );
-    let _ = Command::new(program)
+    let ok = Command::new(program)
         .args(args)
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit())
-        .status();
+        .status()
+        .is_ok_and(|s| s.success());
     let _ = ratatui::crossterm::execute!(
         terminal.backend_mut(),
-        ratatui::crossterm::terminal::EnterAlternateScreen
+        ratatui::crossterm::terminal::EnterAlternateScreen,
+        ratatui::crossterm::event::EnableMouseCapture,
+        ratatui::crossterm::cursor::Hide
     );
     let _ = ratatui::crossterm::terminal::enable_raw_mode();
     let _ = terminal.clear();
+    ok
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::buffer::Buffer;
+
+    fn k(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    #[test]
+    fn setup_step_navigation_wraps_and_resets_cursor() {
+        let design = Design::solarized();
+        let mut s = SetupScreen::for_snapshot();
+        s.step = StepId::Personalization;
+        s.rebuild_rows();
+        let _ = s.key(k(KeyCode::Down), &design);
+        assert_eq!(s.list.selected_index(), Some(1));
+
+        let _ = s.key(k(KeyCode::Tab), &design);
+        assert_eq!(s.step, StepId::Hardware);
+        assert_eq!(s.list.selected_index(), Some(0));
+
+        // Wrap backwards from step 1 -> step 8 and forward from step 8 -> step 1.
+        s.go_step(StepId::Welcome);
+        let _ = s.key(k(KeyCode::Left), &design);
+        assert_eq!(s.step, StepId::Protection);
+        let _ = s.key(k(KeyCode::Right), &design);
+        assert_eq!(s.step, StepId::Welcome);
+
+        // Ctrl+Left / Alt+h must not trigger navigation; Ctrl+P/Ctrl+N navigate rows.
+        let _ = s.key(
+            KeyEvent::new(KeyCode::Right, KeyModifiers::CONTROL),
+            &design,
+        );
+        assert_eq!(s.step, StepId::Welcome);
+        let _ = s.key(
+            KeyEvent::new(KeyCode::Char('n'), KeyModifiers::CONTROL),
+            &design,
+        );
+        assert_eq!(s.list.selected_index(), Some(1));
+        let _ = s.key(
+            KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL),
+            &design,
+        );
+        assert_eq!(s.list.selected_index(), Some(0));
+
+        // Pressing 'q' must not exit Setup (camera mpv preview uses 'q').
+        assert_eq!(s.key(k(KeyCode::Char('q')), &design), Outcome::Continue);
+    }
+
+    #[test]
+    fn setup_compact_tabs_and_toast_hit_test_stay_aligned() {
+        let design = Design::solarized();
+        let mut s = SetupScreen::for_snapshot();
+        s.set_status(ColorRole::Warn, "Offline — connect Wi-Fi first");
+        let area = Rect::new(0, 0, 80, 21);
+        let mut buf = Buffer::empty(area);
+        let mut ctx = BodyCtx {
+            area,
+            buf: &mut buf,
+            design: &design,
+        };
+        s.draw(&mut ctx);
+
+        // Compact step tabs appear inside top inner row of card.
+        assert_eq!(s.hit(area, 3, 1, &design), Some(1000));
+        // Clicking the status toast row on the bottom inner line must NOT hit a row.
+        assert_eq!(s.hit(area, 5, area.bottom() - 2, &design), None);
+    }
 }

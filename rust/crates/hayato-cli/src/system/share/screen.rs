@@ -17,7 +17,7 @@ use hayato_ui::{
     BodyCtx, ColorRole, Confirm, ConfirmAction, Design, Glyph, Header, KeyHint, ListAction,
     ListState, Outcome, QrCode, Row, Screen, TextStyle, draw_badge, draw_card, draw_qr,
 };
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
 use tachyonfx::{Effect, EffectTimer, Interpolation, fx};
 
@@ -839,6 +839,12 @@ impl Screen for ShareScreen {
         if key.kind != KeyEventKind::Press {
             return Outcome::Continue;
         }
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let plain = !ctrl && !alt;
+        if ctrl && matches!(key.code, KeyCode::Char('c' | 'C')) {
+            return Outcome::Continue;
+        }
         if let SharePhase::ConfirmLargeZip(confirm) = &mut self.phase {
             match confirm.handle(key) {
                 ConfirmAction::Chosen(1) => {
@@ -860,13 +866,19 @@ impl Screen for ShareScreen {
         match &self.phase {
             SharePhase::ActiveLan | SharePhase::Receive | SharePhase::DirectQr { .. } => {
                 match key.code {
-                    KeyCode::Esc | KeyCode::Char('q') => {
+                    KeyCode::Esc => {
                         self.direct_qr_status = false;
                         self.phase = SharePhase::Sheet;
                         self.sync_chrome();
                         return Outcome::Consumed;
                     }
-                    KeyCode::Char('s') => {
+                    KeyCode::Char('q') if plain => {
+                        self.direct_qr_status = false;
+                        self.phase = SharePhase::Sheet;
+                        self.sync_chrome();
+                        return Outcome::Consumed;
+                    }
+                    KeyCode::Char('s') if plain => {
                         if let SharePhase::DirectQr { title, text, .. } = &self.phase {
                             let prefix = if title.starts_with("Wi-Fi") {
                                 "wifi-qr"
@@ -889,7 +901,7 @@ impl Screen for ShareScreen {
                         }
                         return Outcome::Consumed;
                     }
-                    KeyCode::Char('c') => {
+                    KeyCode::Char('c') if plain => {
                         if let SharePhase::DirectQr { text, .. } = &self.phase {
                             let t = text.clone();
                             self.direct_qr_status = true;
@@ -900,7 +912,7 @@ impl Screen for ShareScreen {
                         }
                         return Outcome::Consumed;
                     }
-                    KeyCode::Char('r') => {
+                    KeyCode::Char('r') if plain => {
                         if let Some(srv) = &self.server {
                             srv.extend_ttl(Duration::from_secs(300));
                             self.poll_telemetry();
@@ -914,27 +926,30 @@ impl Screen for ShareScreen {
         }
 
         match key.code {
-            KeyCode::Esc | KeyCode::Char('q') => {
+            KeyCode::Esc => {
                 return Outcome::Done(hayato_ui::app::exit::ESCAPE);
             }
-            KeyCode::Char('v') => {
+            KeyCode::Char('q') if plain => {
+                return Outcome::Done(hayato_ui::app::exit::ESCAPE);
+            }
+            KeyCode::Char('v') if plain => {
                 if let Err(e) = self.activate_receive() {
                     self.status_line = e;
                 }
                 return Outcome::Consumed;
             }
-            KeyCode::Char('p') => {
+            KeyCode::Char('p') if plain => {
                 self.open_in_connect();
                 return Outcome::Done(hayato_ui::app::exit::OK);
             }
-            KeyCode::Char('c') => {
+            KeyCode::Char('c') if plain => {
                 if let Some(srv) = &self.server {
                     let u = srv.url.clone();
                     self.copy_text(&u, "Share URL");
                 }
                 return Outcome::Consumed;
             }
-            KeyCode::Char('r') => {
+            KeyCode::Char('r') if plain => {
                 if let Some(srv) = &self.server {
                     srv.extend_ttl(Duration::from_secs(300));
                     self.poll_telemetry();

@@ -1791,55 +1791,96 @@ impl LearnScreen {
         let page_step = usize::from(self.reader_height.get().saturating_sub(2).max(5));
         let max = self.max_scroll();
         let scroll = usize::from(self.content_scroll.get());
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let plain = !ctrl && !alt;
 
         match key.code {
-            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Left | KeyCode::Char('h') => {
+            KeyCode::Esc | KeyCode::Left => {
                 self.focus = FocusPane::Sidebar;
                 Outcome::Consumed
             }
-            KeyCode::Char('1') => {
+            KeyCode::Char('q' | 'h') if plain => {
+                self.focus = FocusPane::Sidebar;
+                Outcome::Consumed
+            }
+            KeyCode::Char('1') if plain => {
                 self.switch_tab(SidebarTab::Manual);
                 Outcome::Consumed
             }
-            KeyCode::Char('2') => {
+            KeyCode::Char('2') if plain => {
                 self.switch_tab(SidebarTab::Search);
                 Outcome::Consumed
             }
-            KeyCode::Char('3') => {
+            KeyCode::Char('3') if plain => {
                 self.switch_tab(SidebarTab::Man);
                 Outcome::Consumed
             }
-            KeyCode::Up | KeyCode::Char('k') => {
+            KeyCode::Up => {
                 self.content_scroll.set(scroll.saturating_sub(1) as u16);
                 Outcome::Consumed
             }
-            KeyCode::Down | KeyCode::Char('j') => {
+            KeyCode::Char('k') if plain => {
+                self.content_scroll.set(scroll.saturating_sub(1) as u16);
+                Outcome::Consumed
+            }
+            KeyCode::Char('p') if ctrl && !alt => {
+                self.content_scroll.set(scroll.saturating_sub(1) as u16);
+                Outcome::Consumed
+            }
+            KeyCode::Down => {
                 self.content_scroll.set((scroll + 1).min(max) as u16);
                 Outcome::Consumed
             }
-            KeyCode::PageUp | KeyCode::Char('u') | KeyCode::Char('b') => {
+            KeyCode::Char('j') if plain => {
+                self.content_scroll.set((scroll + 1).min(max) as u16);
+                Outcome::Consumed
+            }
+            KeyCode::Char('n') if ctrl && !alt => {
+                self.content_scroll.set((scroll + 1).min(max) as u16);
+                Outcome::Consumed
+            }
+            KeyCode::PageUp => {
                 self.content_scroll
                     .set(scroll.saturating_sub(page_step) as u16);
                 Outcome::Consumed
             }
-            KeyCode::PageDown | KeyCode::Char(' ') | KeyCode::Char('d') => {
+            KeyCode::Char('u' | 'b') if plain => {
+                self.content_scroll
+                    .set(scroll.saturating_sub(page_step) as u16);
+                Outcome::Consumed
+            }
+            KeyCode::PageDown => {
                 self.content_scroll
                     .set((scroll + page_step).min(max) as u16);
                 Outcome::Consumed
             }
-            KeyCode::Home | KeyCode::Char('g') => {
+            KeyCode::Char(' ' | 'd') if plain => {
+                self.content_scroll
+                    .set((scroll + page_step).min(max) as u16);
+                Outcome::Consumed
+            }
+            KeyCode::Home => {
                 self.content_scroll.set(0);
                 Outcome::Consumed
             }
-            KeyCode::End | KeyCode::Char('G') => {
+            KeyCode::Char('g') if plain => {
+                self.content_scroll.set(0);
+                Outcome::Consumed
+            }
+            KeyCode::End => {
                 self.content_scroll.set(max as u16);
                 Outcome::Consumed
             }
-            KeyCode::Char(']') => {
+            KeyCode::Char('G') if plain => {
+                self.content_scroll.set(max as u16);
+                Outcome::Consumed
+            }
+            KeyCode::Char(']') if plain => {
                 self.jump_next_section();
                 Outcome::Consumed
             }
-            KeyCode::Char('[') => {
+            KeyCode::Char('[') if plain => {
                 self.jump_prev_section();
                 Outcome::Consumed
             }

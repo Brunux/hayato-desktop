@@ -970,6 +970,11 @@ impl Screen for InstallerScreen {
         if key.kind != ratatui::crossterm::event::KeyEventKind::Press {
             return Outcome::Continue;
         }
+        if key.modifiers.contains(KeyModifiers::CONTROL)
+            && matches!(key.code, KeyCode::Char('c' | 'C'))
+        {
+            return Outcome::Continue;
+        }
         self.reset_blink();
 
         match self.step {
@@ -1015,7 +1020,7 @@ impl Screen for InstallerScreen {
             },
 
             WizardStep::Complete => match key.code {
-                KeyCode::Tab | KeyCode::Left | KeyCode::Right => {
+                KeyCode::Tab | KeyCode::BackTab | KeyCode::Left | KeyCode::Right => {
                     self.complete_focus = self.complete_focus.toggle();
                     Outcome::Consumed
                 }
@@ -1172,6 +1177,11 @@ impl InstallerScreen {
             LocFocus::TimezoneList => {
                 if key.code == KeyCode::Up && self.tz_list.cursor() == 0 {
                     self.loc_focus = LocFocus::TimezoneInput;
+                    return Outcome::Consumed;
+                }
+                let vis_last = self.tz_list.visible_len().saturating_sub(1);
+                if key.code == KeyCode::Down && self.tz_list.cursor() >= vis_last {
+                    self.loc_focus = LocFocus::Locale;
                     return Outcome::Consumed;
                 }
                 match self.tz_list.handle(key, 15, design) {

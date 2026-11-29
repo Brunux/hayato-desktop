@@ -424,6 +424,11 @@ impl Screen for KillScreen {
         if key.kind != KeyEventKind::Press {
             return Outcome::Continue;
         }
+        if key.modifiers.contains(KeyModifiers::CONTROL)
+            && matches!(key.code, KeyCode::Char('c' | 'C'))
+        {
+            return Outcome::Continue;
+        }
         match &mut self.mode {
             KillMode::ConfirmKill { pid, comm, confirm } => match confirm.handle(key) {
                 ConfirmAction::Chosen(1) => {

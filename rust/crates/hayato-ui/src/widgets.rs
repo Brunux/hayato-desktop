@@ -996,8 +996,10 @@ impl ListState {
         let capacity = self.capacity(height, design).max(1);
         let len = self.visible.len();
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let plain = !ctrl && !alt;
         match key.code {
-            KeyCode::Up | KeyCode::Char('k') => {
+            KeyCode::Up => {
                 if len == 0 {
                     return ListAction::Ignored;
                 }
@@ -1007,7 +1009,7 @@ impl ListState {
                 }
                 ListAction::Moved
             }
-            KeyCode::Char('p') if ctrl => {
+            KeyCode::Char('k') if plain => {
                 if len == 0 {
                     return ListAction::Ignored;
                 }
@@ -1017,7 +1019,17 @@ impl ListState {
                 }
                 ListAction::Moved
             }
-            KeyCode::Down | KeyCode::Char('j') => {
+            KeyCode::Char('p') if ctrl && !alt => {
+                if len == 0 {
+                    return ListAction::Ignored;
+                }
+                if let Some(position) = self.snap(self.cursor.saturating_sub(1), -1) {
+                    self.cursor = position;
+                    self.scroll_into_view(capacity);
+                }
+                ListAction::Moved
+            }
+            KeyCode::Down => {
                 if len == 0 {
                     return ListAction::Ignored;
                 }
@@ -1027,7 +1039,17 @@ impl ListState {
                 }
                 ListAction::Moved
             }
-            KeyCode::Char('n') if ctrl => {
+            KeyCode::Char('j') if plain => {
+                if len == 0 {
+                    return ListAction::Ignored;
+                }
+                if let Some(position) = self.snap((self.cursor + 1).min(len - 1), 1) {
+                    self.cursor = position;
+                    self.scroll_into_view(capacity);
+                }
+                ListAction::Moved
+            }
+            KeyCode::Char('n') if ctrl && !alt => {
                 if len == 0 {
                     return ListAction::Ignored;
                 }
@@ -1118,7 +1140,7 @@ impl ListState {
         }
         let stride = design.row_stride().max(1);
         let line = (y - area.y) / stride;
-        if !(y - area.y).is_multiple_of(stride) {
+        if !(y - area.y).is_multiple_of(stride) || line >= self.capacity(area.height, design) {
             return None;
         }
         let index = self.offset + line as usize;
@@ -2837,7 +2859,10 @@ impl ActionStrip {
         if key.kind != ratatui::crossterm::event::KeyEventKind::Press || self.items.is_empty() {
             return ActionStripEvent::Ignored;
         }
-        if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
+        let mod_held = key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+        if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) && !mod_held {
             self.focused = !self.focused;
             return ActionStripEvent::Consumed;
         }
@@ -2845,7 +2870,7 @@ impl ActionStrip {
             return ActionStripEvent::Ignored;
         }
         match key.code {
-            KeyCode::Left | KeyCode::Char('h') => {
+            KeyCode::Left => {
                 if self.cursor > 0 {
                     self.cursor -= 1;
                 } else {
@@ -2853,7 +2878,19 @@ impl ActionStrip {
                 }
                 ActionStripEvent::Consumed
             }
-            KeyCode::Right | KeyCode::Char('l') => {
+            KeyCode::Char('h') if !mod_held => {
+                if self.cursor > 0 {
+                    self.cursor -= 1;
+                } else {
+                    self.cursor = self.items.len() - 1;
+                }
+                ActionStripEvent::Consumed
+            }
+            KeyCode::Right => {
+                self.cursor = (self.cursor + 1) % self.items.len();
+                ActionStripEvent::Consumed
+            }
+            KeyCode::Char('l') if !mod_held => {
                 self.cursor = (self.cursor + 1) % self.items.len();
                 ActionStripEvent::Consumed
             }
@@ -2861,7 +2898,12 @@ impl ActionStrip {
                 self.focused = false;
                 ActionStripEvent::Consumed
             }
-            KeyCode::Enter | KeyCode::Char(' ') => {
+            KeyCode::Enter => {
+                let id = self.items[self.cursor].id;
+                self.focused = false;
+                ActionStripEvent::Activated(id)
+            }
+            KeyCode::Char(' ') if !mod_held => {
                 let id = self.items[self.cursor].id;
                 self.focused = false;
                 ActionStripEvent::Activated(id)

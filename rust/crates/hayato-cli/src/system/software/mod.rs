@@ -1887,6 +1887,7 @@ impl Screen for SoftwareScreen {
             task.draw(ctx);
             return;
         }
+
         if let Phase::Confirm(kind) = &mut self.phase {
             *self.hits.borrow_mut() = HitBoxes {
                 confirm_area: ctx.area,
@@ -2051,6 +2052,12 @@ impl Screen for SoftwareScreen {
             return res;
         }
 
+        if key.modifiers.contains(KeyModifiers::CONTROL)
+            && matches!(key.code, KeyCode::Char('c' | 'C'))
+        {
+            return Outcome::Continue;
+        }
+
         if let Phase::Confirm(kind) = &mut self.phase {
             match &mut **kind {
                 ConfirmKind::Blocked { .. } => {
@@ -2094,6 +2101,8 @@ impl Screen for SoftwareScreen {
 
         // Search input focused handling
         if self.search_focused {
+            let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+            let alt = key.modifiers.contains(KeyModifiers::ALT);
             match key.code {
                 KeyCode::Esc => {
                     self.search_focused = false;
@@ -2104,6 +2113,12 @@ impl Screen for SoftwareScreen {
                     let q = self.search_input.text().to_string();
                     self.trigger_search(&q);
                     return Outcome::Consumed;
+                }
+                KeyCode::Tab | KeyCode::BackTab | KeyCode::Up | KeyCode::Down => {
+                    self.search_focused = false;
+                }
+                KeyCode::Char('p' | 'n') if ctrl && !alt => {
+                    self.search_focused = false;
                 }
                 _ => match self.search_input.handle(key) {
                     InputAction::Changed => return Outcome::Consumed,
@@ -2182,7 +2197,19 @@ impl Screen for SoftwareScreen {
                         _ => Outcome::Consumed,
                     };
                 }
-                KeyCode::Char('q') => return Outcome::Done(hayato_ui::app::exit::ESCAPE),
+                KeyCode::Char('q') => {
+                    if matches!(self.phase, Phase::Detail { .. }) {
+                        let Phase::Detail { from, .. } =
+                            std::mem::replace(&mut self.phase, Phase::Tab(Tab::Discover))
+                        else {
+                            unreachable!();
+                        };
+                        self.phase = *from;
+                        self.rebuild_list();
+                        return Outcome::Consumed;
+                    }
+                    return Outcome::Done(hayato_ui::app::exit::ESCAPE);
+                }
                 _ => {}
             }
         }

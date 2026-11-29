@@ -16,7 +16,7 @@ use hayato_ui::widgets::{put, put_trunc};
 use hayato_ui::{
     BodyCtx, ColorRole, Design, Header, KeyHint, Outcome, Screen, TextStyle, draw_badge, draw_card,
 };
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 
@@ -316,38 +316,46 @@ impl Screen for LiveHudScreen {
         if key.kind != KeyEventKind::Press {
             return Outcome::Continue;
         }
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let plain = !ctrl && !alt;
         let reduced = design.reduced_motion();
         match key.code {
-            KeyCode::Esc | KeyCode::Char('q') => Outcome::Done(hayato_ui::app::exit::ESCAPE),
-            KeyCode::Char(' ') | KeyCode::Enter => {
+            KeyCode::Esc => Outcome::Done(hayato_ui::app::exit::ESCAPE),
+            KeyCode::Char('q') if plain => Outcome::Done(hayato_ui::app::exit::ESCAPE),
+            KeyCode::Char(' ') if plain => {
                 super::trigger_stop();
                 Outcome::Done(hayato_ui::app::exit::OK)
             }
-            KeyCode::Char('1') => {
+            KeyCode::Enter => {
+                super::trigger_stop();
+                Outcome::Done(hayato_ui::app::exit::OK)
+            }
+            KeyCode::Char('1') if plain => {
                 super::set_audio_live(AudioMode::Off);
                 self.session.audio = AudioMode::Off;
                 self.status_note = "Audio muted (live)".to_string();
                 Outcome::Consumed
             }
-            KeyCode::Char('2') => {
+            KeyCode::Char('2') if plain => {
                 super::set_audio_live(AudioMode::Mic);
                 self.session.audio = AudioMode::Mic;
                 self.status_note = "Audio switched to Mic (live)".to_string();
                 Outcome::Consumed
             }
-            KeyCode::Char('3') => {
+            KeyCode::Char('3') if plain => {
                 super::set_audio_live(AudioMode::System);
                 self.session.audio = AudioMode::System;
                 self.status_note = "Audio switched to System line-out (live)".to_string();
                 Outcome::Consumed
             }
-            KeyCode::Char('4') => {
+            KeyCode::Char('4') if plain => {
                 super::set_audio_live(AudioMode::Both);
                 self.session.audio = AudioMode::Both;
                 self.status_note = "Audio mixed: Mic + System (live)".to_string();
                 Outcome::Consumed
             }
-            KeyCode::Char('v') | KeyCode::Char('V') => {
+            KeyCode::Char('v' | 'V') if plain => {
                 super::toggle_pip_visible(reduced);
                 self.refresh_telemetry();
                 self.status_note = if self.session.cam_visible {
@@ -357,7 +365,7 @@ impl Screen for LiveHudScreen {
                 };
                 Outcome::Consumed
             }
-            KeyCode::Char('s') | KeyCode::Char('S') => {
+            KeyCode::Char('s' | 'S') if plain => {
                 super::toggle_pip_sticky();
                 self.refresh_telemetry();
                 self.status_note = if self.session.cam_sticky {
@@ -367,27 +375,27 @@ impl Screen for LiveHudScreen {
                 };
                 Outcome::Consumed
             }
-            KeyCode::Char('m') | KeyCode::Char('M') => {
+            KeyCode::Char('m' | 'M') if plain => {
                 super::toggle_pip_mirror();
                 self.refresh_telemetry();
                 self.status_note = "Toggled webcam mirror".to_string();
                 Outcome::Consumed
             }
-            KeyCode::Char('c') | KeyCode::Char('C') => {
+            KeyCode::Char('c' | 'C') if plain => {
                 let next = self.session.cam_corner.cycle();
                 self.session.cam_corner = next;
                 super::move_pip_live(next, self.session.cam_size, reduced);
                 self.status_note = format!("Glided webcam to {}", next.short());
                 Outcome::Consumed
             }
-            KeyCode::Char('z') | KeyCode::Char('Z') => {
+            KeyCode::Char('z' | 'Z') if plain => {
                 let next = self.session.cam_size.cycle();
                 self.session.cam_size = next;
                 super::move_pip_live(self.session.cam_corner, next, reduced);
                 self.status_note = format!("Resized webcam to {}", next.as_str().to_uppercase());
                 Outcome::Consumed
             }
-            KeyCode::Char('u') | KeyCode::Char('U') => {
+            KeyCode::Char('u' | 'U') if plain => {
                 sway_ipc::unfullscreen_active();
                 self.fullscreen_active = false;
                 self.status_note = "Exited fullscreen so PiP stays on top".to_string();
