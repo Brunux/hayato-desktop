@@ -61,18 +61,49 @@ else
 	fi
 fi
 
+# Every probe's scratch directory lives under one private parent that is
+# removed on exit, also when a probe fails or the run is interrupted (D-004).
+# Before this, each `mktemp -d` was removed only on its straight-line path and a
+# root run that stopped half-way left 0700 root dirs the user cannot delete.
+# Sourced by check-system.sh, an EXIT trap the caller already set still runs.
+_HC_TMP=$(mktemp -d "${TMPDIR:-/tmp}/hayato-check.XXXXXX" 2>/dev/null || true)
+_hc_prev_tmpdir_set=${TMPDIR+x}
+_hc_prev_tmpdir=${TMPDIR-}
+_hc_prev_cmd=
+_hc_prev_exit=$(trap -p EXIT)
+if [ -n "$_hc_prev_exit" ]; then
+	_hc_prev_exit=${_hc_prev_exit#trap -- }
+	eval "_hc_prev_cmd=${_hc_prev_exit% EXIT}"
+fi
+_hc_cleanup() {
+	if [ -n "${_HC_TMP:-}" ] && [ -d "$_HC_TMP" ]; then
+		rm -rf "$_HC_TMP"
+	fi
+	_HC_TMP=
+}
+trap '_hc_cleanup; eval "$_hc_prev_cmd"' EXIT
+if [ -n "$_HC_TMP" ]; then
+	TMPDIR=$_HC_TMP
+	export TMPDIR
+fi
+
 # `sway -C` and kitty's config test want the session's runtime directory. This
 # hook runs standalone and sourced by check-system.sh, neither of which sets
 # this variable; under `set -u` an unset one aborts the whole report before the
 # capture witness is reached.
 RUNTIME="${RUNTIME:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}}"
 
-# The root menu's table, read once. `menu_runs` matches the command a row runs
-# and `menu_label` the label it draws; both lived in the pre-split
-# check-system.sh and were lost when the desktop hook moved into its own repo.
+# The menu's tables, read once. Today's menu is two surfaces: the root menu
+# and the command palette (`hayato menu palette`), which holds the rows the
+# reorganisation moved out of the root (install, vnc, camera, ssh, tz, ...).
+# A probe asks whether a row is *reachable*, so it reads both (HI-010).
+# `menu_runs` matches the command a row runs and `menu_label` the label it
+# draws. `tests/menu.rs` pins the keys this script greps to the real tables.
 MENU_ROWS="$(hayato menu --rows 2>/dev/null || true)"
-menu_runs() { awk -F'\t' -v want="$1" '$4 == want { found = 1 } END { exit !found }' <<<"$MENU_ROWS"; }
-menu_label() { awk -F'\t' -v want="$1" '$3 == want { found = 1 } END { exit !found }' <<<"$MENU_ROWS"; }
+PALETTE_ROWS="$(hayato menu palette --rows 2>/dev/null || true)"
+ALL_MENU_ROWS="$(printf '%s\n%s\n' "$MENU_ROWS" "$PALETTE_ROWS" | awk 'NF')"
+menu_runs() { awk -F'\t' -v want="$1" '$4 == want { found = 1 } END { exit !found }' <<<"$ALL_MENU_ROWS"; }
+menu_label() { awk -F'\t' -v want="$1" '$3 == want { found = 1 } END { exit !found }' <<<"$ALL_MENU_ROWS"; }
 
 section "Session"
 # ---------------------------------------------------------------------------
@@ -1384,7 +1415,7 @@ if [ -x "$HOME/.config/bin/hayato-profile" ]; then
 	else
 		fail "bin/hayato-profile asks the passphrase with a bare [ -t 0 ]: from a key the prompt goes to the VT and the export hangs"
 	fi
-	_dev_tmp=$(mktemp -d /tmp/hayato-check-dev.XXXXXX)
+	_dev_tmp=$(mktemp -d "${TMPDIR:-/tmp}/hayato-check-dev.XXXXXX")
 	mkdir -p "$_dev_tmp/.cache" "$_dev_tmp/.ssh" "$_dev_tmp/Documents"
 	touch "$_dev_tmp/.cache/skip" "$_dev_tmp/.ssh/id_test" "$_dev_tmp/Documents/user.txt"
 	_dev_out=$(HOME=$_dev_tmp "$HOME/.config/bin/hayato-profile" export --dry-run --include-home 2>/dev/null || true)
@@ -1403,7 +1434,7 @@ if [ -x "$HOME/.config/bin/hayato-profile" ]; then
 	# after copying everything else. A 000 directory reproduces the same
 	# failure without needing a real podman store; the export must skip it and
 	# still carry Documents.
-	_dev_tmp=$(mktemp -d /tmp/hayato-check-home.XXXXXX)
+	_dev_tmp=$(mktemp -d "${TMPDIR:-/tmp}/hayato-check-home.XXXXXX")
 	mkdir -p "$_dev_tmp/home/Documents" \
 		"$_dev_tmp/home/.local/share/containers/storage/overlay/layer" \
 		"$_dev_tmp/target"
@@ -1631,8 +1662,8 @@ else
 fi
 
 menu_label 'Install Hayato' && menu_runs hayato-installer &&
-	ok "root menu has the Install Hayato row" ||
-	fail "the root menu has no Install Hayato row"
+	ok "the menu (root or palette) has the Install Hayato row" ||
+	fail "neither the root menu nor the palette has an Install Hayato row"
 
 [ -r /usr/share/icons/Hayato/48x48/apps/system-software-install.png ] &&
 	ok "the install icon is in the Hayato theme (system-software-install)" ||
@@ -1765,8 +1796,8 @@ if [ -n "$MENU_ROWS" ]; then
 		menu_runs "$_m" || menu_runs "hayato menu ${_m#hayato-}" || menu_runs "hayato menu colour" || _root_missing="$_root_missing ${_m#hayato-}"
 	done
 	[ -z "$_root_missing" ] &&
-		ok "root menu reaches DNS, Packages, Colour, About, Reminders, Auxiliary swap, Format, Display, Time zone, VNC, Settings and SSH" ||
-		fail "root menu has no entry for:$_root_missing (hayato menu --rows)"
+		ok "the menu (root or palette) reaches DNS, Packages, Colour, About, Reminders, Auxiliary swap, Format, Display, Time zone, VNC, Settings and SSH" ||
+		fail "neither the root menu nor the palette has an entry for:$_root_missing (hayato menu --rows / hayato menu palette --rows)"
 fi
 
 # A root-menu row cannot lack an action any more - it is an enum in the table
@@ -2171,8 +2202,8 @@ settings_runs hayato-vnc &&
 	ok "Settings carries the Share this screen row" ||
 	fail "Settings (hayato menu settings) has no Share this screen row: the only way in would be the root menu"
 menu_runs hayato-vnc &&
-	ok "the root menu reaches Share this screen" ||
-	fail "the root menu has no Share this screen row"
+	ok "the menu (root or palette) reaches Share this screen" ||
+	fail "neither the root menu nor the palette has a Share this screen row"
 # The bar's eye is a module over a state file, so the two halves that can be
 # dropped are its place in modules-right (the module then never runs) and the
 # .empty rule (a card stays on the bar saying nothing).  A missing .empty is a
@@ -2813,9 +2844,9 @@ else
 	fail "the Hayato theme has no camera-web.png: the Camera launcher row is a hole"
 fi
 if menu_runs hayato-camera; then
-	ok "the root menu carries the Camera row (Alt+Space)"
+	ok "the menu (root or palette) carries the Camera row (Alt+Space)"
 else
-	fail "the root menu lost its Camera row: Alt+Space cannot open the webcam"
+	fail "neither the root menu nor the palette has a Camera row: Alt+Space cannot open the webcam"
 fi
 # The camera portal is a different road to the same device, and this image has
 # no backend that implements it: the only portal backend here is the wlr one
@@ -3009,8 +3040,33 @@ if grep -qsE '\-\-open "|x-hayato-open-path' /usr/local/sbin/hayato-automount "$
 else
 	fail "hayato-automount notification is missing --open / x-hayato-open-path"
 fi
-if [ -f "$DESKTOP_REPO/uis/sway/files/etc/udev/rules.d/91-hayato-display-hotplug.rules" ] &&
-	[ -x "$DESKTOP_REPO/uis/sway/files/usr/local/sbin/hayato-display-hotplug" ] &&
+# The root oneshots udev starts are sandboxed, and a stick is not mounted while
+# the screen is locked (G-021). The installed files are what is read.
+_unit_soft=
+for _unit in hayato-automount@.service hayato-display-hotplug.service; do
+	_unit_file=/etc/systemd/system/$_unit
+	[ -r "$_unit_file" ] || _unit_file=${DESKTOP_REPO:-/nonexistent}/uis/sway/files/etc/systemd/system/$_unit
+	[ -r "$_unit_file" ] || continue
+	for _key in NoNewPrivileges=yes PrivateNetwork=yes ProtectSystem=full; do
+		grep -qx "$_key" "$_unit_file" || _unit_soft="$_unit_soft $_unit($_key)"
+	done
+done
+if [ -z "$_unit_soft" ]; then
+	ok "the automount and display-hotplug oneshots run sandboxed (no network, no new privileges)"
+else
+	fail "a root oneshot lost its sandbox:$_unit_soft"
+fi
+if grep -qs 'LockedHint' /usr/local/sbin/hayato-automount "${DESKTOP_REPO:-/nonexistent}/uis/sway/files/usr/local/sbin/hayato-automount"; then
+	ok "auto-mount skips a stick while the session is locked"
+else
+	fail "hayato-automount does not check logind's LockedHint: a stick mounts behind the lock screen"
+fi
+# The installed product is what is tested (HI-013): /etc and /usr/local/sbin
+# first, the checkout only as a fallback when the check runs from a repo.
+if { [ -f /etc/udev/rules.d/91-hayato-display-hotplug.rules ] ||
+	[ -f "${DESKTOP_REPO:-/nonexistent}/uis/sway/files/etc/udev/rules.d/91-hayato-display-hotplug.rules" ]; } &&
+	{ [ -x /usr/local/sbin/hayato-display-hotplug ] ||
+		[ -x "${DESKTOP_REPO:-/nonexistent}/uis/sway/files/usr/local/sbin/hayato-display-hotplug" ]; } &&
 	hayato menu display --hotplug-check >/dev/null 2>&1; then
 	ok "external monitor hotplug oneshot and --hotplug-check responder are ready"
 else
@@ -3669,12 +3725,12 @@ if have hayato; then
 			settings learn keys calc emoji clip password ssh agent agents dictate model wifi qr \
 			dns bt audio media notify vnc tz clean swap install kill pkg dev colour about \
 			remind lock screensaver suspend hibernate power; do
-			grep -q "^$_menu_key	" <<<"$MENU_ROWS" || _menu_lost="$_menu_lost $_menu_key"
+			grep -q "^$_menu_key	" <<<"$ALL_MENU_ROWS" || _menu_lost="$_menu_lost $_menu_key"
 		done
 		if [ -z "$_menu_lost" ]; then
-			ok "the root menu keeps every row bar-menu had ($(wc -l <<<"$MENU_ROWS") rows, four groups)"
+			ok "the menu keeps every row bar-menu had ($(wc -l <<<"$MENU_ROWS") root rows, $(wc -l <<<"$PALETTE_ROWS") palette rows)"
 		else
-			fail "the root menu lost rows bar-menu had:$_menu_lost"
+			fail "neither the root menu nor the palette has rows bar-menu had:$_menu_lost"
 		fi
 		if menu_runs menu:ask; then
 			ok "the root menu has the Ask row (ai group)"
@@ -4157,7 +4213,8 @@ if have hayato-games; then
 	if [ -n "$_games_layout" ]; then
 		ok "the ~/Games shelf exists (a folder per platform, bios/, and the README)"
 	else
-		fail "~/Games is missing or incomplete: the library has nowhere to put a ROM (open Games once, or run hayato-games --ensure-layout)"
+		_games_why=$(grep -s 'ensure-layout' /var/log/hayato/postinst.log | tail -n 1 || true)
+		fail "~/Games is missing or incomplete: the library has nowhere to put a ROM (open Games once, or run hayato-games --ensure-layout)${_games_why:+; the install logged: $_games_why}"
 	fi
 	# The library spawns the host by name, so the first copy in PATH is the one
 	# that runs. A stale build left in /usr/local/bin once shadowed the
@@ -4348,7 +4405,9 @@ section "The theme engine"
 # ---------------------------------------------------------------------------
 # The palette lives in theme.toml and every surface is generated from it (spec
 # 004).  Four things are checked, and each is a failure that reads as something
-# else: no active theme means `hayato theme next` has no place to start; a
+# else: no active theme means the surfaces are the image default (Tokyo
+# Night; `theme next` falls back to it) but `hayato theme diff` has nothing to
+# compare, so a hand edit cannot be seen (HI-014); a
 # regeneration diff means a hand edit or a stale image, and the surface will
 # drift on the next switch; a missing header means the engine does not own that
 # file and would refuse to replace it; a missing binding means the keys that
@@ -4356,7 +4415,7 @@ section "The theme engine"
 if command -v hayato >/dev/null 2>&1; then
 	_theme_current=$(hayato theme current 2>/dev/null || true)
 	if [ -z "$_theme_current" ]; then
-		fail "no active theme (\`hayato theme set tokyo-night\` sets one)"
+		warn "no active theme is recorded: the surfaces are the image default, but \`hayato theme diff\` cannot verify them (\`hayato theme set tokyo-night\` records one; the package postinst does it on install, see /var/log/hayato/postinst.log)"
 	else
 		_theme_slug=${_theme_current%%	*}
 		_theme_name=${_theme_current#*	}
@@ -4939,6 +4998,16 @@ else
 	skip "aplay is not installed (package alsa-utils)"
 fi
 
+
+# The scratch parent goes now, and TMPDIR is the caller's again (sourced runs
+# continue with the device and core hooks).
+_hc_cleanup
+if [ -n "$_hc_prev_tmpdir_set" ]; then
+	TMPDIR=$_hc_prev_tmpdir
+	export TMPDIR
+else
+	unset TMPDIR
+fi
 
 if [ "$_STANDALONE_DESKTOP" = 1 ]; then
 	printf '\n%s==> Summary%s  %d OK, %d WARN, %d FAIL\n' "$C_HEAD" "$C_OFF" "$PASS" "$WARN" "$FAIL"
