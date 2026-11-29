@@ -287,12 +287,13 @@ pub fn login_pkce(client_id: &str) -> Result<SpotifyToken, String> {
     let state = random_state();
     let url = authorize_url(cid, &challenge, &state);
 
-    let _ = Command::new("xdg-open")
-        .arg(&url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
+    let _ = crate::spawn_reaped(
+        Command::new("xdg-open")
+            .arg(&url)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+    );
 
     let code = wait_for_oauth_code(
         &listener,

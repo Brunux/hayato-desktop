@@ -12,6 +12,16 @@ Rootfs assembly, bootloaders, image creation, and eMMC installers belong in `hay
 - **Always pin builds/tests on 8-core ARM64 hosts (MT8192)**: use
   `taskset -c 4-7 cargo <build|clippy|test> --manifest-path rust/Cargo.toml -j 4` so efficiency cores
   0-3 stay responsive for Wayland. (Do **not** hardcode `taskset` in CI scripts running on 4 cores.)
+- **Never drop a `Child` in a long-lived process** (Cassette, `hayato-notify`, Filer, the
+  gamepad mapper): Rust does not reap it, so `let _ = cmd.spawn();` leaves a `<defunct>` entry
+  per call. Use `hayato_ui::reap::spawn_reaped` (or `hayato_music_core::spawn_reaped` /
+  `hayato-filer`'s `tools::spawn_reaped`, which do the same where `hayato-ui` is not a
+  dependency); `hayato_ui::reap`'s unit test proves the child leaves `/proc`.
+- **A Wayland client destroys what it creates** (`hayato-notify`): dropping a `wayland-client`
+  proxy sends no request, so a `wl_shm_pool` or `wl_region` made per frame stays alive in sway
+  (one `/tmp/#N (deleted)` fd and mapping each) until the client exits. Call `pool.destroy()`
+  after `create_buffer` and `region.destroy()` after `set_input_region`; `check-desktop.sh` warns
+  when sway holds 200 or more such fds.
 - Workspace crates under `rust/crates/`:
   - `hayato-cli`: `hayato` multi-call binary (`argv[0]` symlink dispatch + subcommands), `hayato greeter`
     (pure-Rust `greetd` Unix socket client + Sway/inline fallback).
@@ -30,6 +40,11 @@ Rootfs assembly, bootloaders, image creation, and eMMC installers belong in `hay
   - `hayato-cassette`: terminal-native Cyberdeck music player (`hayato-cassette`, symlink `hayato-music`,
     `Alt+M` Sway scratchpad toggle via direct `$SWAYSOCK` `i3-ipc`, Waybar `custom/cassette` pill, `SIGUSR1`
     live theme reload, `Design::ramp` zero-alloc beat-pulse/spectrum LUTs, and `hayato_ui::pictures` Sixel art).
+    The embedded Spotify Connect receiver opens **no LAN listener** (Zeroconf mDNS + TCP) until the
+    person picks This Device or librespot credentials already exist, and drops it on log out
+    (`connect::discovery_after`, unit-tested). `Esc` hides to the scratchpad and the process lives
+    until `q`, so the key bar, the in-window status line and the `custom/cassette` tooltip all say
+    `q` quits.
   - `spike-sixel`: Sixel image preview probe.
 
 ## Enforced Architecture & Design-System Invariants
@@ -52,12 +67,35 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
    `ratatui::Frame` or `&mut Frame` inside `hayato-cli/src/` fails `tests/frame.rs`.
 3. **Zero allocations per steady-state frame**: `hayato-ui/tests/no_alloc.rs` asserts `0` frame
    allocations when redrawing cached rows. Pre-format widget state on events/state changes, not per tick.
-4. **No resident daemons except `cliphist`, `workstyle` and `hayato gamepad`**: Never add polling
+4. **The resident set is this table, and nothing joins it without a row**: never add polling
    daemons or background units in `uis/sway/`. Tool discovery runs async in-window on open; progress
    lives in `TaskView` or in-window `ActionRunner` banners (`hayato-notify` is strictly for headless
-   events). `hayato gamepad` is the one input helper: it reads `/dev/input` and injects
-   arrows/Enter/Escape into the focused `hayato-*` window, because a USB or Bluetooth pad must
-   navigate every framework menu, not only the Games library; its pid lock keeps it single.
+   events). RSS is measured on google-asurada (audit 2026-11-28); the budget is the ceiling a
+   change may not cross without updating the row. Started by the sway config (`exec`), so a reload
+   does not duplicate them:
+
+   | Process | RSS (budget) | Why it is resident |
+   |---|---|---|
+   | `sway` | 137-218 MB (250 MB) | the compositor; RssShmem is client buffers |
+   | `waybar` | 104 MB (128 MB) | the statusline (invariant 21: signal-driven, no module under 5 s but busy) |
+   | `hayato-notify` | 44 MB (64 MB) | the notification daemon (`org.freedesktop.Notifications`); idle in `poll(2)` |
+   | `lxpolkit` | 34 MB (48 MB) | the polkit agent: an `pkexec`/udisks prompt needs a live agent |
+   | `swaybg` | 17 MB (32 MB) | draws the wallpaper |
+   | `hayato gamepad` | 6 MB (8 MB) | the one input helper (invariant 15): blocks in `poll(2)` + inotify, zero wakeups with no pad |
+   | `workstyle` | 5 MB (8 MB) | workspace names from window icons |
+   | `swayidle` | 3 MB (4 MB) | the idle/lock chain |
+   | `wl-paste --watch cliphist store` | 1.5 MB (4 MB) | clipboard history, only while `clipboard.conf` enables it |
+   | `wlsunset` | 2 MB (4 MB) | night light, only while a schedule is on |
+
+   On demand, then idle out (systemd user units, allowlisted in `check-desktop.sh`): PipeWire,
+   WirePlumber, the xdg portals, gvfs while Filer is open, dconf, gpg-agent/keyboxd, and
+   `gnome-keyring-daemon.service` — **one** keyring: `/usr/local/share/dbus-1/services/
+   org.freedesktop.secrets.service` routes Secret Service activation through that unit
+   (`SystemdService=`), which `check-desktop.sh` asserts. A window that the person hides keeps its
+   process: Cassette in the scratchpad lives until `q` and opens no LAN listener without the This
+   Device opt-in. `hayato gamepad` reads `/dev/input` and injects arrows/Enter/Escape into the
+   focused `hayato-*` window, because a USB or Bluetooth pad must navigate every framework menu,
+   not only the Games library; its pid lock keeps it single.
 5. **Dual density & dual-pane split contract**: `Screen::key` and `Screen::hit` receive
    `&Design` (`$XDG_RUNTIME_DIR/hayato-tablet`) rather than caching hit boxes across normal vs
    tablet row spacing. Dual-pane screens split horizontally at
@@ -264,7 +302,12 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
    The table lives in `crate::padmap`, not in the mapper: the Controller screen (`menu controller`,
    Settings → Input, and `Ctrl+O` in Games) edits it and writes
    `~/.config/hayato/pad.json`, and the mapper reloads the file when its mtime changes, so a remap
-   needs no restart and works with no pad connected. The defaults are the console layout and cover
+   needs no restart and works with no pad connected. **Idle with no pad costs nothing**: the
+   mapper blocks in `poll(2)` on the pad nodes plus one inotify fd (`/dev/input` for hotplug, the
+   `pad.json` directory for remaps), sets a timer only for a held stick's auto-repeat, and asks
+   sway for the focused window (`swaymsg -t get_tree`, cached 1 s) only when a pad event is about
+   to send a key — never on a timer. `check-desktop.sh` fails when the idle mapper makes 25 or
+   more voluntary context switches in 5 s with no joystick connected. The defaults are the console layout and cover
    a DualShock 4 (Cross confirm, Circle cancel), which pairs over Bluetooth (PS + Share) like any
    other pad (`bluetooth.rs` enables `pairable on` via an RAII guard, clears stale unbonded
    `Paired: yes`/`Trusted: yes` entries, and keeps `--agent NoInputNoOutput` active across
@@ -357,11 +400,20 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
    surrogate pair with the codepoint named in the comment; the Rust scripts write `\u{f00b2}`
    directly. The tooltip is the word. The cup is the one switch with a single glyph, so it
    states its two sides in colour instead - `dim` while the screen may sleep, `accent` while
-   it is held awake - and its tooltip says the same in words. A module that
-   polls (`custom/bluetooth` every 30 s, `custom/vnc` every 10 s, the built-in `network` every
-   10 s) is signalled by the window that changed it - `pkill -RTMIN+8 waybar`, the `signal: 8`
-   in `config.jsonc` - so a toggle made in Hayato reaches the bar at once instead of on the next
-   tick; a change made outside Hayato waits for the poll. Offline,
+   it is held awake - and its tooltip says the same in words. Every `custom/*`
+   module is signalled by the window that changed it - `pkill -RTMIN+8 waybar`, the `signal: 8`
+   in `config.jsonc` - so a toggle made in Hayato reaches the bar at once and the `interval` is
+   only a safety net for a change made outside Hayato. **No module spawns a process more often
+   than every 5 s unless it animates by re-running**: the state-file modules poll at 30 s
+   (`custom/vnc`, `custom/vpn`, `custom/connect`, `custom/drives`, `custom/bluetooth`), the
+   live ones at 5-10 s (`custom/rec`, whose pulse is CSS; `custom/cassette`, whose hairline moves
+   in 5 % steps; `custom/sysmon`; `custom/keyboard-layout`), and `custom/busy` is the one 1 s
+   exception because its braille spinner frame is the animation. The built-in `network` (3 s)
+   and `backlight` (5 s) spawn nothing. Because one signal re-runs every signalled module,
+   an expensive one caches: `bar-updates` counts with `apt list --upgradable` only when
+   `/var/lib/apt/lists` or the dpkg status is newer than its cache, and the first count of a
+   session is deferred off the login burst (`check-desktop.sh` proves the cached run spawns no
+   apt). Offline,
    muted, a pending update and a served screen all stay in `text`; they say what they are with
    the glyph and the tooltip, never with a hue and never with a word - the right end is glyphs
    only, and the name lives in the tooltip. **The bar prints no number**: the battery's charge,
@@ -399,6 +451,11 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
     `mcp.servers.<name>`, with `disabled` rather than `enabled` - and the shipped file and
     `check-desktop.sh` move together. The release sanitizer strips `service.json` and `auth.json`
     from that directory, never the directory, so the registration reaches the image.
+    The same file sets `NO_AT_BRIDGE=1` and `GTK_A11Y=none` **only while
+    `/usr/libexec/at-spi-bus-launcher` is absent** (at-spi2-core is not shipped), and
+    `config.d/49-no-a11y-bus.conf` imports the pair into the systemd user manager so the
+    D-Bus-activated portals see it; installing at-spi2-core for a screen reader restores the
+    bridge at the next login. `check-desktop.sh` asserts both sides.
  24. **The Files window is one surface with one state file per concern**: `hayato-filer` is the GTK4
     browser (`Alt+Shift+F`), the windowed companion of the `hayato menu files` TUI; the two
     share neither code nor state. Its UI choices (view mode, sort field and order, hidden files,

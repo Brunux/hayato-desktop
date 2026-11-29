@@ -10,14 +10,62 @@
 # The module is empty (and collapses, see style.css) when there is nothing to
 # do, so the bar does not carry a permanent zero.
 
+# The count is cached and the apt call is lazy (HI-003). Every RTMIN+8 a
+# window sends re-runs every signalled module, this one included, and
+# `apt list --upgradable` costs about 0.4 s of CPU, so the count is computed
+# only when the package lists or the dpkg status are newer than the cache.
+# The first run of a session (no cache yet, at login) prints the empty module
+# and counts in the background after BAR_UPDATES_DELAY seconds, then signals
+# the bar, so the login burst does not pay for apt.
+#
+#   bar-updates          what waybar runs: the cached card
+#   bar-updates --count  compute the count now and refresh the cache
+
 set -eu
 
-n=$(apt list --upgradable 2>/dev/null | grep -c '\[upgradable from' || true)
-n=${n:-0}
+lists=${BAR_UPDATES_LISTS:-/var/lib/apt/lists}
+status=${BAR_UPDATES_STATUS:-/var/lib/dpkg/status}
+cache=${XDG_RUNTIME_DIR:-${HOME:-/tmp}/.cache}/hayato/bar-updates.count
+delay=${BAR_UPDATES_DELAY:-30}
+
+count() {
+	mkdir -p "$(dirname "$cache")"
+	c=$(apt list --upgradable 2>/dev/null | grep -c '\[upgradable from' || true)
+	printf '%s\n' "${c:-0}" >"$cache.tmp.$$" && mv -f "$cache.tmp.$$" "$cache"
+}
+
+if [ "${1:-}" = --count ]; then
+	count
+	exit 0
+fi
+
+if [ ! -f "$cache" ]; then
+	# First run: say nothing now, count once the session has settled. The
+	# pending marker keeps a signal during the delay from queueing a second
+	# count.
+	mkdir -p "$(dirname "$cache")"
+	if [ ! -f "$cache.pending" ] || [ -n "$(find "$cache.pending" -mmin +5 2>/dev/null)" ]; then
+		: >"$cache.pending"
+		(
+			sleep "$delay"
+			count
+			rm -f "$cache.pending"
+			pkill -RTMIN+8 waybar 2>/dev/null || true
+		) </dev/null >/dev/null 2>&1 &
+	fi
+	n=0
+else
+	if [ "$lists" -nt "$cache" ] || [ "$status" -nt "$cache" ] ||
+		[ -n "$(find "$lists" -maxdepth 1 -newer "$cache" -print -quit 2>/dev/null)" ]; then
+		count
+	fi
+	n=$(cat "$cache" 2>/dev/null || echo 0)
+fi
+case $n in '' | *[!0-9]*) n=0 ;; esac
 icon="<span font_desc='JetBrains Mono 13'></span>"
 
 if [ "$n" -eq 0 ]; then
-	printf '{"text":"","class":"empty","tooltip":"<span alpha='\''50%'\''>╭─</span> <b>PKG // SYNCED</b>\\n<span alpha='\''45%'\''>│</span> ○ system up to date"}\n'
+	printf '{"text":"","class":"empty","tooltip":"<span alpha='\''50%%'\''>╭─</span> <b>PKG // SYNCED</b>\\n<span alpha='\''45%%'\''>│</span> ○ system up to date"}\n'
 	exit 0
 fi
 
@@ -39,5 +87,5 @@ while [ "$k" -lt 8 ]; do
 	k=$((k + 1))
 done
 
-printf '{"text":"%s","class":"pending","tooltip":"<span alpha='\''50%'\''>╭─</span> <b>PKG // UPDATES</b>\\n<span alpha='\''45%'\''>│</span> <span alpha='\''60%'\''>QUE</span>  %s<span alpha='\''35%'\''>%s</span>  %s %s\\n<span alpha='\''50%'\''>╰─</span> <span alpha='\''65%'\''>[LMB] open updater</span>"}\n' \
+printf '{"text":"%s","class":"pending","tooltip":"<span alpha='\''50%%'\''>╭─</span> <b>PKG // UPDATES</b>\\n<span alpha='\''45%%'\''>│</span> <span alpha='\''60%%'\''>QUE</span>  %s<span alpha='\''35%%'\''>%s</span>  %s %s\\n<span alpha='\''50%%'\''>╰─</span> <span alpha='\''65%%'\''>[LMB] open updater</span>"}\n' \
 	"$icon" "$bar_on" "$bar_off" "$n" "$unit"

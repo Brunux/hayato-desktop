@@ -172,10 +172,16 @@
             }
         ]
     },
+    // Signal-driven modules (invariant 21): the producer sends RTMIN+8 on every
+    // start and stop (studio, vnc, vpn, connect, the automount helper and
+    // Filer for drives, Cassette on each state change), so the interval is
+    // only a safety net for a change made outside Hayato. Rec pulses in CSS and
+    // Cassette's progress hairline moves in 5 % steps, so both refresh every
+    // 5 s; nothing else spawns faster than that except busy's spinner.
     "custom/rec": {
         "exec": "hayato menu studio --bar",
         "return-type": "json",
-        "interval": 1,
+        "interval": 5,
         "signal": 8,
         "tooltip": true,
         "on-click": "hayato menu studio --hud",
@@ -184,7 +190,7 @@
     "custom/cassette": {
         "exec": "hayato-cassette --bar",
         "return-type": "json",
-        "interval": 2,
+        "interval": 5,
         "signal": 8,
         "tooltip": true,
         "on-click": "playerctl -p hayato_cassette play-pause",
@@ -217,7 +223,7 @@
     // Screen sharing (Settings > Share this screen, and the root menu): an eye
     // while wayvnc serves this session read-only on the loopback address, and
     // nothing at all otherwise (style.css collapses .empty).  The module reads
-    // the state file hayato-vnc keeps - one `sh` every ten seconds, no daemon -
+    // the state file hayato-vnc keeps - one `sh` every thirty seconds, no daemon -
     // and a start or a stop signals the bar (RTMIN+8), so the eye appears and
     // disappears at the moment it happens instead of on the next poll.  A right
     // click stops it: the one thing someone wants from an indicator that says
@@ -225,7 +231,7 @@
     "custom/vnc": {
         "exec": "~/.config/bin/hayato-vnc status --bar",
         "return-type": "json",
-        "interval": 10,
+        "interval": 30,
         "signal": 8,
         "tooltip": true,
         "on-click": "~/.config/bin/hayato-vnc",
@@ -234,7 +240,7 @@
     "custom/drives": {
         "exec": "~/.config/bin/hayato-places --bar",
         "return-type": "json",
-        "interval": 5,
+        "interval": 30,
         "signal": 8,
         "tooltip": true,
         "on-click": "~/.config/bin/hayato-places --eject",
@@ -261,7 +267,7 @@
     "custom/vpn": {
         "exec": "hayato menu vpn --bar",
         "return-type": "json",
-        "interval": 10,
+        "interval": 30,
         "signal": 8,
         "tooltip": true,
         "on-click": "hayato menu vpn",
@@ -270,7 +276,7 @@
     "custom/connect": {
         "exec": "hayato connect --bar",
         "return-type": "json",
-        "interval": 5,
+        "interval": 30,
         "signal": 8,
         "tooltip": true,
         "on-click": "hayato connect",

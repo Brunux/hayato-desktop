@@ -509,6 +509,43 @@ if [ -n "$_busy_tmp" ] && [ -x "$HOME/.config/bin/bar-busy" ]; then
 	rm -rf "$_busy_tmp"
 fi
 
+# bar-updates is lazy (HI-003): every RTMIN+8 re-runs it, and apt list costs
+# about 0.4 s of CPU. A fake apt counts the calls: a run with unchanged lists
+# reads the cache and spawns no apt. The JSON must also parse (a bare % in the
+# printf format once cut the tooltip short).
+_bu_script=""
+for _c in "${DESKTOP_REPO:+$DESKTOP_REPO/uis/sway/files/home/.config/bin/bar-updates}" "$HOME/.config/bin/bar-updates"; do
+	[ -n "$_c" ] && [ -f "$_c" ] && { _bu_script=$_c; break; }
+done
+_bu_tmp=$(mktemp -d "${TMPDIR:-/tmp}/hayato-bar-updates.XXXXXX" 2>/dev/null || true)
+if [ -n "$_bu_script" ] && [ -n "$_bu_tmp" ] && have python3; then
+	mkdir -p "$_bu_tmp/bin" "$_bu_tmp/run" "$_bu_tmp/lists"
+	: >"$_bu_tmp/status"
+	printf '%s\n' '#!/bin/sh' 'echo call >>"$APT_LOG"' \
+		"printf 'Listing...\\nfoo/forky 2 arm64 [upgradable from: 1]\\n'" >"$_bu_tmp/bin/apt"
+	printf '%s\n' '#!/bin/sh' 'exit 0' >"$_bu_tmp/bin/pkill"
+	chmod +x "$_bu_tmp/bin/apt" "$_bu_tmp/bin/pkill"
+	_bu_run() {
+		PATH="$_bu_tmp/bin:$PATH" APT_LOG="$_bu_tmp/apt.log" XDG_RUNTIME_DIR="$_bu_tmp/run" \
+			BAR_UPDATES_LISTS="$_bu_tmp/lists" BAR_UPDATES_STATUS="$_bu_tmp/status" \
+			BAR_UPDATES_DELAY=0 sh "$_bu_script" "$@" 2>/dev/null
+	}
+	# Seed the cache synchronously (the first-run path defers to the
+	# background, which this probe must not race), then run as waybar does.
+	_bu_run --count
+	_bu_calls_a=$(wc -l <"$_bu_tmp/apt.log" 2>/dev/null || echo 0)
+	_bu_second=$(_bu_run)
+	_bu_calls_b=$(wc -l <"$_bu_tmp/apt.log" 2>/dev/null || echo 0)
+	if [ "$_bu_calls_a" = 1 ] &&
+		printf '%s' "$_bu_second" | python3 -c 'import json,sys; assert json.load(sys.stdin)["class"] == "pending"' 2>/dev/null &&
+		[ "$_bu_calls_a" = "$_bu_calls_b" ]; then
+		ok "bar-updates reads its cache while the package lists are unchanged (apt runs only when they move)"
+	else
+		fail "bar-updates ran apt on a cached run or printed invalid JSON (calls $_bu_calls_a -> $_bu_calls_b)"
+	fi
+fi
+[ -n "$_bu_tmp" ] && rm -rf "$_bu_tmp"
+
 # The idle screen is a foot window running ~/.config/bin/hayato-screensaver: a
 # loop of tte effects over the Hayato wordmark, started by swayidle at 150 s.
 # Each piece fails silently on its own: without tte or the art the static frame
@@ -980,6 +1017,23 @@ if [ -z "$_missing_tools" ]; then
 	ok "CLI tools complete (eza, bat, fd, rg, fzf, zoxide, starship, btop, ...)"
 else
 	fail "CLI tools incomplete:$_missing_tools"
+fi
+
+# No accessibility bus (HI-008): while at-spi2-core is absent the profile
+# exports NO_AT_BRIDGE/GTK_A11Y so GTK windows and portals stop logging a bus
+# error on every start; with the launcher installed it must export nothing.
+_a11y_profile=/etc/profile.d/90-cli-tools.sh
+[ -n "$DESKTOP_REPO" ] && [ -r "$DESKTOP_REPO/uis/sway/files/etc/profile.d/90-cli-tools.sh" ] &&
+	_a11y_profile="$DESKTOP_REPO/uis/sway/files/etc/profile.d/90-cli-tools.sh"
+if [ -r "$_a11y_profile" ]; then
+	_a11y=$(env -u NO_AT_BRIDGE HOME="${HOME:-/tmp}" sh -c '. "$1" >/dev/null 2>&1; printf %s "${NO_AT_BRIDGE:-}"' sh "$_a11y_profile")
+	if [ -x /usr/libexec/at-spi-bus-launcher ]; then
+		[ -z "$_a11y" ] && ok "at-spi2-core is installed and the profile leaves the accessibility bridge on" ||
+			fail "the profile disables the accessibility bridge although at-spi2-core is installed"
+	else
+		[ "$_a11y" = 1 ] && ok "no accessibility bus: the profile sets NO_AT_BRIDGE=1 (no bus error per GTK start)" ||
+			fail "at-spi2-core is absent but the profile does not set NO_AT_BRIDGE=1: every GTK start logs a bus error"
+	fi
 fi
 
 # The prompt is a page of private-use codepoints, and a glyph no installed font
@@ -3588,6 +3642,40 @@ if [ -z "$_declined" ]; then
 else
 	fail "declined daemon(s) running:$_declined (each is a package this port answered no to; it spends battery and nothing says why)"
 fi
+# The compositor's fd ceiling (D-005): every wl_shm pool a client never
+# destroys keeps one `/tmp/#N (deleted)` fd and its mapping inside sway, which
+# cannot be swapped. hayato-notify once leaked one per painted frame. A few
+# dozen are normal (each window's live buffers); hundreds mean a client leaks.
+_sway_pid=$(pgrep -xo sway 2>/dev/null || true)
+if [ -n "$_sway_pid" ] && [ -r "/proc/$_sway_pid/fd" ]; then
+	_shm=$(find "/proc/$_sway_pid/fd" -maxdepth 1 -lname '/tmp/#*' 2>/dev/null | wc -l)
+	_sway_rss=$(awk '/^VmRSS/ { print int($2 / 1024) }' "/proc/$_sway_pid/status" 2>/dev/null)
+	if [ "$_shm" -lt 200 ]; then
+		ok "sway holds $_shm anonymous shm pool fd(s), RSS ${_sway_rss:-?} MB (ceiling 200 fds)"
+	else
+		warn "sway holds $_shm anonymous shm pool fds (RSS ${_sway_rss:-?} MB): a client creates wl_shm pools and never destroys them"
+	fi
+fi
+
+# Cassette's Spotify Connect receiver (D-001): the LAN advert (mDNS + a TCP
+# listener on every interface) is opt-in. With no This Device credentials a
+# running Cassette, visible or hidden in the scratchpad, must hold no socket.
+_cas_cred="${XDG_CONFIG_HOME:-$HOME/.config}/hayato/cassette/librespot/credentials.json"
+if ! pgrep -x hayato-cassette >/dev/null 2>&1; then
+	skip "Cassette is not running (its listener probe needs it open)"
+elif ! have ss; then
+	skip "no ss: cannot list Cassette's listeners"
+elif [ -f "$_cas_cred" ]; then
+	skip "Cassette holds This Device credentials: its LAN advert is opted in"
+else
+	_cas_socks=$(ss -tulpnH 2>/dev/null | grep '"hayato-cassette"' || true)
+	if [ -z "$_cas_socks" ]; then
+		ok "Cassette with no This Device opt-in listens on nothing"
+	else
+		fail "Cassette advertises on the LAN without an opt-in: $(printf '%s' "$_cas_socks" | awk '{ print $1, $5 }' | tr '\n' ' ')"
+	fi
+fi
+
 # The session's own units (PipeWire, WirePlumber, the portals, gvfs while the
 # file manager has a window, dconf) are expected, and so is gpg-agent: gpg 2.x
 # routes the passphrase of a symmetric archive through the agent, so the
@@ -3605,10 +3693,21 @@ if have systemctl; then
 		pipewire.service|pipewire-pulse.service|filter-chain.service|\
 		wireplumber.service|wireplumber@*.service|xdg-desktop-portal*.service|\
 		xdg-document-portal.service|xdg-permission-store.service|\
-		gpg-agent.service|keyboxd.service) ;;
+		gpg-agent.service|keyboxd.service|gnome-keyring-daemon.service) ;;
 		*) _unknown_units="$_unknown_units $_u" ;;
 		esac
 	done
+	# One keyring (HI-006): the D-Bus activation file routes through the unit,
+	# so a second, D-Bus-started daemon means the override is missing.
+	_kr=$(pgrep -cx gnome-keyring-d 2>/dev/null || true)
+	if [ "${_kr:-0}" -gt 1 ]; then
+		fail "$_kr gnome-keyring-daemon processes: /usr/local/share/dbus-1/services/org.freedesktop.secrets.service must route activation through gnome-keyring-daemon.service"
+	elif [ -r /usr/local/share/dbus-1/services/org.freedesktop.secrets.service ] &&
+		grep -q '^SystemdService=gnome-keyring-daemon.service' /usr/local/share/dbus-1/services/org.freedesktop.secrets.service; then
+		ok "the Secret Service is activated through its systemd unit (one keyring daemon at most)"
+	else
+		warn "the Secret Service D-Bus override is not installed: the first client may start a second keyring daemon"
+	fi
 	if [ -z "$_unknown_units" ]; then
 		ok "the user units are the expected ones (PipeWire, WirePlumber, portals, gvfs)"
 	else
@@ -4361,6 +4460,33 @@ if have hayato-games; then
 		fi
 		if pgrep -f 'hayato gamepad' >/dev/null 2>&1; then
 			ok "the gamepad mapper is running"
+			# Idle cost (HI-001): with no pad connected the mapper blocks in
+			# poll(2) on /dev/input inotify and spawns nothing. The old loop
+			# slept 8 ms (125 wakeups/s) and ran swaymsg get_tree every second.
+			_gp_pad=no
+			for _gp_dev in /sys/class/input/event*/dev; do
+				[ -r "$_gp_dev" ] || continue
+				grep -qs '^E:ID_INPUT_JOYSTICK=1' "/run/udev/data/c$(cat "$_gp_dev")" && _gp_pad=yes
+			done
+			_gp_pid=$(pgrep -of '^hayato gamepad' 2>/dev/null || true)
+			if [ "$_gp_pad" = yes ]; then
+				skip "a pad is connected: the gamepad idle-cost probe needs none"
+			elif [ -n "$_gp_pid" ] && [ -r "/proc/$_gp_pid/status" ]; then
+				_gp_cs() { awk '/^voluntary_ctxt_switches/ { print $2 }' "/proc/$_gp_pid/status" 2>/dev/null; }
+				_gp_a=$(_gp_cs)
+				sleep 5
+				_gp_b=$(_gp_cs)
+				if [ -n "$_gp_a" ] && [ -n "$_gp_b" ]; then
+					_gp_d=$((_gp_b - _gp_a))
+					if [ "$_gp_d" -lt 25 ]; then
+						ok "the idle gamepad mapper woke $_gp_d times in 5 s (under 5/s with no pad)"
+					else
+						fail "the idle gamepad mapper woke $_gp_d times in 5 s with no pad (budget: under 25): it is polling"
+					fi
+				else
+					skip "the gamepad mapper exited during the idle-cost probe"
+				fi
+			fi
 		else
 			fail "hayato gamepad is not running: the framework menus cannot be navigated with a gamepad"
 		fi

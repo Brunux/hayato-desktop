@@ -44,7 +44,30 @@ extern "C" fn sigusr1_handler(_: libc::c_int) {
     }
 }
 
+/// The session bus address to export when `DBUS_SESSION_BUS_ADDRESS` is
+/// unset: `/run/user/$UID/bus`, if that socket exists.
+fn fallback_bus_address(current: Option<&str>, bus_path: &str, exists: bool) -> Option<String> {
+    if current.is_some() || !exists {
+        return None;
+    }
+    Some(format!("unix:path={bus_path}"))
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // The bus fallback is exported first, while the process has one thread:
+    // `set_var` racing a `getenv` on another thread is undefined behaviour,
+    // and the D-Bus, control and Wayland threads all start below.
+    {
+        // SAFETY: getuid has no preconditions.
+        let uid = unsafe { libc::getuid() };
+        let bus_path = format!("/run/user/{uid}/bus");
+        let current = std::env::var("DBUS_SESSION_BUS_ADDRESS").ok();
+        let exists = std::path::Path::new(&bus_path).exists();
+        if let Some(address) = fallback_bus_address(current.as_deref(), &bus_path, exists) {
+            // SAFETY: no other thread exists yet.
+            unsafe { std::env::set_var("DBUS_SESSION_BUS_ADDRESS", address) };
+        }
+    }
     // A question, not a daemon: `check-desktop.sh` asks whether a card of this
     // urgency would be drawn right now, so the "no cards in a recording" rule
     // has an executable witness that needs no Wayland session.
@@ -112,20 +135,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let _dbus_thread = thread::spawn(
         move || -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-            // Fallback to /run/user/$UID/bus if DBUS_SESSION_BUS_ADDRESS is unset
-            if std::env::var("DBUS_SESSION_BUS_ADDRESS").is_err() {
-                let uid = unsafe { libc::getuid() };
-                let bus_path = format!("/run/user/{uid}/bus");
-                if std::path::Path::new(&bus_path).exists() {
-                    unsafe {
-                        std::env::set_var(
-                            "DBUS_SESSION_BUS_ADDRESS",
-                            format!("unix:path={bus_path}"),
-                        );
-                    }
-                }
-            }
-
             let connection = Builder::session()?
                 .name("org.freedesktop.Notifications")?
                 .serve_at("/org/freedesktop/Notifications", server)?
@@ -493,6 +502,17 @@ fn close_non_critical(notifications: &mut [Notification], dirty: &mut bool) {
 mod tests {
     use super::*;
     use crate::model::Rect;
+
+    #[test]
+    fn the_bus_fallback_is_exported_only_when_unset_and_present() {
+        let path = "/run/user/1000/bus";
+        assert_eq!(
+            fallback_bus_address(None, path, true).as_deref(),
+            Some("unix:path=/run/user/1000/bus")
+        );
+        assert_eq!(fallback_bus_address(None, path, false), None);
+        assert_eq!(fallback_bus_address(Some("unix:path=/x"), path, true), None);
+    }
 
     fn notification(id: u32, app: &str, body: &str) -> Notification {
         Notification {

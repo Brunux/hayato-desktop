@@ -1,7 +1,23 @@
 //! Detached launchers integrating `hayato-filer` with Hayato OS tools.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+
+/// Waits for `child` on its own thread: Filer stays open for hours, and Rust
+/// never reaps a dropped `Child`, so each one would stay `<defunct>`.
+pub(crate) fn reap(mut child: Child) {
+    let _ = std::thread::Builder::new()
+        .name("filer-reap".into())
+        .spawn(move || {
+            let _ = child.wait();
+        });
+}
+
+/// `cmd.spawn()` whose child is reaped when it exits.
+pub(crate) fn spawn_reaped(cmd: &mut Command) -> std::io::Result<()> {
+    reap(cmd.spawn()?);
+    Ok(())
+}
 
 fn spawn_detached(program: &str, args: &[String]) {
     let mut cmd = Command::new("setsid");
@@ -11,14 +27,15 @@ fn spawn_detached(program: &str, args: &[String]) {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    if cmd.spawn().is_err() {
-        let _ = Command::new(program)
-            .args(args)
-            .env_remove("HAYATO_UI")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
+    if spawn_reaped(&mut cmd).is_err() {
+        let _ = spawn_reaped(
+            Command::new(program)
+                .args(args)
+                .env_remove("HAYATO_UI")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null()),
+        );
     }
 }
 
@@ -117,25 +134,26 @@ pub fn notify(msg: &str, tone: &str) {
         "warn" => ("normal", "4000"),
         _ => ("normal", "3000"),
     };
-    let _ = Command::new("notify-send")
-        .args([
-            "-a",
-            "Hayato Files",
-            "-i",
-            "system-file-manager",
-            "-u",
-            urgency,
-            "-t",
-            timeout,
-            "-h",
-            "string:x-canonical-private-synchronous:hayato-filer",
-            "Files",
-            msg,
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
+    let _ = spawn_reaped(
+        Command::new("notify-send")
+            .args([
+                "-a",
+                "Hayato Files",
+                "-i",
+                "system-file-manager",
+                "-u",
+                urgency,
+                "-t",
+                timeout,
+                "-h",
+                "string:x-canonical-private-synchronous:hayato-filer",
+                "Files",
+                msg,
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+    );
 }
 
 pub fn copy_paths_to_clipboard(paths: &[PathBuf]) {
@@ -153,6 +171,8 @@ pub fn copy_paths_to_clipboard(paths: &[PathBuf]) {
     {
         use std::io::Write;
         let _ = stdin.write_all(text.as_bytes());
+        drop(stdin);
+        reap(child);
     }
 }
 
@@ -174,6 +194,8 @@ pub fn write_file_clipboard(paths: &[PathBuf], is_cut: bool) {
     {
         use std::io::Write;
         let _ = stdin.write_all(gnome_payload.as_bytes());
+        drop(stdin);
+        reap(child);
     }
 }
 

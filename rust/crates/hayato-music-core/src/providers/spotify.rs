@@ -269,12 +269,13 @@ impl MusicProvider for SpotifyProvider {
             && !tok.is_premium
         {
             let target = if url.is_empty() { uri } else { url };
-            let _ = Command::new("xdg-open")
-                .arg(target)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn();
+            let _ = crate::spawn_reaped(
+                Command::new("xdg-open")
+                    .arg(target)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null()),
+            );
             return Err("Spotify Free account: opened track in browser".into());
         }
         let endpoint = match device_id {
