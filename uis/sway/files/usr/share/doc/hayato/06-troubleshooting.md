@@ -279,6 +279,15 @@ A video that opens in Chromium instead of mpv means mpv is missing; a document
 that opens in the browser means `papers` is; a picture that opens in the browser
 means both `imv` and `chafa` are.
 
+## A screen reader finds nothing
+
+The image does not ship the accessibility bus (`at-spi2-core`), so the session
+sets `NO_AT_BRIDGE=1` and `GTK_A11Y=none` to keep GTK windows from logging a bus
+error each time they open. Install the bus with `sudo apt install
+at-spi2-core` (and your screen reader, for example `orca`) and log in again: the
+two variables are set only while the bus launcher is missing, so the bridge
+comes back by itself.
+
 ## A GTK4 window is white
 
 `papers` is GTK4/libadwaita, which does not read `~/.config/gtk-3.0/` at all: it

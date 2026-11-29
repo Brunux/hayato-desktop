@@ -992,6 +992,23 @@ else
 	fail "CLI tools incomplete:$_missing_tools"
 fi
 
+# No accessibility bus (HI-008): while at-spi2-core is absent the profile
+# exports NO_AT_BRIDGE/GTK_A11Y so GTK windows and portals stop logging a bus
+# error on every start; with the launcher installed it must export nothing.
+_a11y_profile=/etc/profile.d/90-cli-tools.sh
+[ -n "$DESKTOP_REPO" ] && [ -r "$DESKTOP_REPO/uis/sway/files/etc/profile.d/90-cli-tools.sh" ] &&
+	_a11y_profile="$DESKTOP_REPO/uis/sway/files/etc/profile.d/90-cli-tools.sh"
+if [ -r "$_a11y_profile" ]; then
+	_a11y=$(env -u NO_AT_BRIDGE HOME="${HOME:-/tmp}" sh -c '. "$1" >/dev/null 2>&1; printf %s "${NO_AT_BRIDGE:-}"' sh "$_a11y_profile")
+	if [ -x /usr/libexec/at-spi-bus-launcher ]; then
+		[ -z "$_a11y" ] && ok "at-spi2-core is installed and the profile leaves the accessibility bridge on" ||
+			fail "the profile disables the accessibility bridge although at-spi2-core is installed"
+	else
+		[ "$_a11y" = 1 ] && ok "no accessibility bus: the profile sets NO_AT_BRIDGE=1 (no bus error per GTK start)" ||
+			fail "at-spi2-core is absent but the profile does not set NO_AT_BRIDGE=1: every GTK start logs a bus error"
+	fi
+fi
+
 # The prompt is a page of private-use codepoints, and a glyph no installed font
 # draws is a missing-glyph box in the terminal - no log line, no error, and the
 # same prompt can look whole in one emulator and broken in another.  That is not

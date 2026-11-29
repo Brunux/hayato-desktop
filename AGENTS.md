@@ -398,6 +398,11 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
     `mcp.servers.<name>`, with `disabled` rather than `enabled` - and the shipped file and
     `check-desktop.sh` move together. The release sanitizer strips `service.json` and `auth.json`
     from that directory, never the directory, so the registration reaches the image.
+    The same file sets `NO_AT_BRIDGE=1` and `GTK_A11Y=none` **only while
+    `/usr/libexec/at-spi-bus-launcher` is absent** (at-spi2-core is not shipped), and
+    `config.d/49-no-a11y-bus.conf` imports the pair into the systemd user manager so the
+    D-Bus-activated portals see it; installing at-spi2-core for a screen reader restores the
+    bridge at the next login. `check-desktop.sh` asserts both sides.
  24. **The Files window is one surface with one state file per concern**: `hayato-filer` is the GTK4
     browser (`Alt+Shift+F`), the windowed companion of the `hayato menu files` TUI; the two
     share neither code nor state. Its UI choices (view mode, sort field and order, hidden files,
