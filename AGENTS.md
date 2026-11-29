@@ -546,6 +546,8 @@ Add a probe when a new state is introduced.
      `Ctrl+Y` copies the path there. A chord freed by a re-key stays unbound for one release.
    - **Hint notation**: key bars and action strips write `^X`; prose (status lines, manuals,
      placeholders) writes `Ctrl+X`.
+   - **No bar-only function**: what a Waybar click does is also a menu or palette row
+     (`sysmon` opens `btop`, `layout-next` runs `bar-key next`); `menu/mod.rs` tests both.
    - **Filer `Esc`**: clear a visible filter, then the selection; a multi-tab file manager does not
      close on `Esc` (`Ctrl+Q`/`Ctrl+W` do).
    - `hayato-cli/tests/keys.rs` reads every literal `KeyHint`/`ActionItem` and fails on `Ctrl+C`
