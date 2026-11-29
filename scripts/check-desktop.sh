@@ -4440,7 +4440,7 @@ if have hayato-games; then
 				[ -r "$_gp_dev" ] || continue
 				grep -qs '^E:ID_INPUT_JOYSTICK=1' "/run/udev/data/c$(cat "$_gp_dev")" && _gp_pad=yes
 			done
-			_gp_pid=$(pgrep -of 'hayato gamepad' 2>/dev/null || true)
+			_gp_pid=$(pgrep -of '^hayato gamepad' 2>/dev/null || true)
 			if [ "$_gp_pad" = yes ]; then
 				skip "a pad is connected: the gamepad idle-cost probe needs none"
 			elif [ -n "$_gp_pid" ] && [ -r "/proc/$_gp_pid/status" ]; then
