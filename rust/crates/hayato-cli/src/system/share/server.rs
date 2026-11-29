@@ -287,8 +287,10 @@ pub(crate) fn upload_admission(
 pub fn is_safe_http_url(raw: &str) -> bool {
     let t = raw.trim();
     let lower = t.to_ascii_lowercase();
-    (lower.starts_with("http://") || lower.starts_with("https://"))
-        && t.len() > "http://".len()
+    let rest = lower
+        .strip_prefix("http://")
+        .or_else(|| lower.strip_prefix("https://"));
+    rest.is_some_and(|host| !host.is_empty())
         && t.len() <= 4096
         && !t.chars().any(|c| c.is_control() || c.is_whitespace())
 }

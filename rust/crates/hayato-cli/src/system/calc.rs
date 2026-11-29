@@ -704,7 +704,8 @@ mod tests {
 
     #[test]
     fn deep_nesting_is_an_error_not_a_stack_overflow() {
-        let parens = format!("{}1{}", "(".repeat(3000), ")".repeat(3000));
+        // 300 levels: past MAX_DEPTH (200) while staying under MAX_INPUT.
+        let parens = format!("{}1{}", "(".repeat(300), ")".repeat(300));
         assert_eq!(
             CalcScreen::evaluate(&parens).unwrap_err(),
             "too deeply nested"

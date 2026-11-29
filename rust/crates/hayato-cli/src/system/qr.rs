@@ -871,9 +871,17 @@ mod tests {
     #[test]
     fn ctrl_c_cancels_and_the_key_bar_hints_ctrl_y_for_copy() {
         // Navigation rule 4: Ctrl+C is the window's cancel and never copies.
+        // Built directly: CI hosts have no `qrencode`, which `QrCode::encode` runs.
         let mut screen = QrScreen::new();
-        screen.open_text_qr("hello".to_string());
-        assert!(matches!(screen.mode, QrMode::Viewing { .. }));
+        screen.mode = QrMode::Viewing {
+            qr: QrCode::from_ascii("##  ##\n  ##  \n##  ##\n").expect("a tiny QR"),
+            title: "QR code".to_string(),
+            subtitle: "hello".to_string(),
+            payload: "hello".to_string(),
+            direct: false,
+            saved_path: None,
+        };
+        screen.sync_chrome();
         let copy = screen
             .keybar
             .iter()
