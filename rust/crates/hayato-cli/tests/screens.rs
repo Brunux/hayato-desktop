@@ -113,9 +113,14 @@ fn golden(name: &str, mut make: impl FnMut() -> Box<dyn Screen>) {
     let home = isolated().join("home").display().to_string();
     for (width, height) in SIZES {
         let mut screen = make();
+        // The setup card prints the build's VERSION. Fold it to a fixed-width
+        // placeholder so a release bump does not re-baseline every golden
+        // snapshot, and the card's right border stays where it was drawn.
+        let version_line = format!("Hayato {}", hayato_cli::version::version());
         let rendered = render(screen.as_mut(), width, height)
             .replace(&home, "~")
-            .replace(&root, "<tmp>");
+            .replace(&root, "<tmp>")
+            .replace(&version_line, "Hayato x.y.z");
         snapshot(&format!("{name}-{width}x{height}"), &rendered);
     }
 }
