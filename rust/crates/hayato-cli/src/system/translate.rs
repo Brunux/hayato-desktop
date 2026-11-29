@@ -301,7 +301,7 @@ impl TranslateScreen {
             header: Header::new("Hayato").subtitle("Translate Studio"),
             keybar: vec![
                 KeyHint::new("Enter", "set target"),
-                KeyHint::new("Ctrl+T", "translate clipboard"),
+                KeyHint::new("^T", "translate clipboard"),
                 KeyHint::new("type", "filter"),
                 KeyHint::new("Esc", "close"),
             ],

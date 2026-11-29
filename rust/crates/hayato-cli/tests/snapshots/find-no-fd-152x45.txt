@@ -42,4 +42,4 @@ Hayato · Find · ~                                                             
 │                                                                                 │
 │                                                                                 │
 ╰─────────────────────────────────────────────────────────────────────────────────╯
- [Ctrl+I]  install fd-find   [Esc]  stop and close
+ [^I]  install fd-find   [Esc]  stop and close

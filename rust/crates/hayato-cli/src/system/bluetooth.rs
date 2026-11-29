@@ -516,8 +516,8 @@ impl BluetoothScreen {
         self.keybar = vec![
             KeyHint::new("Enter", if self.powered { "connect" } else { "turn on" }),
             KeyHint::new("Tab", "actions"),
-            KeyHint::new("Ctrl+R", "rescan"),
-            KeyHint::new("Ctrl+T", "power"),
+            KeyHint::new("^R", "rescan"),
+            KeyHint::new("^T", "power"),
             KeyHint::new("Esc", "back"),
         ];
     }

@@ -483,8 +483,8 @@ impl AgentsScreen {
                 .status(format!("{installed_count}/{} installed", AGENTS.len())),
             keybar: vec![
                 KeyHint::new("Enter", "launch / install"),
-                KeyHint::new("Ctrl+D", "set default"),
-                KeyHint::new("Ctrl+A", "accounts"),
+                KeyHint::new("^D", "set default"),
+                KeyHint::new("^A", "accounts"),
                 KeyHint::new("type", "filter"),
                 KeyHint::new("Esc", "close"),
             ],

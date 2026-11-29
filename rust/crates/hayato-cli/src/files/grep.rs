@@ -283,7 +283,7 @@ impl GrepScreen {
             Mode::Running(_) => vec![KeyHint::new("Esc", "stop")],
             Mode::Results => vec![
                 KeyHint::new("Enter", "open at the line"),
-                KeyHint::new("Ctrl+N", "new search"),
+                KeyHint::new("^N", "new search"),
                 KeyHint::new("Esc", "back"),
             ],
             Mode::Viewing(_) => vec![
@@ -294,7 +294,7 @@ impl GrepScreen {
             Mode::Failed(_) => {
                 let mut hints = Vec::new();
                 if self.rg.is_none() {
-                    hints.push(KeyHint::new("Ctrl+I", "install ripgrep"));
+                    hints.push(KeyHint::new("^I", "install ripgrep"));
                 } else {
                     hints.push(KeyHint::new("Enter", "try again"));
                 }

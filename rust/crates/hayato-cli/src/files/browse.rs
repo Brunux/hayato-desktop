@@ -276,7 +276,7 @@ impl FilesScreen {
             KeyHint::new("Enter", "open"),
             KeyHint::new("Tab", "actions"),
             KeyHint::new("Bksp", "up"),
-            KeyHint::new("Ctrl+H", "dotfiles"),
+            KeyHint::new("^H", "dotfiles"),
             KeyHint::new("Esc", "close"),
         ];
         let mut screen = Self {

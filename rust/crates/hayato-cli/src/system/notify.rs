@@ -94,8 +94,8 @@ impl NotifyScreen {
             header: Header::new("Hayato").subtitle("Notifications"),
             keybar: vec![
                 KeyHint::new("Enter", "copy notification"),
-                KeyHint::new("Ctrl+D", "DND"),
-                KeyHint::new("Ctrl+X", "dismiss all"),
+                KeyHint::new("^D", "DND"),
+                KeyHint::new("^X", "dismiss all"),
                 KeyHint::new("Tab", "actions"),
                 KeyHint::new("Esc", "back"),
             ],

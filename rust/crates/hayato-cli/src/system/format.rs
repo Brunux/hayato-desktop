@@ -182,7 +182,7 @@ impl FormatScreen {
             keybar: vec![
                 KeyHint::new("Enter", "format disk"),
                 KeyHint::new("Tab", "exFAT / ext4"),
-                KeyHint::new("Ctrl+R", "rescan"),
+                KeyHint::new("^R", "rescan"),
                 KeyHint::new("Esc", "close"),
             ],
             rows_height: Cell::new(16),

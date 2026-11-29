@@ -21,4 +21,4 @@ Hayato · Notifications
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- [Enter]  copy notification   [Ctrl+D]  DND   [Ctrl+X]  dismiss all [Esc]  back 
+ [Enter]  copy notification   [^D]  DND   [^X]  dismiss all   …     [Esc]  back 

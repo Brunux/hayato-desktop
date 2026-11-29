@@ -936,10 +936,10 @@ impl ConnectScreen {
                 let mut hints = vec![
                     KeyHint::new("1-4", "section"),
                     KeyHint::new("Tab", "strip"),
-                    KeyHint::new("Ctrl+K", "pair QR"),
-                    KeyHint::new("Ctrl+S", "send"),
-                    KeyHint::new("Ctrl+V", "clip"),
-                    KeyHint::new("Ctrl+L", "link"),
+                    KeyHint::new("^K", "pair QR"),
+                    KeyHint::new("^S", "send"),
+                    KeyHint::new("^V", "clip"),
+                    KeyHint::new("^L", "link"),
                 ];
                 if *section == ConnectSection::Overview {
                     hints.push(KeyHint::new("d", "unpair"));

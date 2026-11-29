@@ -42,4 +42,4 @@ Hayato · Find · ~                                                             
 │                                                                                 │
 │                                                                                 │
 ╰─────────────────────────────────────────────────────────────────────────────────╯
- [Enter]  open   [Ctrl+Y]  copy path   [Esc]  stop and close
+ [Enter]  open   [^Y]  copy path   [Esc]  stop and close

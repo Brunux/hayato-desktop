@@ -74,7 +74,7 @@ impl TzScreen {
             banner,
             keybar: vec![
                 KeyHint::new("Enter", "set timezone"),
-                KeyHint::new("Ctrl+N", "toggle NTP"),
+                KeyHint::new("^N", "toggle NTP"),
                 KeyHint::new("type", "filter"),
                 KeyHint::new("Esc", "close"),
             ],

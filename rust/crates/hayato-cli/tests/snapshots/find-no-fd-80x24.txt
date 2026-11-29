@@ -21,4 +21,4 @@ Hayato · Find · ~                                                 fd is missin
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- [Ctrl+I]  install fd-find   [Esc]  stop and close
+ [^I]  install fd-find   [Esc]  stop and close

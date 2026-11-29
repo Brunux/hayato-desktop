@@ -521,8 +521,8 @@ impl NetScreen {
                         },
                     ),
                     KeyHint::new("Tab", "actions"),
-                    KeyHint::new("Ctrl+R", "rescan"),
-                    KeyHint::new("Ctrl+T", "radio"),
+                    KeyHint::new("^R", "rescan"),
+                    KeyHint::new("^T", "radio"),
                     KeyHint::new("Esc", "back"),
                 ];
             }

@@ -203,10 +203,10 @@ impl DownloadScreen {
         let mut hints = vec![
             KeyHint::new("Enter", "download"),
             KeyHint::new("Tab/^P", "video / audio"),
-            KeyHint::new("Ctrl+O", "open folder"),
+            KeyHint::new("^O", "open folder"),
         ];
         if active_bg {
-            hints.push(KeyHint::new("Ctrl+K", "stop bg"));
+            hints.push(KeyHint::new("^K", "stop bg"));
         }
         hints.push(KeyHint::new("Esc", "close"));
 

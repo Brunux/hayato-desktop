@@ -21,4 +21,4 @@ Hayato · Find · ~                                                       6 file
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- [Enter]  open   [Ctrl+Y]  copy path   [Esc]  stop and close
+ [Enter]  open   [^Y]  copy path   [Esc]  stop and close
