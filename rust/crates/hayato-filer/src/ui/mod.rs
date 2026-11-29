@@ -801,6 +801,24 @@ impl FilerWindow {
             self.close_properties();
             return glib::Propagation::Stop;
         }
+        // The Esc ladder (desktop AGENTS.md, Navigation rule 4): a visible
+        // filter is cleared first, then the selection. A multi-tab file
+        // manager does not close on Esc; Ctrl+Q / Ctrl+W close it.
+        if key == gdk::Key::Escape && !ctrl && !shift {
+            if gtk4::prelude::WidgetExt::is_visible(&self.filter_entry) {
+                self.filter_entry.set_text("");
+                self.filter_entry.set_visible(false);
+                self.filter_btn.remove_css_class("active");
+                self.focus_canvas();
+                return glib::Propagation::Stop;
+            }
+            if !self.selected_paths().is_empty() {
+                self.flow_box.unselect_all();
+                self.list_box.unselect_all();
+                return glib::Propagation::Stop;
+            }
+            return glib::Propagation::Proceed;
+        }
 
         if ctrl && shift {
             match key {
@@ -873,6 +891,17 @@ impl FilerWindow {
                     if !sel.is_empty() {
                         tools::write_file_clipboard(&sel, false);
                         self.show_status_notice(&format!("Copied {} item(s)", sel.len()));
+                    }
+                    return glib::Propagation::Stop;
+                }
+                // Ctrl+Y is the desktop's yank: here it copies the path(s),
+                // like Ctrl+Shift+C. Ctrl+C copies files, the GTK clipboard
+                // convention, which is the one documented exception.
+                gdk::Key::y | gdk::Key::Y => {
+                    let sel = self.selected_paths();
+                    if !sel.is_empty() {
+                        tools::copy_paths_to_clipboard(&sel);
+                        self.show_status_notice("Copied path(s) to clipboard");
                     }
                     return glib::Propagation::Stop;
                 }
