@@ -92,7 +92,7 @@ fn renders_full_120x36_and_mini_60x16_cleanly() {
                 "missing framed search card:\n{text}"
             );
             assert!(
-                text.contains("q quit"),
+                text.contains("[q]  quit"),
                 "Esc only hides Cassette, so the window must say q quits:\n{text}"
             );
             assert!(
