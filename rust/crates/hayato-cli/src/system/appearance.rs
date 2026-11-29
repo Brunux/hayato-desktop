@@ -180,14 +180,23 @@ impl Default for Effects {
     }
 }
 
-fn config_home() -> PathBuf {
-    std::env::var("XDG_CONFIG_HOME")
+/// An XDG base directory, else `$HOME/<sub>`. Empty values count as unset
+/// (C-015); with no home at all the path is the private runtime fallback,
+/// never the shared `/tmp`.
+fn xdg_home(var: &str, sub: &str) -> PathBuf {
+    std::env::var_os(var)
+        .filter(|value| !value.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|_| {
-            std::env::var("HOME")
-                .map(|home| PathBuf::from(home).join(".config"))
-                .unwrap_or_else(|_| PathBuf::from("/tmp"))
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .filter(|value| !value.is_empty())
+                .map(|home| PathBuf::from(home).join(sub))
         })
+        .unwrap_or_else(hayato_ui::runtime::runtime_dir)
+}
+
+fn config_home() -> PathBuf {
+    xdg_home("XDG_CONFIG_HOME", ".config")
 }
 
 fn appearance_path() -> PathBuf {
@@ -207,23 +216,11 @@ fn custom_dropin_path() -> PathBuf {
 }
 
 fn data_home() -> PathBuf {
-    std::env::var("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| {
-            std::env::var("HOME")
-                .map(|home| PathBuf::from(home).join(".local/share"))
-                .unwrap_or_else(|_| PathBuf::from("/tmp"))
-        })
+    xdg_home("XDG_DATA_HOME", ".local/share")
 }
 
 fn state_home() -> PathBuf {
-    std::env::var("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| {
-            std::env::var("HOME")
-                .map(|home| PathBuf::from(home).join(".local/state"))
-                .unwrap_or_else(|_| PathBuf::from("/tmp"))
-        })
+    xdg_home("XDG_STATE_HOME", ".local/state")
 }
 
 fn custom_wallpaper_dir() -> PathBuf {
@@ -293,14 +290,9 @@ pub fn load() -> Effects {
         .unwrap_or_default()
 }
 
+/// The workspace's one atomic writer (temp + fsync + rename).
 fn write_atomic(path: &PathBuf, body: &str) -> Result<(), String> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| format!("{} has no directory", path.display()))?;
-    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    let temp = path.with_extension("new");
-    std::fs::write(&temp, body).map_err(|error| error.to_string())?;
-    std::fs::rename(&temp, path).map_err(|error| error.to_string())
+    hayato_theme::store::write_atomic(path, body)
 }
 
 fn dropin_body(effects: &Effects) -> String {

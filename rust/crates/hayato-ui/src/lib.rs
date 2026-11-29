@@ -36,6 +36,7 @@ pub mod glyphs;
 pub mod pictures;
 pub mod reap;
 pub mod recording;
+pub mod runtime;
 pub mod task;
 pub mod widgets;
 

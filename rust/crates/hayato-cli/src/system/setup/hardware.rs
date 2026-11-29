@@ -66,8 +66,7 @@ pub fn synthesize_stereo_chime() -> Vec<u8> {
 
 /// Record 3 seconds from `@DEFAULT_SOURCE@`, returning `(temp_pcm_path, peak_0_to_1)`.
 pub fn record_mic_sample() -> Result<(PathBuf, f32), String> {
-    let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".to_string());
-    let path = PathBuf::from(runtime).join("hayato-setup-mic-test.pcm");
+    let path = hayato_ui::runtime::runtime_dir().join("hayato-setup-mic-test.pcm");
     let mut child = Command::new("parecord")
         .args([
             "--raw",

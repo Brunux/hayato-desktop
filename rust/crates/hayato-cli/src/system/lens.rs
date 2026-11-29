@@ -83,6 +83,16 @@ pub fn classify_text(text: &str) -> LensKind {
     LensKind::Text
 }
 
+/// What a failed `slurp` means: `None` for a cancelled selection, otherwise
+/// the line to show.
+fn slurp_outcome(stderr: &str) -> Option<String> {
+    if stderr.is_empty() || stderr.to_ascii_lowercase().contains("cancel") {
+        return None;
+    }
+    let first = stderr.lines().next().unwrap_or(stderr);
+    Some(format!("Could not select a region (slurp: {first})"))
+}
+
 /// Capture a screen region using `slurp` + `grim`, then run `zbarimg` and
 /// `tesseract` on the PNG. Returns `Ok(None)` if the user cancelled `slurp`.
 fn capture_region() -> Result<Option<(String, &'static str)>, String> {
@@ -91,18 +101,24 @@ fn capture_region() -> Result<Option<(String, &'static str)>, String> {
     }
     let geom = Command::new("slurp")
         .stdin(Stdio::null())
-        .stderr(Stdio::null())
         .output()
         .map_err(|e| format!("Could not run slurp: {e}"))?;
     if !geom.status.success() {
-        return Ok(None);
+        // Escape in slurp is a choice and ends quietly; any other failure
+        // (no compositor to draw the selection on, a slurp that cannot start)
+        // is said, so the launcher is never a silent no-op (D-008).
+        let reason = String::from_utf8_lossy(&geom.stderr).trim().to_string();
+        return match slurp_outcome(&reason) {
+            None => Ok(None),
+            Some(message) => Err(message),
+        };
     }
     let region = String::from_utf8_lossy(&geom.stdout).trim().to_string();
     if region.is_empty() {
         return Ok(None);
     }
-    let runtime_dir = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".to_string());
-    let png = PathBuf::from(&runtime_dir).join(format!("hayato-lens-{}.png", std::process::id()));
+    let runtime_dir = hayato_ui::runtime::runtime_dir();
+    let png = runtime_dir.join(format!("hayato-lens-{}.png", std::process::id()));
     let grim_ok = Command::new("grim")
         .args(["-g", &region])
         .arg(&png)
@@ -622,6 +638,14 @@ pub fn menu(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cancelled_selection_is_quiet_and_a_broken_one_is_said() {
+        assert_eq!(slurp_outcome(""), None);
+        assert_eq!(slurp_outcome("selection cancelled"), None);
+        let said = slurp_outcome("failed to connect to the Wayland display").unwrap();
+        assert!(said.contains("Wayland display"), "{said}");
+    }
 
     #[test]
     fn extracts_and_classifies_urls_and_code() {

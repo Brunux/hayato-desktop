@@ -2,10 +2,29 @@
 Description=Notify session on external display hotplug
 Documentation=file:/usr/share/doc/hayato/04-software.md
 
-# Runs once per DRM hotplug event and exits immediately after the notification
-# or action resolves (no RemainAfterExit, zero resident daemons).
+# Runs once per DRM hotplug event and exits at once (no RemainAfterExit, zero
+# resident daemons): the first-time card that waits for a click is handed to
+# the session with `swaymsg exec`, so a second plug is never swallowed.
 
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/hayato-display-hotplug
 TimeoutStartSec=25
+
+# Hardening (G-021). The helper reads /sys and /proc, talks to logind and the
+# user's sway/D-Bus sockets in /run and needs no network. Its user half writes
+# known-monitors.json in the user's home, so ProtectHome is not set.
+NoNewPrivileges=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes

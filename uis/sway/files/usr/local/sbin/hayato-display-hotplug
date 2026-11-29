@@ -5,10 +5,46 @@
 # Debounces duplicate DRM hotplug events and skips S3 resume retraining via
 # `hayato menu display --hotplug-check`, then presents a quiet known-layout toast
 # or a 2-chip [Arrange…] / [Mirror] card on first-time monitors.
+#
+# The first-time card waits up to 10 s for a click, so it never runs inside the
+# unit (HI-017): a udev start of an oneshot that is still running is a no-op, so
+# a second monitor plugged while the first card waited got nothing, and a
+# window opened from the unit would die with its cgroup. The unit writes the
+# card's text to $XDG_RUNTIME_DIR/hayato/hotplug-card and asks sway to run
+# `hayato-display-hotplug --card` in the session, then exits at once.
 set -eu
 
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
+
+# --- the card, in the session (started by `swaymsg exec`) --------------------
+if [ "${1:-}" = --card ]; then
+	CARD=${XDG_RUNTIME_DIR:-/nonexistent}/hayato/hotplug-card
+	[ -r "$CARD" ] || exit 0
+	LABEL=$(sed -n 1p "$CARD")
+	RES=$(sed -n 2p "$CARD")
+	rm -f "$CARD"
+	CHOICE=$(notify-send -a "Hayato Display" -i video-display \
+		-h "string:x-canonical-private-synchronous:display-hotplug" \
+		-t 10000 --wait \
+		--action=arrange="Arrange…" \
+		--action=mirror="Mirror" \
+		"External display connected" \
+		"$LABEL ($RES) · Placed to the right" 2>/dev/null || true)
+	case $CHOICE in
+	mirror)
+		/usr/bin/hayato menu display --apply-mirror >/dev/null 2>&1 || true
+		hayato notify send "Displays mirrored" \
+			--body "Saved layout for $LABEL" \
+			--icon video-display --group display-hotplug --timeout 3500 2>/dev/null || true
+		;;
+	arrange)
+		setsid foot --app-id=hayato-pick --title="Display Quick Setup" \
+			-e /usr/bin/hayato menu display --hotplug >/dev/null 2>&1 &
+		;;
+	esac
+	exit 0
+fi
 
 USER_NAME=
 for _u in $(loginctl list-users --no-legend 2>/dev/null | awk '{ print $2 }'); do
@@ -67,24 +103,12 @@ first:*)
 	REST=${RESULT#first:}
 	LABEL=${REST%%|*}
 	RES=${REST#*|}
-	CHOICE=$(as_user notify-send -a "Hayato Display" -i video-display \
-		-h "string:x-canonical-private-synchronous:display-hotplug" \
-		-t 10000 --wait \
-		--action=arrange="Arrange…" \
-		--action=mirror="Mirror" \
-		"External display connected" \
-		"$LABEL ($RES) · Placed to the right" 2>/dev/null || true)
-	case $CHOICE in
-	mirror)
-		as_user /usr/bin/hayato menu display --apply-mirror >/dev/null 2>&1 || true
-		as_user hayato notify send "Displays mirrored" \
-			--body "Saved layout for $LABEL" \
-			--icon video-display --group display-hotplug --timeout 3500 2>/dev/null || true
-		;;
-	arrange)
-		as_user setsid foot --app-id=hayato-pick --title="Display Quick Setup" \
-			-e /usr/bin/hayato menu display --hotplug >/dev/null 2>&1 &
-		;;
-	esac
+	# The text travels in a file, never through sway's `sh -c`: a monitor's
+	# name comes from its EDID.
+	as_user sh -c 'mkdir -p "$XDG_RUNTIME_DIR/hayato" &&
+		printf "%s\n%s\n" "$1" "$2" >"$XDG_RUNTIME_DIR/hayato/hotplug-card"' \
+		_ "$LABEL" "$RES" 2>/dev/null || exit 0
+	as_user swaymsg exec /usr/local/sbin/hayato-display-hotplug --card \
+		>/dev/null 2>&1 || true
 	;;
 esac

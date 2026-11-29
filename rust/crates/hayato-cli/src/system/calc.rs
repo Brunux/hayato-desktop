@@ -107,9 +107,10 @@ impl CalcScreen {
     fn save_history(&self) {
         if let Ok(paths) = Paths::resolve(&std::env::vars().collect()) {
             let path = paths.state.join("calc-history");
-            let _ = std::fs::write(
-                path,
-                self.history
+            let _ = hayato_theme::store::write_atomic(
+                &path,
+                &self
+                    .history
                     .iter()
                     .rev()
                     .map(|h| format!("{h}\n"))
@@ -365,17 +366,38 @@ impl CalcScreen {
 struct Parser {
     input: String,
     pos: usize,
+    /// How deep the recursive descent is. Capped at [`MAX_DEPTH`] so a pasted
+    /// wall of `(` or `-` is an error, not a stack overflow that skips the
+    /// panic hook and leaves the terminal raw (C-010).
+    depth: usize,
 }
+
+/// Nesting deeper than this is refused.
+const MAX_DEPTH: usize = 200;
+/// Longest expression the calculator reads.
+const MAX_INPUT: usize = 4096;
 
 impl Parser {
     fn new(input: &str) -> Self {
         Self {
             input: input.to_string(),
             pos: 0,
+            depth: 0,
         }
     }
 
+    fn enter(&mut self) -> Result<(), String> {
+        if self.depth >= MAX_DEPTH {
+            return Err("too deeply nested".into());
+        }
+        self.depth += 1;
+        Ok(())
+    }
+
     fn parse(&mut self) -> Result<f64, String> {
+        if self.input.len() > MAX_INPUT {
+            return Err("expression too long".into());
+        }
         self.skip_whitespace();
         let value = self.parse_expression(0)?;
         self.skip_whitespace();
@@ -386,6 +408,13 @@ impl Parser {
     }
 
     fn parse_expression(&mut self, min_prec: u8) -> Result<f64, String> {
+        self.enter()?;
+        let result = self.parse_expression_inner(min_prec);
+        self.depth -= 1;
+        result
+    }
+
+    fn parse_expression_inner(&mut self, min_prec: u8) -> Result<f64, String> {
         let mut lhs = self.parse_prefix()?;
         self.skip_whitespace();
         while let Some((op, token_len)) = self.peek_operator() {
@@ -409,6 +438,13 @@ impl Parser {
     }
 
     fn parse_prefix(&mut self) -> Result<f64, String> {
+        self.enter()?;
+        let result = self.parse_prefix_inner();
+        self.depth -= 1;
+        result
+    }
+
+    fn parse_prefix_inner(&mut self) -> Result<f64, String> {
         self.skip_whitespace();
         match self.current_char() {
             Some('(') => {
@@ -665,6 +701,21 @@ pub fn menu(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deep_nesting_is_an_error_not_a_stack_overflow() {
+        let parens = format!("{}1{}", "(".repeat(3000), ")".repeat(3000));
+        assert_eq!(CalcScreen::evaluate(&parens).unwrap_err(), "too deeply nested");
+        let minus = format!("{}1", "-".repeat(3000));
+        assert_eq!(CalcScreen::evaluate(&minus).unwrap_err(), "too deeply nested");
+        let power = format!("2{}", "^1".repeat(1500));
+        assert_eq!(CalcScreen::evaluate(&power).unwrap_err(), "too deeply nested");
+        assert!(CalcScreen::evaluate(&"(".repeat(100_000)).is_err());
+        // Ordinary nesting still works.
+        let fine = format!("{}1{}", "(".repeat(50), ")".repeat(50));
+        assert_eq!(CalcScreen::evaluate(&fine).unwrap(), "1");
+        assert_eq!(CalcScreen::evaluate("--1").unwrap(), "1");
+    }
 
     #[test]
     fn basic_arithmetic() {

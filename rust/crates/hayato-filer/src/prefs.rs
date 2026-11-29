@@ -91,9 +91,17 @@ pub fn load_from(path: &std::path::Path) -> FilerPrefs {
     let Ok(raw) = std::fs::read_to_string(path) else {
         return FilerPrefs::default();
     };
-    serde_json::from_str::<FilerPrefs>(&raw)
-        .map(FilerPrefs::sanitized)
-        .unwrap_or_default()
+    match serde_json::from_str::<FilerPrefs>(&raw) {
+        Ok(prefs) => prefs.sanitized(),
+        Err(_) => {
+            // Keep the person's file beside, as `filer-state.json.bad`, so the
+            // save on close does not erase it.
+            if !raw.trim().is_empty() {
+                let _ = hayato_theme::store::keep_unparseable(path);
+            }
+            FilerPrefs::default()
+        }
+    }
 }
 
 pub fn save(prefs: &FilerPrefs) {
@@ -101,12 +109,7 @@ pub fn save(prefs: &FilerPrefs) {
 }
 
 pub fn save_to(path: &std::path::Path, prefs: &FilerPrefs) {
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    if let Ok(json) = serde_json::to_string_pretty(prefs) {
-        let _ = std::fs::write(path, json);
-    }
+    crate::state::save_json_atomic(path, prefs);
 }
 
 #[cfg(test)]
@@ -156,6 +159,14 @@ mod tests {
         let path = dir.path().join("filer-state.json");
         assert_eq!(load_from(&path), FilerPrefs::default());
         std::fs::write(&path, "{ not json").unwrap();
+        assert_eq!(load_from(&path), FilerPrefs::default());
+        // The broken file is kept beside, so the save on close cannot erase it.
+        assert!(!path.exists());
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("filer-state.json.bad")).unwrap(),
+            "{ not json"
+        );
+        save_to(&path, &FilerPrefs::default());
         assert_eq!(load_from(&path), FilerPrefs::default());
     }
 
