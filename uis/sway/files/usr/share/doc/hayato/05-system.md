@@ -344,8 +344,15 @@ them:
   accepts input; switching modes restarts the server rather than editing a flag.
 * **Nothing runs until the row is used**, and nothing stays after **Stop
   sharing**. There is no unit and no autostart: `wayvnc` is one process started
-  by the menu, and the bar's icon is a state file being read (one `sh` every ten
-  seconds), not a daemon.
+  by the menu, and the bar's icon is a state file being read, not a daemon: a
+  start or stop signals the bar at once, and a safety re-read runs every thirty
+  seconds.
+* **The bar is quiet when idle.** Its indicators are refreshed by the window
+  that changed them, so the polls behind them are slow safety nets (30 s for
+  VNC, VPN, Connect, drives and Bluetooth; 5 s for the recording dot, Cassette
+  and the system monitor). The updates indicator asks apt only when the package
+  lists change, and the first count after login waits about thirty seconds so
+  the desktop appears first.
 * **A session that ends takes the state with it** (it lives in
   `$XDG_RUNTIME_DIR/hayato-vnc`), so a logout cannot leave a stale "on".
 * **Port 5900 is the only port.** If something else already listens there, the

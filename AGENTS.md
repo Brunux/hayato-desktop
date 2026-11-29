@@ -342,11 +342,20 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
    surrogate pair with the codepoint named in the comment; the Rust scripts write `\u{f00b2}`
    directly. The tooltip is the word. The cup is the one switch with a single glyph, so it
    states its two sides in colour instead - `dim` while the screen may sleep, `accent` while
-   it is held awake - and its tooltip says the same in words. A module that
-   polls (`custom/bluetooth` every 30 s, `custom/vnc` every 10 s, the built-in `network` every
-   10 s) is signalled by the window that changed it - `pkill -RTMIN+8 waybar`, the `signal: 8`
-   in `config.jsonc` - so a toggle made in Hayato reaches the bar at once instead of on the next
-   tick; a change made outside Hayato waits for the poll. Offline,
+   it is held awake - and its tooltip says the same in words. Every `custom/*`
+   module is signalled by the window that changed it - `pkill -RTMIN+8 waybar`, the `signal: 8`
+   in `config.jsonc` - so a toggle made in Hayato reaches the bar at once and the `interval` is
+   only a safety net for a change made outside Hayato. **No module spawns a process more often
+   than every 5 s unless it animates by re-running**: the state-file modules poll at 30 s
+   (`custom/vnc`, `custom/vpn`, `custom/connect`, `custom/drives`, `custom/bluetooth`), the
+   live ones at 5-10 s (`custom/rec`, whose pulse is CSS; `custom/cassette`, whose hairline moves
+   in 5 % steps; `custom/sysmon`; `custom/keyboard-layout`), and `custom/busy` is the one 1 s
+   exception because its braille spinner frame is the animation. The built-in `network` (3 s)
+   and `backlight` (5 s) spawn nothing. Because one signal re-runs every signalled module,
+   an expensive one caches: `bar-updates` counts with `apt list --upgradable` only when
+   `/var/lib/apt/lists` or the dpkg status is newer than its cache, and the first count of a
+   session is deferred off the login burst (`check-desktop.sh` proves the cached run spawns no
+   apt). Offline,
    muted, a pending update and a served screen all stay in `text`; they say what they are with
    the glyph and the tooltip, never with a hue and never with a word - the right end is glyphs
    only, and the name lives in the tooltip. **The bar prints no number**: the battery's charge,
