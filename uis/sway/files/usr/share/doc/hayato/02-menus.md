@@ -374,7 +374,10 @@ or unanswered request, the same address must wait before it can ask again
 that only borrows a paired phone's name cannot unpair it or take its place.
 
 **What the desktop accepts.** Share and Connect answer only on the Wi-Fi
-address in the QR code. Each session accepts up to 2 GiB of uploads (512 MiB
+address in the QR code. Share itself is plain HTTP so phones open it without a
+certificate warning: anyone on the same Wi-Fi could read what you share while
+the session is open, and the link stops working after 5 minutes. Use Connect,
+which is encrypted, for anything private. Each session accepts up to 2 GiB of uploads (512 MiB
 per file) and leaves at least 256 MiB free on the disk. Received files are
 private to you (`0600`). A folder-sync upload goes to a temporary file first
 and replaces your copy only once the whole file has arrived, so a dropped
