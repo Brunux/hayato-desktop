@@ -224,8 +224,8 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
    `08-games.md`, which stays the long reference.
    The shelf is a master-detail surface: the rail is the platform, the shelf (or the dense list)
    is the game, the hero is the selected one. `Ctrl+O` opens the four options — sort, layout, covers,
-   hide missing cores — stored in `State::options` so they survive the next game; `Ctrl+R` opens the
-   game's folder in Files. The manual is markdown rendered by **glow** through the shared
+   hide missing cores — stored in `State::options` so they survive the next game; `Ctrl+G` opens the
+   game's folder in Files, `Ctrl+B` toggles the favourite and `Ctrl+R` refreshes (rescans). The manual is markdown rendered by **glow** through the shared
    `system::manual` module (Learn uses the same renderer and ANSI parser), so its tables are real
    tables; it re-renders at the window width. The cartridge and the hero's monogram are generated
    from the title (`system/games/art.rs`), never an asset, so a library with no covers still looks
@@ -234,7 +234,7 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
    evdev and injects arrows, Enter and Escape with `wtype` into the focused `hayato-*` window
    (the root menu, Settings, Files, the Games TUI). The library is one of those windows; its tabs
    are Left/Right and its list Up/Down. Its own surfaces get three buttons — X options (`Ctrl+O`),
-   Y manual (`Ctrl+M`), L1 the folder in Files (`Ctrl+R`) — injected by `gamepad` as dedicated
+   Y manual (`Ctrl+M`), L1 the folder in Files (`Ctrl+G`) — injected by `gamepad` as dedicated
    **F21 / F22 / F23** function keysyms via `crate::padmap::Action::pad_keysym()`, never bare letters
    (which type into filters) and never `Alt+<letter>` (since `Alt` is Sway's `$mod`).
    The table lives in `crate::padmap`, not in the mapper: the Controller screen (`menu controller`,
@@ -536,6 +536,22 @@ Add a probe when a new state is introduced.
    - **`Ctrl+C`**: universal process/window cancel & close — NEVER bind `Ctrl+C` to Copy!
    - **`Ctrl+Y`**: universal "yank / copy to clipboard" (`about`, `qr`, `emoji`, `find`, `clip`, `grep`).
    - **`Ctrl+S`**: universal Share Sheet trigger on browse/history/capture screens (or explicit Save inside modal editors/forms); **`Del`**: delete item; **`Tab`**: row actions menu.
+   - **Verb table** (one key per verb): `Ctrl+R` refresh/rescan only (never restore, reset, reveal
+     or a folder: Notifications restore is `Ctrl+Z`, Greeter settings reset `Ctrl+U`, the VPN
+     secret reveal `Ctrl+T`, the Games folder `Ctrl+G`); `Ctrl+Q` quit only, in the windows that
+     have one (Wi-Fi Share QR is `Ctrl+S`, Connect's pairing QR `Ctrl+K`); `Ctrl+F` find only; a
+     copy is `Ctrl+Y`, with a bare `c` allowed as the alias on non-filter detail views (hinted
+     `c/^Y`) and `Enter` only on pickers whose purpose is copying (clip, emoji, colour, keys). The
+     GTK Filer's `Ctrl+C` = copy files is the one documented exception (GTK clipboard convention);
+     `Ctrl+Y` copies the path there. A chord freed by a re-key stays unbound for one release.
+   - **Hint notation**: key bars and action strips write `^X`; prose (status lines, manuals,
+     placeholders) writes `Ctrl+X`.
+   - **Filer `Esc`**: clear a visible filter, then the selection; a multi-tab file manager does not
+     close on `Esc` (`Ctrl+Q`/`Ctrl+W` do).
+   - `hayato-cli/tests/keys.rs` reads every literal `KeyHint`/`ActionItem` and fails on `Ctrl+C`
+     hinted for anything but cancel, a copy off `Ctrl+Y`, `Ctrl+R`/`Ctrl+Q`/`Ctrl+S`/`Ctrl+Y` with
+     another verb, `Ctrl+X` notation in a key bar, a hinted `^X` with no `Char('x')` handler in its
+     module, and an ALL CAPS or `BRAND // SURFACE` card title.
 5. **Master-detail navigation contract (`hayato menu settings`, etc.)**:
    - Two-pane master-detail layouts use spatial `Left`/`Right` (`Tab`/`BackTab`) to cross between section rail and active item list without closing the window, keep cursor navigation (`Up`/`Down`/`Ctrl+P`/`Ctrl+N`) functional in both panes, support `[` / `]` and `Ctrl+1..N` section jumping, preserve section/item/filter/focus cursor state across spawned sub-panels (`SettingsResume`), and switch to grouped cross-section filtering when typing a search query.
 

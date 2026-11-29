@@ -161,6 +161,32 @@ file to attach to a bug report. `04-software.md` § *Your profile, on a stick*
 has what is inside, what is deliberately not, and the command to do it from a
 terminal (or over ssh).
 
+## Keys inside every window
+
+Every Hayato window answers the same keys for the same verb. The key bar at the
+bottom writes a Ctrl chord as `^X` (`^Y` is **Ctrl+Y**); this manual writes it
+out.
+
+| Keys | Does |
+|---|---|
+| Esc | one step back: clear the filter, leave the sub-view, then close the window |
+| Ctrl+C | cancel and close the window (it never copies) |
+| Ctrl+Y | copy (a bare `c` also copies on detail views such as About, QR and Lens; on a copy picker such as Clipboard or Emoji, Enter copies) |
+| Ctrl+S | share (save, inside a form) |
+| Ctrl+R | refresh or rescan, and nothing else |
+| Tab | the row's actions, or the action strip |
+| Del | delete the item |
+| type | filter the list |
+
+The exceptions are named where they live: in the Files window (`Alt+Shift+F`)
+`Ctrl+C` copies files, as in every GTK program, `Ctrl+Y` copies their path, and
+Esc clears the filter, then the selection, without closing the window; a web
+game swallows Esc, so `Ctrl+Q` leaves it. Keys that moved in v0.7.x:
+Notifications **Restore** is `Ctrl+Z`, Greeter settings **Reset defaults** is
+`Ctrl+U`, the VPN form's **reveal** is `Ctrl+T`, Wi-Fi **Share QR** is `Ctrl+S`,
+Connect's **pairing QR** is `Ctrl+K`, and in Games the folder is `Ctrl+G`,
+favourite `Ctrl+B` and rescan `Ctrl+R`.
+
 ## Panels, lock and power
 
 These are the bar's panels and session controls on the keyboard:
