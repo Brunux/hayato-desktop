@@ -149,7 +149,7 @@ impl Screen for LiveHudScreen {
     }
 
     fn draw(&mut self, ctx: &mut BodyCtx) {
-        let inner = draw_card(ctx.buf, ctx.area, ctx.design, Some("REC // LIVE HUD"), true);
+        let inner = draw_card(ctx.buf, ctx.area, ctx.design, Some("Live recording"), true);
         if inner.width < 30 || inner.height < 12 {
             return;
         }
@@ -430,7 +430,7 @@ mod tests {
         let mut term = Terminal::new(TestBackend::new(66, 20)).unwrap();
         term.draw(|f| app.render(f)).unwrap();
         let out = hayato_ui::screen(term.backend().buffer());
-        assert!(out.contains("REC // LIVE HUD"));
+        assert!(out.contains("Live recording"));
         assert!(out.contains("AUDIO MIX"));
         assert!(out.contains("WEBCAM PiP"));
     }
