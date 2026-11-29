@@ -18,3 +18,22 @@ ExecStart=/usr/local/sbin/hayato-automount /dev/%I
 # the helper retries for up to five seconds; the timeout is the unit's, not the
 # helper's, so a stuck udisksd fails the unit instead of hanging it.
 TimeoutStartSec=20
+
+# Hardening (G-021). The helper reads /sys, /proc, the user's switch file and
+# talks to logind/udisksd over path sockets in /run; it writes nothing itself
+# and needs no network. ProtectHome is not set: the user's half (notify,
+# udisksctl as the user) runs with the user's home.
+NoNewPrivileges=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
