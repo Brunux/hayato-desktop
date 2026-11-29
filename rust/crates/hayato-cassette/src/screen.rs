@@ -2925,13 +2925,7 @@ impl CassetteScreen {
     }
 
     fn draw_mini(&mut self, ctx: &mut BodyCtx, hits: &mut HitRects) {
-        let inner = draw_card(
-            ctx.buf,
-            ctx.area,
-            ctx.design,
-            Some("Now playing"),
-            true,
-        );
+        let inner = draw_card(ctx.buf, ctx.area, ctx.design, Some("Now playing"), true);
         // Clickable Device Pill on Mini HUD top-right border
         if ctx.area.width >= 38 {
             self.draw_device_pill(
@@ -3580,13 +3574,7 @@ impl Screen for CassetteScreen {
             let modal_w = 68u16.min(ctx.area.width.saturating_sub(2));
             let modal_h = (list.len() as u16 + 7).clamp(11, ctx.area.height.saturating_sub(2));
             let modal_rect = hayato_ui::widgets::centered(ctx.area, modal_w, modal_h);
-            let inner = draw_card(
-                ctx.buf,
-                modal_rect,
-                ctx.design,
-                Some("Audio output"),
-                true,
-            );
+            let inner = draw_card(ctx.buf, modal_rect, ctx.design, Some("Audio output"), true);
             if inner.height >= 6 {
                 let target_txt = format!("Active output: {}", self.device_pill_buf);
                 let _ = put_trunc(
@@ -3634,13 +3622,7 @@ impl Screen for CassetteScreen {
             return;
         }
         if let CassettePhase::Help = &self.phase {
-            let inner = draw_card(
-                ctx.buf,
-                ctx.area,
-                ctx.design,
-                Some("Keymap"),
-                true,
-            );
+            let inner = draw_card(ctx.buf, ctx.area, ctx.design, Some("Keymap"), true);
             const LINES: &[&str] = &[
                 "PLAYBACK:  Space play/pause · n/p next/prev · [/] seek ±5s · +/- vol · m mute",
                 "           s shuffle · r repeat · v cycle viz · f fullscreen viz · w mini",

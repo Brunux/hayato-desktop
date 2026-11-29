@@ -767,8 +767,7 @@ pub fn ensure_private_dir(dir: &Path) -> Result<(), String> {
     }
     let meta = fs::symlink_metadata(dir).map_err(|e| format!("stat {}: {e}", dir.display()))?;
     let me = fs::metadata("/proc/self").map(|m| m.uid()).ok();
-    if !meta.is_dir() || meta.file_type().is_symlink() || me.is_some_and(|uid| uid != meta.uid())
-    {
+    if !meta.is_dir() || meta.file_type().is_symlink() || me.is_some_and(|uid| uid != meta.uid()) {
         return Err(format!(
             "{} is not a private directory owned by the greeter",
             dir.display()

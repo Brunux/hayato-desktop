@@ -667,7 +667,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path().join("etc/sudoers.d");
         fs::create_dir_all(&d).unwrap();
-        fs::write(d.join("90-hayato-live"), "# live\n%sudo ALL=(ALL) NOPASSWD:ALL\n").unwrap();
+        fs::write(
+            d.join("90-hayato-live"),
+            "# live\n%sudo ALL=(ALL) NOPASSWD:ALL\n",
+        )
+        .unwrap();
         fs::write(d.join("99-brunux"), "%sudo ALL=(ALL) NOPASSWD:ALL\n").unwrap();
         fs::write(d.join("50-admin"), "bob ALL=(ALL) ALL\n").unwrap();
         fs::write(d.join("README"), "# comments only\n").unwrap();
@@ -717,13 +721,19 @@ mod tests {
             fs::read_to_string(cfg.join("app/conf")).unwrap(),
             "path=/home/new/x\n"
         );
-        assert_eq!(fs::read_to_string(&host_file).unwrap(), "path=/home/old/x\n");
+        assert_eq!(
+            fs::read_to_string(&host_file).unwrap(),
+            "path=/home/old/x\n"
+        );
 
         // A symlinked start directory is not followed either.
         let linked = dir.path().join("linked");
         symlink(outside.path(), &linked).unwrap();
         rewrite_home_prefix(&linked, "/home/old", "/home/new");
-        assert_eq!(fs::read_to_string(&host_file).unwrap(), "path=/home/old/x\n");
+        assert_eq!(
+            fs::read_to_string(&host_file).unwrap(),
+            "path=/home/old/x\n"
+        );
     }
 
     #[test]

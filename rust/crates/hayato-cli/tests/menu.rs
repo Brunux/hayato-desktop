@@ -744,7 +744,11 @@ fn every_row_check_desktop_greps_is_in_the_root_menu_or_the_palette() {
     let mut rows: Vec<(String, String, String)> = Vec::new();
     for surface in [Surface::Root, Surface::Palette] {
         for entry in entries(surface, &context) {
-            rows.push((entry.key.clone(), entry.label.to_string(), runs(entry.action)));
+            rows.push((
+                entry.key.clone(),
+                entry.label.to_string(),
+                runs(entry.action),
+            ));
         }
     }
     let script = fs::read_to_string(
@@ -764,7 +768,10 @@ fn every_row_check_desktop_greps_is_in_the_root_menu_or_the_palette() {
         .iter()
         .filter(|key| !rows.iter().any(|(k, _, _)| k == *key))
         .collect();
-    assert!(missing.is_empty(), "check-desktop.sh greps rows the menu no longer has: {missing:?}");
+    assert!(
+        missing.is_empty(),
+        "check-desktop.sh greps rows the menu no longer has: {missing:?}"
+    );
     // The commands and labels the single-row probes ask for.
     for program in ["hayato-installer", "hayato-vnc", "hayato-camera"] {
         assert!(

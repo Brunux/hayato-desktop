@@ -139,9 +139,8 @@ pub fn derive_sas(
     server_nonce: &str,
     peer_nonce: &str,
 ) -> String {
-    let input = format!(
-        "hayato-sas-v2\0{server_fp}\0{client_fp}\0{session}\0{server_nonce}\0{peer_nonce}"
-    );
+    let input =
+        format!("hayato-sas-v2\0{server_fp}\0{client_fp}\0{session}\0{server_nonce}\0{peer_nonce}");
     let digest = sha256(input.as_bytes());
     let num = u32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]]) % 1_000_000;
     format!("{:03}-{:03}", num / 1000, num % 1000)
@@ -314,11 +313,41 @@ mod tests {
         // Each input changes the code (over a handful of variants, to avoid a
         // 1-in-a-million collision making the test flaky).
         let differs = |f: &dyn Fn(usize) -> String| (0..4).any(|i| f(i) != base);
-        assert!(differs(&|i| derive_sas(&format!("fpS{i}"), "fpC", "tok", "sn", "pn")));
-        assert!(differs(&|i| derive_sas("fpS", &format!("fpC{i}"), "tok", "sn", "pn")));
-        assert!(differs(&|i| derive_sas("fpS", "fpC", &format!("tok{i}"), "sn", "pn")));
-        assert!(differs(&|i| derive_sas("fpS", "fpC", "tok", &format!("sn{i}"), "pn")));
-        assert!(differs(&|i| derive_sas("fpS", "fpC", "tok", "sn", &format!("pn{i}"))));
+        assert!(differs(&|i| derive_sas(
+            &format!("fpS{i}"),
+            "fpC",
+            "tok",
+            "sn",
+            "pn"
+        )));
+        assert!(differs(&|i| derive_sas(
+            "fpS",
+            &format!("fpC{i}"),
+            "tok",
+            "sn",
+            "pn"
+        )));
+        assert!(differs(&|i| derive_sas(
+            "fpS",
+            "fpC",
+            &format!("tok{i}"),
+            "sn",
+            "pn"
+        )));
+        assert!(differs(&|i| derive_sas(
+            "fpS",
+            "fpC",
+            "tok",
+            &format!("sn{i}"),
+            "pn"
+        )));
+        assert!(differs(&|i| derive_sas(
+            "fpS",
+            "fpC",
+            "tok",
+            "sn",
+            &format!("pn{i}")
+        )));
         // Field boundaries are unambiguous: moving a byte across fields changes it.
         assert_ne!(
             derive_sas("ab", "c", "t", "s", "p"),

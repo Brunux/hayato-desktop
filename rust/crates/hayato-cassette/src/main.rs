@@ -347,7 +347,10 @@ mod tests {
         let tip = v["tooltip"].as_str().unwrap();
         assert!(tip.contains("CASSETTE // PLAYING"));
         assert!(tip.contains("[LMB] pause · [RMB] toggle · [SCR] next/prev"));
-        assert!(tip.contains("q inside it quits"), "the bar must say how to quit");
+        assert!(
+            tip.contains("q inside it quits"),
+            "the bar must say how to quit"
+        );
 
         let paused = sample_now(PlayState::Paused, "Short");
         let vp: serde_json::Value = serde_json::from_str(&bar_json_from(Some(&paused))).unwrap();

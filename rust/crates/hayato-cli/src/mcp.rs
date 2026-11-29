@@ -532,7 +532,9 @@ impl Desk {
             }
             text.truncate(cut);
         }
-        Ok(Reply::untrusted(json!({"text": text, "truncated": truncated})))
+        Ok(Reply::untrusted(
+            json!({"text": text, "truncated": truncated}),
+        ))
     }
 
     fn task_list(&self) -> Reply {
@@ -1226,13 +1228,16 @@ fn is_secret_path(path: &Path, home: &Path) -> bool {
         return true;
     }
     let homes = [home.to_path_buf(), home.canonicalize().unwrap_or_default()];
-    homes.iter().filter(|h| !h.as_os_str().is_empty()).any(|home| {
-        path.strip_prefix(home).is_ok_and(|rest| {
-            SECRET_HOME_PREFIXES
-                .iter()
-                .any(|prefix| rest.starts_with(prefix))
+    homes
+        .iter()
+        .filter(|h| !h.as_os_str().is_empty())
+        .any(|home| {
+            path.strip_prefix(home).is_ok_and(|rest| {
+                SECRET_HOME_PREFIXES
+                    .iter()
+                    .any(|prefix| rest.starts_with(prefix))
+            })
         })
-    })
 }
 
 /// Fragments of a window title that mean a credential file is in front (an
@@ -1339,8 +1344,12 @@ mod tests {
     #[test]
     fn a_focused_credential_file_blocks_the_screenshot_title_check() {
         assert!(title_names_a_secret("nvim ~/.ssh/id_ed25519"));
-        assert!(title_names_a_secret("bat /home/u/.local/share/opencode/auth.json"));
-        assert!(title_names_a_secret("hayato-view .config/hayato/connect/devices.json"));
+        assert!(title_names_a_secret(
+            "bat /home/u/.local/share/opencode/auth.json"
+        ));
+        assert!(title_names_a_secret(
+            "hayato-view .config/hayato/connect/devices.json"
+        ));
         assert!(!title_names_a_secret("~/Work"));
         assert!(!title_names_a_secret("Shadow of the Colossus - Chromium"));
     }

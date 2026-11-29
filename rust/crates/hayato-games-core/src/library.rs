@@ -995,7 +995,10 @@ mod tests {
 
         fs::write(&path, "{ \"favorites\": [").unwrap();
         assert_eq!(load_state(&path).last.len(), 0);
-        assert!(temp.path().join("state.json.bad").is_file(), "the broken file is kept");
+        assert!(
+            temp.path().join("state.json.bad").is_file(),
+            "the broken file is kept"
+        );
     }
 
     #[test]

@@ -434,7 +434,10 @@ mod tests {
             "Cancelled. Nothing was changed."
         );
         let text: String = Refusal::Failed("sudo did not accept the password".into()).into();
-        assert_eq!(text, "sudo did not accept the password. Nothing was changed.");
+        assert_eq!(
+            text,
+            "sudo did not accept the password. Nothing was changed."
+        );
     }
 
     #[test]
@@ -448,6 +451,9 @@ mod tests {
         assert_eq!(task.state, hayato_ui::TaskState::Stopped);
         assert_eq!(task.steps[0].state, StepState::Skipped);
         assert!(!task.owns_child());
-        assert_eq!(task.result.as_deref(), Some("Cancelled. Nothing was changed."));
+        assert_eq!(
+            task.result.as_deref(),
+            Some("Cancelled. Nothing was changed.")
+        );
     }
 }

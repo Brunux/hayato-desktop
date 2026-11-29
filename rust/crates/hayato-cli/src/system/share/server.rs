@@ -1240,7 +1240,10 @@ mod tests {
     #[test]
     fn upload_admission_caps_size_quota_and_free_space() {
         let mib = 1024 * 1024;
-        assert_eq!(upload_admission(0, 10 * mib, 0, 20 * mib, None), Err("Too large"));
+        assert_eq!(
+            upload_admission(0, 10 * mib, 0, 20 * mib, None),
+            Err("Too large")
+        );
         assert_eq!(
             upload_admission(11 * mib, 10 * mib, 0, 20 * mib, None),
             Err("Too large")
@@ -1255,8 +1258,14 @@ mod tests {
             Err("Not enough free space")
         );
         assert!(
-            upload_admission(mib, 10 * mib, 0, 20 * mib, Some(MIN_FREE_RESERVE_BYTES + mib))
-                .is_ok()
+            upload_admission(
+                mib,
+                10 * mib,
+                0,
+                20 * mib,
+                Some(MIN_FREE_RESERVE_BYTES + mib)
+            )
+            .is_ok()
         );
     }
 
@@ -1313,6 +1322,9 @@ mod tests {
         let bytes = std::fs::read(&zip_path).unwrap();
         let _ = std::fs::remove_file(&zip_path);
         let hay = String::from_utf8_lossy(&bytes);
-        assert!(!hay.contains("do-not-bundle"), "link target content was archived");
+        assert!(
+            !hay.contains("do-not-bundle"),
+            "link target content was archived"
+        );
     }
 }

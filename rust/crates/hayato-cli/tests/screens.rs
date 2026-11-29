@@ -489,15 +489,24 @@ fn the_admin_password_card_replaces_the_body_at_both_grids_and_densities() {
             let text = draw(&mut asking, design.clone(), width, height);
             assert_eq!(text.lines().count(), usize::from(height), "{label}");
             assert!(text.lines().next().unwrap().contains("Hayato"), "{label}");
-            assert!(text.contains("Software"), "{label}: header names the surface");
+            assert!(
+                text.contains("Software"),
+                "{label}: header names the surface"
+            );
             assert!(text.contains("Admin password needed"), "{label}");
             assert!(text.contains("Install vlc"), "{label}: the card title");
             assert!(text.contains("Installing software changes the system"));
             assert!(text.contains("Runs"));
             assert!(text.contains("apt-get install --no-install-recommends vlc"));
             assert!(text.contains("Password for brunux"));
-            assert!(text.contains("\u{2022}\u{2022}\u{2022}"), "{label}: bullets");
-            assert!(!text.contains("hunter2"), "{label}: the password never shows");
+            assert!(
+                text.contains("\u{2022}\u{2022}\u{2022}"),
+                "{label}: bullets"
+            );
+            assert!(
+                !text.contains("hunter2"),
+                "{label}: the password never shows"
+            );
             assert!(text.contains("Cancel") && text.contains("Continue"));
             assert!(!text.contains("^C"), "{label}: Ctrl+C is not hinted");
 
@@ -515,7 +524,10 @@ fn the_admin_password_card_replaces_the_body_at_both_grids_and_densities() {
             assert!(text.contains("Locked"), "{label}: the state is a word");
             assert!(text.contains("This account is locked"), "{label}");
             assert!(text.contains("Back"), "{label}");
-            assert!(!text.contains("Password for"), "{label}: the field is replaced");
+            assert!(
+                !text.contains("Password for"),
+                "{label}: the field is replaced"
+            );
         }
     }
 }

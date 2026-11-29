@@ -943,7 +943,10 @@ mod tests {
 
         std::fs::write(&path, "[{\"path\": ").unwrap();
         assert!(load_bookmarks_from(&path).is_empty());
-        assert!(!path.exists(), "the broken file is moved, not left to be overwritten");
+        assert!(
+            !path.exists(),
+            "the broken file is moved, not left to be overwritten"
+        );
         let bad = dir.path().join("filer-bookmarks.json.bad");
         assert_eq!(std::fs::read_to_string(bad).unwrap(), "[{\"path\": ");
 

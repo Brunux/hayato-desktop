@@ -324,7 +324,9 @@ fn unescape_mount_field(raw: &str) -> String {
     while i < bytes.len() {
         if bytes[i] == b'\\'
             && i + 3 < bytes.len()
-            && bytes[i + 1..i + 4].iter().all(|b| (b'0'..=b'7').contains(b))
+            && bytes[i + 1..i + 4]
+                .iter()
+                .all(|b| (b'0'..=b'7').contains(b))
         {
             let v = u16::from(bytes[i + 1] - b'0') * 64
                 + u16::from(bytes[i + 2] - b'0') * 8
@@ -429,8 +431,8 @@ impl BlockResolver<'_> {
     }
 
     fn path_disks(&self, path: &str, depth: usize) -> Result<Vec<String>, String> {
-        let entry = mount_for_path(self.mounts, path)
-            .ok_or_else(|| format!("no mount holds {path}"))?;
+        let entry =
+            mount_for_path(self.mounts, path).ok_or_else(|| format!("no mount holds {path}"))?;
         self.entry_disks(entry, depth)
     }
 
@@ -477,7 +479,10 @@ impl BlockResolver<'_> {
                 }
             }
             if disks.is_empty() {
-                return Err(format!("overlay on {} has no disk-backed layer", e.mount_point));
+                return Err(format!(
+                    "overlay on {} has no disk-backed layer",
+                    e.mount_point
+                ));
             }
             return Ok(disks);
         }
@@ -541,7 +546,9 @@ impl BlockResolver<'_> {
                 .map_err(|e| format!("{disk_name} has no readable backing file: {e}"))?;
             let backing = backing.trim();
             if backing.is_empty() || backing.ends_with("(deleted)") || !backing.starts_with('/') {
-                return Err(format!("{disk_name} backing file {backing:?} cannot be resolved"));
+                return Err(format!(
+                    "{disk_name} backing file {backing:?} cannot be resolved"
+                ));
             }
             return self.path_disks(backing, depth + 1);
         }
@@ -560,11 +567,15 @@ pub fn target_disk_name(
     target: &str,
 ) -> Result<String, String> {
     let dev = dev.ok_or_else(|| format!("{target} is not a block device"))?;
-    let link = sys_root.join("dev/block").join(format!("{}:{}", dev.0, dev.1));
+    let link = sys_root
+        .join("dev/block")
+        .join(format!("{}:{}", dev.0, dev.1));
     let node =
         fs::canonicalize(&link).map_err(|e| format!("cannot resolve {target} in sysfs: {e}"))?;
     if node.join("partition").exists() {
-        return Err(format!("{target} is a partition; choose the whole disk it belongs to"));
+        return Err(format!(
+            "{target} is a partition; choose the whole disk it belongs to"
+        ));
     }
     let name = node
         .file_name()
@@ -616,7 +627,9 @@ pub fn running_disks_with(
     resolver: &BlockResolver<'_>,
     kern_part: Option<&str>,
 ) -> Result<Vec<String>, String> {
-    let mut disks = resolver.disks_for_path("/").map_err(|e| refusal("the running root disk", e))?;
+    let mut disks = resolver
+        .disks_for_path("/")
+        .map_err(|e| refusal("the running root disk", e))?;
     for mp in ["/boot", "/boot/efi"] {
         if resolver.mounts.iter().any(|m| m.mount_point == mp) {
             let more = resolver.disks_for_path(mp).map_err(|e| refusal(mp, e))?;
@@ -1009,7 +1022,12 @@ mod tests {
         let sys = FakeSys::new();
         sys.disk("mmcblk0", 179, 0, &[("mmcblk0p3", 3)]);
         sys.disk("mmcblk1", 179, 32, &[("mmcblk1p1", 33)]);
-        for source in ["/dev/root", "/dev/disk/by-uuid/1234", "/dev/mmcblk0p3", "unknown"] {
+        for source in [
+            "/dev/root",
+            "/dev/disk/by-uuid/1234",
+            "/dev/mmcblk0p3",
+            "unknown",
+        ] {
             let disks = resolve(&sys, &mi("179:3", "/", "ext4", source, "rw"), None).unwrap();
             assert_eq!(disks, vec!["mmcblk0".to_string()], "source {source}");
             assert!(check_disk_safety(&disks, "mmcblk0", "/dev/mmcblk0").is_err());
@@ -1051,7 +1069,11 @@ mod tests {
         );
         assert_eq!(resolve(&sys, &text, None).unwrap(), vec!["sda".to_string()]);
 
-        fs::write(node.join("loop/backing_file"), "/run/live/medium/fs.img (deleted)\n").unwrap();
+        fs::write(
+            node.join("loop/backing_file"),
+            "/run/live/medium/fs.img (deleted)\n",
+        )
+        .unwrap();
         assert!(resolve(&sys, &text, None).is_err());
     }
 
@@ -1071,7 +1093,10 @@ mod tests {
                 "rw,lowerdir=/run/live/rootfs,upperdir=/run/live/cow/upper,workdir=/run/live/cow/work"
             ),
         );
-        assert_eq!(resolve(&sys, &text, None).unwrap(), vec!["mmcblk1".to_string()]);
+        assert_eq!(
+            resolve(&sys, &text, None).unwrap(),
+            vec!["mmcblk1".to_string()]
+        );
     }
 
     #[test]
@@ -1081,13 +1106,25 @@ mod tests {
         // No root entry at all (the old "unknown").
         assert!(resolve(&sys, "", None).is_err());
         // Overlay whose lower directory is not visible here.
-        let hidden = mi("0:32", "/", "overlay", "overlay", "rw,lowerdir=/gone,upperdir=/gone2");
+        let hidden = mi(
+            "0:32",
+            "/",
+            "overlay",
+            "overlay",
+            "rw,lowerdir=/gone,upperdir=/gone2",
+        );
         assert!(resolve(&sys, &hidden, None).is_err());
         // Overlay with only RAM layers.
         let ram = format!(
             "{}{}",
             mi("0:31", "/run/cow", "tmpfs", "tmpfs", "rw"),
-            mi("0:32", "/", "overlay", "overlay", "rw,lowerdir=/run/cow/l,upperdir=/run/cow/u"),
+            mi(
+                "0:32",
+                "/",
+                "overlay",
+                "overlay",
+                "rw,lowerdir=/run/cow/l,upperdir=/run/cow/u"
+            ),
         );
         assert!(resolve(&sys, &ram, None).is_err());
         // Anonymous device (btrfs, tmpfs) whose source is no block device.

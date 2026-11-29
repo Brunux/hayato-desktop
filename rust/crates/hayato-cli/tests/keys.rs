@@ -213,7 +213,9 @@ fn every_hint_keeps_the_verb_table() {
             broken.push(format!("{where_}: Ctrl+S is share (save inside a form)"));
         }
         if hint.key.contains("Ctrl+") {
-            broken.push(format!("{where_}: a key bar writes ^X, prose writes Ctrl+X"));
+            broken.push(format!(
+                "{where_}: a key bar writes ^X, prose writes Ctrl+X"
+            ));
         }
     }
     assert!(broken.is_empty(), "key contract:\n{}", broken.join("\n"));
@@ -266,8 +268,7 @@ fn a_card_title_is_the_context_not_a_banner() {
                 };
                 checked += 1;
                 let letters: Vec<char> = title.chars().filter(|c| c.is_alphabetic()).collect();
-                let shouting =
-                    letters.len() > 3 && letters.iter().all(|c| c.is_uppercase());
+                let shouting = letters.len() > 3 && letters.iter().all(|c| c.is_uppercase());
                 if shouting || title.contains(" // ") {
                     broken.push(format!("{}: {title:?}", file.display()));
                 }

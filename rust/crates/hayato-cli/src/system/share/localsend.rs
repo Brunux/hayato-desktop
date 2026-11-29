@@ -231,7 +231,9 @@ pub fn push_to_peer(peer: &LocalSendPeer, payload: &SharePayload) -> Result<Stri
 
 /// Lowercase hex SHA-256 of a certificate's DER (LocalSend's `fingerprint`).
 fn cert_fingerprint_hex(cert: &openssl::x509::X509Ref) -> Result<String, String> {
-    let der = cert.to_der().map_err(|e| format!("encode peer cert: {e}"))?;
+    let der = cert
+        .to_der()
+        .map_err(|e| format!("encode peer cert: {e}"))?;
     Ok(openssl::sha::sha256(&der)
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -289,7 +291,10 @@ fn curl_config_value(raw: &str) -> Result<String, String> {
     if raw.contains('\n') || raw.contains('\r') {
         return Err("value contains a newline".to_string());
     }
-    Ok(format!("\"{}\"", raw.replace('\\', "\\\\").replace('"', "\\\"")))
+    Ok(format!(
+        "\"{}\"",
+        raw.replace('\\', "\\\\").replace('"', "\\\"")
+    ))
 }
 
 /// Run curl with `args` plus a `-K -` config (URL, pins) written to stdin.

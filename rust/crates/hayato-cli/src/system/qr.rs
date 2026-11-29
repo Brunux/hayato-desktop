@@ -337,8 +337,8 @@ impl QrScreen {
         };
         if let Some(qr) = QrCode::encode(&payload) {
             self.view_strip.set_focused(false);
-            self.status =
-                "s saves PNG \u{00b7} Ctrl+Y copies payload \u{00b7} Tab focuses actions".to_string();
+            self.status = "s saves PNG \u{00b7} Ctrl+Y copies payload \u{00b7} Tab focuses actions"
+                .to_string();
             self.mode = QrMode::Viewing {
                 qr,
                 title,
@@ -358,8 +358,8 @@ impl QrScreen {
         if let Some(qr) = QrCode::encode(&payload) {
             let preview: String = payload.chars().take(42).collect();
             self.view_strip.set_focused(false);
-            self.status =
-                "s saves PNG \u{00b7} Ctrl+Y copies payload \u{00b7} Tab focuses actions".to_string();
+            self.status = "s saves PNG \u{00b7} Ctrl+Y copies payload \u{00b7} Tab focuses actions"
+                .to_string();
             self.mode = QrMode::Viewing {
                 qr,
                 title: "QR code".to_string(),

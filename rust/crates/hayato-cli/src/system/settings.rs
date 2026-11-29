@@ -2823,7 +2823,8 @@ fn dispatch_key(
                     "The charge limit is a firmware setting, shared by every user.",
                 )
                 .run(format!("write {next} to {p}"));
-                let argv: [&str; 6] = ["sh", "-c", "printf '%s\\n' \"$1\" > \"$2\"", "sh", next, &p];
+                let argv: [&str; 6] =
+                    ["sh", "-c", "printf '%s\\n' \"$1\" > \"$2\"", "sh", next, &p];
                 match gated(&req, &argv) {
                     Ok(_) => banner = Some(format!("Battery charge limit set to {next}%")),
                     Err(e) => banner = Some(format!("Could not set charge limit: {e}")),

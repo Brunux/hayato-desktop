@@ -330,7 +330,12 @@ impl PrivGate {
     }
 
     /// Show the outcome card straight away (the probe said "not allowed").
-    pub fn denied(req: PrivRequest, user: impl Into<String>, why: Denial, verify: Verifier) -> Self {
+    pub fn denied(
+        req: PrivRequest,
+        user: impl Into<String>,
+        why: Denial,
+        verify: Verifier,
+    ) -> Self {
         let mut gate = Self::idle(user, verify);
         gate.set_phase(PrivPhase::Denied { req, why });
         gate
@@ -412,9 +417,7 @@ impl PrivGate {
             PrivPhase::Denied { .. } => {
                 vec![KeyHint::new("Enter", "back"), KeyHint::new("Esc", "back")]
             }
-            PrivPhase::Idle | PrivPhase::Verifying { .. } | PrivPhase::Granted { .. } => {
-                Vec::new()
-            }
+            PrivPhase::Idle | PrivPhase::Verifying { .. } | PrivPhase::Granted { .. } => Vec::new(),
         };
         self.focus = match &self.phase {
             PrivPhase::Denied { .. } => Focus::Button(0),
@@ -615,9 +618,7 @@ impl PrivGate {
             return match key.code {
                 KeyCode::Esc => Outcome::Done(exit::FAILED),
                 KeyCode::Char('r' | 'R') if retry && !control => self.retry(),
-                KeyCode::Tab | KeyCode::Right | KeyCode::BackTab | KeyCode::Left
-                    if buttons > 1 =>
-                {
+                KeyCode::Tab | KeyCode::Right | KeyCode::BackTab | KeyCode::Left if buttons > 1 => {
                     let current = match self.focus {
                         Focus::Button(i) => i,
                         Focus::Field => 0,
@@ -802,12 +803,7 @@ impl PrivGate {
                 break;
             }
             if line == Line::Field {
-                field = Some(Rect::new(
-                    card.x + 1,
-                    y,
-                    card.width.saturating_sub(2),
-                    1,
-                ));
+                field = Some(Rect::new(card.x + 1, y, card.width.saturating_sub(2), 1));
             }
             lines.push((line, y));
             y = y.saturating_add(stride);
@@ -827,7 +823,12 @@ impl PrivGate {
             if by.saturating_add(buttons_h) > area.bottom() || buttons_h == 0 {
                 break;
             }
-            buttons.push(Rect::new(bx, by, w.min(area.right().saturating_sub(bx)), buttons_h));
+            buttons.push(Rect::new(
+                bx,
+                by,
+                w.min(area.right().saturating_sub(bx)),
+                buttons_h,
+            ));
             bx = bx.saturating_add(w + BUTTON_GAP);
         }
         GateLayout {
@@ -924,7 +925,14 @@ impl PrivGate {
                 Line::RunsFolded => {
                     put(buf, inner.x, y, "Runs", inner.width, dim);
                     let text = format!("{} steps", req.runs.len());
-                    put(buf, inner.x + 6, y, &text, inner.width.saturating_sub(6), code);
+                    put(
+                        buf,
+                        inner.x + 6,
+                        y,
+                        &text,
+                        inner.width.saturating_sub(6),
+                        code,
+                    );
                 }
                 Line::Label => {
                     let text = format!("Password for {}", self.user);
@@ -1005,7 +1013,14 @@ impl PrivGate {
         };
         let focused = editable && self.focus == Focus::Field;
         if focused {
-            put(buf, rect.x, rect.y, "\u{258d}", 1, Style::default().fg(accent).bg(bg));
+            put(
+                buf,
+                rect.x,
+                rect.y,
+                "\u{258d}",
+                1,
+                Style::default().fg(accent).bg(bg),
+            );
         }
         let room = usize::from(rect.width.saturating_sub(3));
         let shown = count.min(room) as u16;
@@ -1014,7 +1029,14 @@ impl PrivGate {
             put(buf, rect.x + 1 + i, rect.y, "\u{2022}", 1, bullet);
         }
         if focused {
-            put(buf, rect.x + 1 + shown, rect.y, " ", 1, Style::default().bg(accent));
+            put(
+                buf,
+                rect.x + 1 + shown,
+                rect.y,
+                " ",
+                1,
+                Style::default().bg(accent),
+            );
         }
     }
 
@@ -1043,7 +1065,14 @@ impl PrivGate {
                     design.style(TextStyle::Key),
                 );
             }
-            put(buf, x, row, label, rect.right().saturating_sub(x + 1), style);
+            put(
+                buf,
+                x,
+                row,
+                label,
+                rect.right().saturating_sub(x + 1),
+                style,
+            );
         }
     }
 }

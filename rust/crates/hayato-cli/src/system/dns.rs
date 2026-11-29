@@ -37,7 +37,10 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 
 use super::pick::{Picker, Question};
-use super::{out, privileged::{PrivRequest, run_cached}};
+use super::{
+    out,
+    privileged::{PrivRequest, run_cached},
+};
 
 /// What the menu needs before it offers anything.
 pub const NEEDED: &[&str] = &["nmcli"];
@@ -575,4 +578,3 @@ fn missing(names: &[&str]) -> Option<String> {
 fn have(program: &str) -> bool {
     crate::files::open::on_path(&std::env::var("PATH").unwrap_or_default(), program)
 }
-

@@ -527,11 +527,17 @@ mod tests {
     fn enabling_with_the_default_password_asks_first_and_cancel_is_default() {
         let design = Design::solarized();
         let mut screen = stopped_screen(true);
-        assert!(matches!(screen.key(press(KeyCode::Enter), &design), Outcome::Consumed));
+        assert!(matches!(
+            screen.key(press(KeyCode::Enter), &design),
+            Outcome::Consumed
+        ));
         assert_eq!(screen.phase(), Some("ssh.confirm-default-password"));
         assert!(screen.chosen.is_none());
         // A stray Enter lands on Cancel.
-        assert!(matches!(screen.key(press(KeyCode::Enter), &design), Outcome::Consumed));
+        assert!(matches!(
+            screen.key(press(KeyCode::Enter), &design),
+            Outcome::Consumed
+        ));
         assert!(screen.chosen.is_none());
         assert_ne!(screen.phase(), Some("ssh.confirm-default-password"));
     }

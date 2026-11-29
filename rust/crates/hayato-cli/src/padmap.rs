@@ -532,8 +532,16 @@ mod tests {
         )
         .unwrap();
         let loaded = Bindings::load_from(Some(&path));
-        assert_eq!(loaded.get(Button::R1), Action::Options, "the known entry survives");
-        assert_eq!(loaded.get(Button::South), Action::Enter, "the unknown one keeps its default");
+        assert_eq!(
+            loaded.get(Button::R1),
+            Action::Options,
+            "the known entry survives"
+        );
+        assert_eq!(
+            loaded.get(Button::South),
+            Action::Enter,
+            "the unknown one keeps its default"
+        );
 
         std::fs::write(&path, "{ \"bindings\": ").unwrap();
         Bindings::default().save_to(Some(&path)).expect("save");

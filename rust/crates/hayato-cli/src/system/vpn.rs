@@ -27,7 +27,10 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 
-use super::{checked, have, out, privileged::{PrivRequest, run_cached}};
+use super::{
+    checked, have, out,
+    privileged::{PrivRequest, run_cached},
+};
 use crate::Failure;
 
 /// What the menu needs before it offers anything.
@@ -1061,7 +1064,15 @@ impl TunnelForm {
     }
 
     fn from_existing_profile(p: &VpnProfile, focus_auth: bool) -> Self {
-        let argv = ["nmcli", "-s", "-t", "connection", "show", "uuid", p.uuid.as_str()];
+        let argv = [
+            "nmcli",
+            "-s",
+            "-t",
+            "connection",
+            "show",
+            "uuid",
+            p.uuid.as_str(),
+        ];
         let raw = out(&argv)
             .or_else(|| {
                 // A system profile's secrets: root, through the shared gate.
@@ -1666,7 +1677,8 @@ impl VpnScreen {
 
     fn open_paste_form(&mut self) {
         let Some(clip) = clipboard_paste() else {
-            self.banner = Some("Clipboard is empty \u{00b7} copy a .conf or .ovpn first".to_string());
+            self.banner =
+                Some("Clipboard is empty \u{00b7} copy a .conf or .ovpn first".to_string());
             return;
         };
         let mut form = TunnelForm::new_blank(FormProtocol::WireGuard);

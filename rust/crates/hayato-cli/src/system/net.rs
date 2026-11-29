@@ -541,7 +541,8 @@ impl NetScreen {
                     .notice()
                     .map(|n| n.text.clone())
                     .unwrap_or_else(|| {
-                        "s saves PNG \u{00b7} Ctrl+Y copies payload \u{00b7} o opens folder".to_string()
+                        "s saves PNG \u{00b7} Ctrl+Y copies payload \u{00b7} o opens folder"
+                            .to_string()
                     });
                 self.header = Header::new("Hayato").subtitle("Wi-Fi").status(status);
                 self.keybar = vec![

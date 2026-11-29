@@ -1173,7 +1173,10 @@ mod tests {
 
     #[test]
     fn wrap_ends_on_a_wide_character_narrower_than_the_line_allows() {
-        assert_eq!(wrap("\u{4e2d}\u{6587}", 1), vec!["\u{4e2d}", "\u{6587}", ""]);
+        assert_eq!(
+            wrap("\u{4e2d}\u{6587}", 1),
+            vec!["\u{4e2d}", "\u{6587}", ""]
+        );
         assert_eq!(wrap("a\u{1f600}b", 1), vec!["a", "\u{1f600}", "b"]);
     }
 

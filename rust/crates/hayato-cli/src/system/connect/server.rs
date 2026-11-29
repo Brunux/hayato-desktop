@@ -1329,7 +1329,10 @@ fn run_pairing_gate<S: Read + Write>(
     if let Ok(mut nonces) = shared.used_nonces.lock()
         && !nonces.insert(peer_commit.to_ascii_lowercase())
     {
-        deny(ws, "Pairing nonce replayed \u{2014} refresh page and re-scan");
+        deny(
+            ws,
+            "Pairing nonce replayed \u{2014} refresh page and re-scan",
+        );
         return None;
     }
 
@@ -1347,11 +1350,17 @@ fn run_pairing_gate<S: Read + Write>(
         return None;
     }
     let Some(peer_nonce) = read_reveal(ws) else {
-        deny(ws, "Pairing reveal missing \u{2014} refresh page and re-scan");
+        deny(
+            ws,
+            "Pairing reveal missing \u{2014} refresh page and re-scan",
+        );
         return None;
     };
     if !commit_matches(peer_commit, &peer_nonce) {
-        deny(ws, "Pairing commitment mismatch \u{2014} refresh page and re-scan");
+        deny(
+            ws,
+            "Pairing commitment mismatch \u{2014} refresh page and re-scan",
+        );
         return None;
     }
 
@@ -1793,9 +1802,8 @@ fn handle_ticket_request(
     if let Ok(mut tickets) = shared.tickets.lock() {
         tickets.retain(|_, (_, exp)| *exp > now);
         if tickets.len() >= MAX_TICKETS {
-            let _ = ssl.write_all(
-                b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 4\r\n\r\nBusy",
-            );
+            let _ =
+                ssl.write_all(b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 4\r\n\r\nBusy");
             return;
         }
         tickets.insert(ticket.clone(), (target, now + TICKET_TTL));
@@ -2518,9 +2526,7 @@ mod tests {
         assert!(!verify_http_auth(&_srv.shared, "dev-nope", "secret"));
     }
 
-    fn tls_ws(
-        srv: &ConnectServer,
-    ) -> tungstenite::WebSocket<openssl::ssl::SslStream<TcpStream>> {
+    fn tls_ws(srv: &ConnectServer) -> tungstenite::WebSocket<openssl::ssl::SslStream<TcpStream>> {
         let mut connector =
             openssl::ssl::SslConnector::builder(openssl::ssl::SslMethod::tls()).unwrap();
         connector.set_verify(openssl::ssl::SslVerifyMode::NONE);
@@ -2556,20 +2562,53 @@ mod tests {
             (TicketTarget::Offer("o2".into()), now + TICKET_TTL),
         );
         // wrong target burns the ticket and fails
-        assert!(!take_ticket(&mut map, "t2", &TicketTarget::Offer("o1".into()), now));
-        assert!(!take_ticket(&mut map, "t2", &TicketTarget::Offer("o2".into()), now));
+        assert!(!take_ticket(
+            &mut map,
+            "t2",
+            &TicketTarget::Offer("o1".into()),
+            now
+        ));
+        assert!(!take_ticket(
+            &mut map,
+            "t2",
+            &TicketTarget::Offer("o2".into()),
+            now
+        ));
         // right target works once
-        assert!(take_ticket(&mut map, "t1", &TicketTarget::Offer("o1".into()), now));
-        assert!(!take_ticket(&mut map, "t1", &TicketTarget::Offer("o1".into()), now));
+        assert!(take_ticket(
+            &mut map,
+            "t1",
+            &TicketTarget::Offer("o1".into()),
+            now
+        ));
+        assert!(!take_ticket(
+            &mut map,
+            "t1",
+            &TicketTarget::Offer("o1".into()),
+            now
+        ));
         // expired tickets are refused
         map.insert("t3".to_string(), (TicketTarget::Sync("a".into()), now));
-        assert!(!take_ticket(&mut map, "t3", &TicketTarget::Sync("a".into()), now));
-        assert!(!take_ticket(&mut map, "", &TicketTarget::Sync("a".into()), now));
+        assert!(!take_ticket(
+            &mut map,
+            "t3",
+            &TicketTarget::Sync("a".into()),
+            now
+        ));
+        assert!(!take_ticket(
+            &mut map,
+            "",
+            &TicketTarget::Sync("a".into()),
+            now
+        ));
     }
 
     #[test]
     fn query_param_reads_only_exact_keys() {
-        assert_eq!(query_param("rel=a&ticket=t1", "ticket").as_deref(), Some("t1"));
+        assert_eq!(
+            query_param("rel=a&ticket=t1", "ticket").as_deref(),
+            Some("t1")
+        );
         assert_eq!(query_param("xticket=t1", "ticket"), None);
         assert_eq!(query_param("", "ticket"), None);
         assert_eq!(percent_decode("Notes%2Fa%20b.md"), "Notes/a b.md");

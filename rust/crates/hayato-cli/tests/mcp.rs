@@ -479,7 +479,10 @@ fn act_tools_open_the_window_a_person_would() {
     let token = desk.home().join(".local/share/opencode/auth.json");
     fs::create_dir_all(token.parent().unwrap()).unwrap();
     fs::write(&token, "{}").unwrap();
-    let refused = s.call("view_open", json!({"path": "~/.local/share/opencode/auth.json"}));
+    let refused = s.call(
+        "view_open",
+        json!({"path": "~/.local/share/opencode/auth.json"}),
+    );
     assert_eq!(refused["result"]["isError"], true, "{refused}");
     assert!(text(&refused["result"]).contains("sensitive"), "{refused}");
     let missing = s.call("view_open", json!({"path": "/no/such/file"}));

@@ -225,7 +225,10 @@ fn curl_config_value(raw: &str) -> Result<String, String> {
     if raw.contains('\n') || raw.contains('\r') {
         return Err("value contains a newline".to_string());
     }
-    Ok(format!("\"{}\"", raw.replace('\\', "\\\\").replace('"', "\\\"")))
+    Ok(format!(
+        "\"{}\"",
+        raw.replace('\\', "\\\\").replace('"', "\\\"")
+    ))
 }
 
 /// Build a curl config: `url`, then `header` and `data` lines.
@@ -241,7 +244,10 @@ fn curl_config(url: &str, headers: &[&str], data: Option<&str>) -> Result<String
 }
 
 /// Run curl with `args`; secrets (URL, Authorization, form) go in `config` on stdin.
-pub(crate) fn curl_with_config(args: &[&str], config: &str) -> Result<std::process::Output, String> {
+pub(crate) fn curl_with_config(
+    args: &[&str],
+    config: &str,
+) -> Result<std::process::Output, String> {
     let mut child = Command::new("curl")
         .args(args)
         .args(["-K", "-"])
@@ -734,7 +740,10 @@ mod tests {
         assert_eq!(parse_callback("code=abc", &st), Callback::Ignore);
         assert_eq!(parse_callback("error=x&state=nope", &st), Callback::Ignore);
         assert_eq!(parse_callback("code=abc&state=", ""), Callback::Ignore);
-        assert_eq!(parse_callback(&format!("state={st}"), &st), Callback::Ignore);
+        assert_eq!(
+            parse_callback(&format!("state={st}"), &st),
+            Callback::Ignore
+        );
     }
 
     #[test]

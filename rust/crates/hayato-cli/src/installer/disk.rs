@@ -134,7 +134,10 @@ impl Drop for MountedTarget {
 fn lazy_unmount(path: &Path) {
     match Command::new("umount").arg("-l").arg(path).status() {
         Ok(st) if st.success() => {}
-        Ok(st) => eprintln!("installer: lazy unmount of {} failed ({st})", path.display()),
+        Ok(st) => eprintln!(
+            "installer: lazy unmount of {} failed ({st})",
+            path.display()
+        ),
         Err(e) => eprintln!("installer: lazy unmount of {} failed: {e}", path.display()),
     }
 }

@@ -705,11 +705,20 @@ mod tests {
     #[test]
     fn deep_nesting_is_an_error_not_a_stack_overflow() {
         let parens = format!("{}1{}", "(".repeat(3000), ")".repeat(3000));
-        assert_eq!(CalcScreen::evaluate(&parens).unwrap_err(), "too deeply nested");
+        assert_eq!(
+            CalcScreen::evaluate(&parens).unwrap_err(),
+            "too deeply nested"
+        );
         let minus = format!("{}1", "-".repeat(3000));
-        assert_eq!(CalcScreen::evaluate(&minus).unwrap_err(), "too deeply nested");
+        assert_eq!(
+            CalcScreen::evaluate(&minus).unwrap_err(),
+            "too deeply nested"
+        );
         let power = format!("2{}", "^1".repeat(1500));
-        assert_eq!(CalcScreen::evaluate(&power).unwrap_err(), "too deeply nested");
+        assert_eq!(
+            CalcScreen::evaluate(&power).unwrap_err(),
+            "too deeply nested"
+        );
         assert!(CalcScreen::evaluate(&"(".repeat(100_000)).is_err());
         // Ordinary nesting still works.
         let fine = format!("{}1{}", "(".repeat(50), ")".repeat(50));

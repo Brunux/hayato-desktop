@@ -47,7 +47,11 @@ fn the_password_is_only_on_sudos_stdin() {
             continue;
         }
         let text = fs::read_to_string(&leftover).unwrap_or_default();
-        assert!(!text.contains(MARKER), "{} has the password", leftover.display());
+        assert!(
+            !text.contains(MARKER),
+            "{} has the password",
+            leftover.display()
+        );
     }
 }
 

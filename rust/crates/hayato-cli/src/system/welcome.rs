@@ -936,13 +936,7 @@ impl WelcomeScreen {
             return;
         }
         let card_area = Rect::new(area.x, area.y, area.width, area.height);
-        let inner = draw_card(
-            buf,
-            card_area,
-            design,
-            Some("Studios and tools"),
-            true,
-        );
+        let inner = draw_card(buf, card_area, design, Some("Studios and tools"), true);
 
         let name_style = Style::default()
             .fg(design.color(ColorRole::Accent))

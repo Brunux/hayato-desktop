@@ -540,9 +540,14 @@ impl PkgScreen {
             "Package changes apply to the whole system, for every user.",
         )
         .runs(labels.clone());
-        if let Ok(view) =
-            privileged::start_task(&req, &tag, format!("Install {name}"), labels, false, vec![cmd])
-        {
+        if let Ok(view) = privileged::start_task(
+            &req,
+            &tag,
+            format!("Install {name}"),
+            labels,
+            false,
+            vec![cmd],
+        ) {
             self.stage = PkgStage::Installing(Box::new(view));
         }
     }
@@ -565,9 +570,14 @@ impl PkgScreen {
             "Package changes apply to the whole system, for every user.",
         )
         .runs(labels.clone());
-        if let Ok(view) =
-            privileged::start_task(&req, &tag, format!("Remove {name}"), labels, false, vec![cmd])
-        {
+        if let Ok(view) = privileged::start_task(
+            &req,
+            &tag,
+            format!("Remove {name}"),
+            labels,
+            false,
+            vec![cmd],
+        ) {
             self.stage = PkgStage::Installing(Box::new(view));
         }
     }
@@ -618,9 +628,9 @@ impl PkgScreen {
             ],
         ];
         let labels = vec![
-                "Refresh package lists (apt-get update)".to_string(),
-                "Upgrade installed packages (apt-get full-upgrade -y)".to_string(),
-            ];
+            "Refresh package lists (apt-get update)".to_string(),
+            "Upgrade installed packages (apt-get full-upgrade -y)".to_string(),
+        ];
         let req = privileged::PrivRequest::new(
             "Packages",
             "System package upgrade",
