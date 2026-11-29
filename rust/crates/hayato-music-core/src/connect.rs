@@ -14,7 +14,6 @@
 //! - On `Drop` / `Shutdown`, `Spirc::shutdown()` disconnects cleanly.
 
 use std::fs;
-use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
@@ -23,7 +22,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, SystemTime};
 
 use futures_util::StreamExt;
 use librespot_connect::{ConnectConfig, Spirc};
@@ -42,7 +40,9 @@ use serde_json::Value;
 use tokio::sync::mpsc as tokio_mpsc;
 
 use crate::dsp::PcmTapWriter;
-use crate::spotify::{generate_pkce, url_encode_public};
+use crate::spotify::{
+    curl_post_form_public, generate_pkce, random_state, url_encode_public, wait_for_oauth_code,
+};
 use crate::{RepeatMode, cache_dir, config_dir, fnv1a_64};
 
 /// Display name advertised to Spotify Connect for this Chromebook.
@@ -543,13 +543,13 @@ fn run_streaming_pkce(client_id: &str) -> Result<String, String> {
     let _ = listener.set_nonblocking(true);
 
     let (verifier, challenge) = generate_pkce();
-    let state = &verifier[..16];
+    let state = random_state();
     let url = format!(
         "https://accounts.spotify.com/authorize?response_type=code&client_id={}&scope=streaming&redirect_uri={}&code_challenge_method=S256&code_challenge={}&state={}",
         url_encode_public(client_id),
         url_encode_public(STREAMING_REDIRECT_URI),
         url_encode_public(&challenge),
-        url_encode_public(state),
+        url_encode_public(&state),
     );
 
     let _ = Command::new("xdg-open")
@@ -559,49 +559,13 @@ fn run_streaming_pkce(client_id: &str) -> Result<String, String> {
         .stderr(Stdio::null())
         .spawn();
 
-    let deadline = SystemTime::now() + Duration::from_secs(120);
-    let code = loop {
-        if SystemTime::now() >= deadline {
-            return Err("Timed out waiting for This Device audio login (120s)".into());
-        }
-        if let Ok((mut stream, _)) = listener.accept() {
-            let mut buf = [0u8; 4096];
-            let n = stream.read(&mut buf).unwrap_or(0);
-            let req = String::from_utf8_lossy(&buf[..n]);
-            let first_line = req.lines().next().unwrap_or("");
-            let query = first_line
-                .split_whitespace()
-                .nth(1)
-                .and_then(|p| p.split_once('?').map(|(_, q)| q))
-                .unwrap_or("");
-            let mut got_code = None;
-            let mut got_err = None;
-            for pair in query.split('&') {
-                if let Some((k, v)) = pair.split_once('=') {
-                    if k == "code" {
-                        got_code = Some(v.to_string());
-                    } else if k == "error" {
-                        got_err = Some(v.to_string());
-                    }
-                }
-            }
-            let html = if got_code.is_some() {
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<html><body style='background:#111;color:#eee;font-family:monospace;padding:2rem'><h2>Hayato Cassette This Device Audio Enabled!</h2><p>You can close this tab and return to Hayato Cassette.</p></body></html>"
-            } else {
-                "HTTP/1.1 400 Bad Request\r\nContent-Type: text/html\r\n\r\n<html><body><h2>Audio pairing cancelled or failed.</h2></body></html>"
-            };
-            let _ = stream.write_all(html.as_bytes());
-            let _ = stream.flush();
-
-            if let Some(e) = got_err {
-                return Err(format!("Spotify rejected streaming login: {e}"));
-            }
-            if let Some(c) = got_code {
-                break c;
-            }
-        }
-        thread::sleep(Duration::from_millis(120));
-    };
+    let code = wait_for_oauth_code(
+        &listener,
+        &state,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<html><body style='background:#111;color:#eee;font-family:monospace;padding:2rem'><h2>Hayato Cassette This Device Audio Enabled!</h2><p>You can close this tab and return to Hayato Cassette.</p></body></html>",
+        "Timed out waiting for This Device audio login (120s)",
+        "Spotify rejected streaming login",
+    )?;
 
     let form = format!(
         "grant_type=authorization_code&code={}&redirect_uri={}&client_id={}&code_verifier={}",
@@ -610,26 +574,8 @@ fn run_streaming_pkce(client_id: &str) -> Result<String, String> {
         url_encode_public(client_id),
         url_encode_public(&verifier),
     );
-    let out = Command::new("curl")
-        .args([
-            "-sS",
-            "--max-time",
-            "10",
-            "-X",
-            "POST",
-            "-H",
-            "Content-Type: application/x-www-form-urlencoded",
-            "--data",
-            &form,
-            "https://accounts.spotify.com/api/token",
-        ])
-        .stdin(Stdio::null())
-        .output()
+    let body = curl_post_form_public("https://accounts.spotify.com/api/token", &form)
         .map_err(|e| format!("curl token exchange failed: {e}"))?;
-    if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
-    }
-    let body = String::from_utf8_lossy(&out.stdout);
     let v: Value = serde_json::from_str(&body).map_err(|e| format!("parse token JSON: {e}"))?;
     v["access_token"]
         .as_str()

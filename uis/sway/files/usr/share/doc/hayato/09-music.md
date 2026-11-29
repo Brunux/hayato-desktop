@@ -62,4 +62,8 @@ hardware media keys (`XF86AudioPlay`, `Next`, `Prev`) and `playerctl` control it
    **`D`** → **`E`** in the Device Picker) for 1-click pairing — or tap **`Hayato Cassette`**
    in Spotify on your phone on the same Wi-Fi. Once paired, Cassette defaults Spotify playback
    to **This Device** (`● This Device ▾`) on every launch and shuts down cleanly when closed.
-4. Credentials are stored strictly at `~/.config/hayato/cassette/` (`0600`).
+4. Credentials are stored strictly at `~/.config/hayato/cassette/` (`0600`, written to a
+   private temporary file and renamed into place). Tokens are passed to `curl` on its
+   standard input, never on its command line, so other accounts cannot read them from `ps`.
+   The sign-in page on `127.0.0.1:8898` only accepts the answer that carries the random
+   `state` Cassette sent; any other request to that port is ignored.

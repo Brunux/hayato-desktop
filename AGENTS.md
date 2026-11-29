@@ -112,19 +112,44 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
     128-bit `/dev/urandom` token, constant-time comparison, active-theme CSS injection, HTML escaping,
     Multi-file/folder ZIP streaming, two-way phone upload/clipboard push, and 5-min auto-expiry, alongside
     zero-daemon on-demand LocalSend v2 UDP multicast (`224.0.0.167:53317`) peer discovery.
+    **LAN input bounds (shared with Connect)**: servers bind the detected LAN address (`bind_lan_listener`),
+    cap live handlers (`ConnSlot`, `MAX_CONCURRENT_CONNS`), drop a request head slower than
+    `HEADER_DEADLINE`, and admit uploads through `upload_admission` (per-file cap, per-session budget,
+    `statvfs` free-space reserve). Received files are created `0600`. A URL payload from any source
+    passes `is_safe_http_url` in `prepare_serve_kind` or is served as text, never as an href. ZIP
+    bundles use `zip -r -y --`. Share stays plain HTTP by design (the bearer token is the boundary,
+    5-min TTL); do not add a credential-bearing feature to it without TLS. LocalSend `https` pushes
+    pin the peer's certificate to its announced fingerprint (`--pinnedpubkey`), and **no credential
+    or session token is ever placed in a child process's argv** (`curl -K -` on stdin; same rule for
+    `hayato-music-core` Spotify calls, whose token file is written 0600 + rename and whose OAuth
+    callback ignores requests without the random `state`).
 10c. **Hayato Connect (`hayato connect` / `hayato-connect`)**: `system/connect/` extends Hayato Share/Drop
     into an opt-in, zero-daemon encrypted (`openssl` ECDSA P-256 TLS 1.3 + `tungstenite` WSS, plus an
     optional pure-Rust KDE Connect v7/v8 UDP `1716` + TLS adapter in `kdeconnect.rs`) workspace that
     lives and dies with its TUI window (`AlertWatcher`, TLS/WSS + KDE loops, `CamSink` viewfinder/`v4l2`,
-    and clipboard polling tear down on `Drop`). Pairing binds URL-fragment `#fp=` pinning + WebCrypto
-    SHA-256 6-digit SAS verification (`crypto::derive_sas`), one-time QR `pair_token` rotation, nonce
-    replay guard, or KDE Connect RSA-2048 mutual cert pinning via `AuthorizePeer` confirmation before saving
-    device tokens (`0600`, `trust.rs`). Built-in backup Web App mirrors Hayato landing page (`site/`)
+    and clipboard polling tear down on `Drop`). Web pairing is commit-then-reveal:
+    `hello{pair_token, peer_commit}` -> `challenge{server_nonce}` -> `reveal{peer_nonce}`
+    (`crypto::commit_matches`), then each side computes the 6-digit SAS itself (`crypto::derive_sas`
+    over server fp, client fp, token and both nonces). **The SAS is computed only from material the
+    page cannot choose** (the phone uses the QR `#fp=`, never the served `FP`) and the desktop never
+    sends its code to the peer. A browser cannot read its TLS certificate, so the QR token stays the
+    security boundary: it rotates after each pairing and every 10 min (`PAIR_TOKEN_TTL`), and prompts
+    back off per address (`trust::PairThrottle`). KDE Connect pairs by RSA-2048 mutual cert pinning
+    (verification key over both cert fps) via `AuthorizePeer`. **A self-asserted KDE `deviceId` is
+    never authority**: `pair:false` unpairs only from the pinned cert (`peer_may_unpair`), and a
+    session slot held by a trusted cert is not taken or removed by another connection
+    (`may_take_session`, per-connection serial). Device tokens are `0600` (`trust.rs`); the device
+    secret travels in headers only, and download links carry a one-time 60 s ticket
+    (`POST /api/ticket`). Per-device `DeviceCapabilities` are stored but not yet enforced (G-003). Built-in backup Web App mirrors Hayato landing page (`site/`)
     terminal-card aesthetic & multi-theme switcher while KDE Connect handles background notifications/battery/ring/Share Sheet.
     Clipboard sync hashes payloads (`last_clip_hash`) and skips `x-kde-passwordManagerHint`/binary MIME;
     `Remote` provides `playerctl`/`wpctl` MPRIS2 media control + phone `getUserMedia` camera & 24 kHz PCM mic (`hayato_phone_mic` PipeWire sink) streaming;
     `Alerts` relays session notifications via `system::say` (pausing during recording); `Transfer` validates on-demand
-    folder sync paths strictly inside `sync_root` via `sync::safe_rel_path`. `org.hayato.connect.desktop` registers the launcher entry and Waybar `custom/connect` (`hayato connect --bar`) collapses cleanly when idle.
+    folder sync paths strictly inside `sync_root` via `sync::safe_rel_path`, which refuses any
+    symlink component, and **received files are committed by rename** (`sync::receive_into`: `O_EXCL`
+    0600 temp beside the target, fsync, rename; a failure removes only the temp). Dropping the server
+    removes `session.json` and its then-empty `$XDG_RUNTIME_DIR/hayato-connect`; probes read the pid
+    in the marker, never the directory's existence. `org.hayato.connect.desktop` registers the launcher entry and Waybar `custom/connect` (`hayato connect --bar`) collapses cleanly when idle.
 11. **A modal replaces the body; it never floats over a live list**: a `Confirm` or a
    `centered` card is drawn on its own screen (like the Ask strip and the kill screen), or the
    screen first clears the card area. At 80×24 a 56-wide card cuts list rows in half
