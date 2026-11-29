@@ -117,7 +117,7 @@ impl AboutScreen {
             content_scroll: Cell::new(0),
             detail_keyhints: vec![
                 KeyHint::new("\u{2191}\u{2193}/PgUp/PgDn", "scroll"),
-                KeyHint::new("c", "copy"),
+                KeyHint::new("c/^Y", "copy"),
                 KeyHint::new("Esc", "back"),
             ],
             status_note: None,

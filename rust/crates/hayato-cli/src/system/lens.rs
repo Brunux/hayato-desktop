@@ -190,7 +190,7 @@ impl LensScreen {
         let url = extract_first_url(&text);
         let mut keybar = vec![
             KeyHint::new("Enter", "run action"),
-            KeyHint::new("c", "copy"),
+            KeyHint::new("c/^Y", "copy"),
         ];
         if url.is_some() {
             keybar.push(KeyHint::new("o", "open URL"));
@@ -464,6 +464,7 @@ impl Screen for LensScreen {
         match key.code {
             KeyCode::Esc => return Outcome::Done(hayato_ui::app::exit::ESCAPE),
             KeyCode::Char('c') if plain => return self.run_action("copy"),
+            KeyCode::Char('y') if ctrl && !alt => return self.run_action("copy"),
             KeyCode::Char('o') if plain && self.url.is_some() => {
                 return self.run_action("open-url");
             }

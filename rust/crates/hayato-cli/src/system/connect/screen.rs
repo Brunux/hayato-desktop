@@ -951,7 +951,7 @@ impl ConnectScreen {
                 hints
             }
             ConnectPhase::PairQr { .. } => {
-                vec![KeyHint::new("c", "copy URL"), KeyHint::new("Esc", "back")]
+                vec![KeyHint::new("c/^Y", "copy URL"), KeyHint::new("Esc", "back")]
             }
             ConnectPhase::ComposePush { .. } => {
                 vec![KeyHint::new("Enter", "send"), KeyHint::new("Esc", "cancel")]
@@ -1702,6 +1702,9 @@ impl Screen for ConnectScreen {
                     self.set_section(ConnectSection::Overview);
                 }
                 KeyCode::Char('c') if !ctrl => {
+                    self.copy_pair_url();
+                }
+                KeyCode::Char('y') if ctrl => {
                     self.copy_pair_url();
                 }
                 _ => {}

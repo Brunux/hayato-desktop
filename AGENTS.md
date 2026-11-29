@@ -287,8 +287,8 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
    the result at 80×24 and 152×45.
 
 19. **A dead end offers the next step**: a finished task draws its outcome as a card in the
-   outcome's colour (green Done, red Failed, amber Stopped), and a failure offers `c` (copy the
-   error) beside `l` (focus the log). The log pane carries a scrollbar and `↑↓`/`End` in the key
+   outcome's colour (green Done, red Failed, amber Stopped), and a failure offers `c`/`Ctrl+Y` (copy
+   the error, hinted `c/^Y`) beside `l` (focus the log). The log pane carries a scrollbar and `↑↓`/`End` in the key
    bar. A search whose tool is missing (`fd`, `ripgrep`) offers `Ctrl+I`, which opens
    `hayato menu pkg --search <package>` in a new window; the key bar drops the hints that cannot
    work (`open`, `copy path`) while the tool is missing. `tests/files.rs` proves the hand-off and
