@@ -100,7 +100,7 @@ pub fn apply(args: &[String]) -> i32 {
             .or_else(|| std::env::var("DEVICE_BLOCK").ok().filter(|s| !s.is_empty()))
             .unwrap_or_else(|| preflight.target_disk.clone());
 
-        if let Err(reason) = preflight::check_safety(&preflight.root_source, &target_disk) {
+        if let Err(reason) = preflight::check_machine_safety(&target_disk) {
             eprintln!("installer safety check failed: {reason}");
             return hayato_ui::app::exit::FAILED;
         }

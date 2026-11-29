@@ -491,6 +491,28 @@ Add a probe when a new state is introduced.
   pre-flight and headless `apply`, spawns detached root work via `sudo -n setsid systemd-inhibit ... apply --stdin --state-dir /run/hayato-install`
   with secrets passed solely over stdin, enforces the `first_write` cancel gate, writes `/etc/hayato/installation`
   last, and triggers `[ Reboot System Now ]` on completion via `menu::run_session(SessionAction::Reboot)` (detached `setsid` `systemctl reboot` with `sudo -n systemctl reboot` fallback, never a child tied to the exiting `foot` PTY). `core/scripts/install-emmc.sh` stays intact only as a Hayato manual/debug fallback.
+- **Installer safety checks fail closed.** `preflight::running_disks` resolves `/`, `/boot`,
+  `/boot/efi` and `kern_guid` from `/proc/self/mountinfo` `major:minor` through
+  `/sys/dev/block` and `slaves/` (dm, md, loop `backing_file`, overlay lower layers) to physical
+  disks; the target resolves to a whole disk the same way. An unresolvable root, a partition or
+  virtual target, or an empty running set is a refusal, never `Ok`. Never compare device path
+  strings. Every write path (TUI, `--target`, `DEVICE_BLOCK`, the `/dev/mmcblk0` fallback,
+  `--clone`, the worker) calls `check_machine_safety`. Pure tests use a fake sysfs tree.
+- **The privileged worker never trusts the UI's validation**: `run_real_install` runs
+  `InstallConfig::validate_for_worker` (locale/keymap charsets, timezone, full name, `/dev/`
+  target), `validate_worker_password` (a Fresh install needs a password that is not `debian`) and
+  `check_username_available_on_host` (no name owned by another account or group) before the first
+  write. Cleanup unmounts are non-lazy on the success path and fail the install; lazy `-l` is only
+  the `Drop` fallback, and its failures are reported.
+- **Sudo and default-password contract (R5, owner decision)**: passwordless sudo exists only on
+  the live image, as core's `/etc/sudoers.d/90-hayato-live`. The installer never writes a sudoers
+  rule; `identity::drop_live_sudoers` removes that drop-in and any legacy drop-in whose only rule
+  is `%sudo ALL=(ALL) NOPASSWD:ALL`, in Fresh and Clone mode. `/etc/hayato/default-password`
+  (`system::ssh::DEFAULT_PASSWORD_MARKER`, empty, root-owned, shipped by the live image) means
+  "the account may still have the default password": the installer removes it from the target when
+  it sets the password, Settings > Change password removes it, and the SSH screen shows a
+  Cancel-first `Confirm` (`SshMode::ConfirmDefaultPassword`) before enabling ssh while it exists.
+  Nothing reads `/etc/shadow`.
 - When desktop binaries invoke `hayato-core` system scripts (`install-boot.sh`, `backup-system.sh`),
   resolve `/usr/libexec/hayato/<script>` first, then `$HAYATO_CORE_DIR/scripts/`, then umbrella/sibling fallbacks.
 - The installer's `rsync` excludes `/var/cache/*` but includes `/var/cache/fontconfig/**` first

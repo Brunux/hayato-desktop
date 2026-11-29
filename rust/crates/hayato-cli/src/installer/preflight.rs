@@ -78,29 +78,10 @@ impl Preflight {
     pub fn from_machine() -> Self {
         let device_info = DeviceInfo::load_from_machine();
         let root_source = detect_root_source();
-        let boot_source = detect_mount_source("/boot");
-        let efi_source = detect_mount_source("/boot/efi");
-
-        let mut excluded_disks = Vec::new();
-        for src in [
-            Some(&root_source),
-            boot_source.as_ref(),
-            efi_source.as_ref(),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            if let Some(parent) = parent_disk_name(src) {
-                if !excluded_disks.contains(&parent) {
-                    excluded_disks.push(parent);
-                }
-            }
-        }
-        if let Some(kern_disk) = running_kern_guid_disk() {
-            if !excluded_disks.contains(&kern_disk) {
-                excluded_disks.push(kern_disk);
-            }
-        }
+        // C-001: the disks under `/`, `/boot`, `/boot/efi` and `kern_guid`,
+        // resolved through sysfs. An unresolvable root makes the run unsafe.
+        let running = running_disks();
+        let excluded_disks: Vec<String> = running.as_ref().cloned().unwrap_or_default();
 
         let candidates = discover_candidates(&excluded_disks);
         let env_block = std::env::var("DEVICE_BLOCK")
@@ -123,25 +104,13 @@ impl Preflight {
             .map(|c| c.size_human.clone())
             .unwrap_or_else(|| detect_target_size(&target));
 
-        let mut safety_err = check_safety(&root_source, &target).err();
-        if safety_err.is_none() {
-            if let Some(ref bsrc) = boot_source {
-                if let Err(e) = check_safety(bsrc, &target) {
-                    safety_err = Some(e);
-                }
-            }
-        }
-        if safety_err.is_none() {
-            if let Some(ref esrc) = efi_source {
-                if let Err(e) = check_safety(esrc, &target) {
-                    safety_err = Some(e);
-                }
-            }
-        }
-
-        let (is_safe, refusal_reason) = match safety_err {
-            None => (true, None),
-            Some(reason) => (false, Some(reason)),
+        let safety = match &running {
+            Ok(disks) => check_target_against(disks, &target),
+            Err(reason) => Err(reason.clone()),
+        };
+        let (is_safe, refusal_reason) = match safety {
+            Ok(()) => (true, None),
+            Err(reason) => (false, Some(reason)),
         };
 
         let installed_notice = detect_installed_marker(Path::new("/"));
@@ -335,67 +304,352 @@ fn discover_candidates(excluded_disks: &[String]) -> Vec<TargetCandidate> {
     parsed
 }
 
-/// Enforce the safety invariant: refusing to touch target if active OS runs from it.
-pub fn check_safety(root_source: &str, target_disk: &str) -> Result<(), String> {
-    let clean_root = root_source.trim();
-    let clean_target = target_disk.trim().trim_end_matches('/');
-
-    if clean_root.is_empty() || clean_target.is_empty() {
-        return Ok(());
-    }
-
-    if let Some(suffix) = clean_root.strip_prefix(clean_target) {
-        let same_disk = suffix.is_empty()
-            || suffix.starts_with('p')
-            || suffix.starts_with("part")
-            || suffix.chars().next().is_some_and(|c| c.is_ascii_digit());
-        if same_disk {
-            return Err(format!(
-                "System is already booted from target disk ({clean_target}). Boot from external USB or microSD media to install."
-            ));
-        }
-    }
-
-    Ok(())
+/// One line of `/proc/self/mountinfo`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MountEntry {
+    /// `major:minor` of the filesystem's device (major 0 is an anonymous device:
+    /// overlay, tmpfs, btrfs subvolume, ...).
+    pub dev: (u32, u32),
+    pub mount_point: String,
+    pub fstype: String,
+    pub source: String,
+    pub super_opts: String,
 }
 
-pub fn parent_disk_name(source: &str) -> Option<String> {
-    let src = source.trim();
-    if !src.starts_with("/dev/") {
+/// Undo the kernel's octal escapes (`\040` for a space) in mountinfo fields.
+fn unescape_mount_field(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\'
+            && i + 3 < bytes.len()
+            && bytes[i + 1..i + 4].iter().all(|b| (b'0'..=b'7').contains(b))
+        {
+            let v = u16::from(bytes[i + 1] - b'0') * 64
+                + u16::from(bytes[i + 2] - b'0') * 8
+                + u16::from(bytes[i + 3] - b'0');
+            out.push((v & 0xff) as u8);
+            i += 4;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Parse `/proc/self/mountinfo`. Malformed lines are skipped.
+pub fn parse_mountinfo(text: &str) -> Vec<MountEntry> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let Some((left, right)) = line.split_once(" - ") else {
+            continue;
+        };
+        let lf: Vec<&str> = left.split_whitespace().collect();
+        let rf: Vec<&str> = right.split_whitespace().collect();
+        if lf.len() < 5 || rf.len() < 2 {
+            continue;
+        }
+        let Some((maj, min)) = lf[2].split_once(':') else {
+            continue;
+        };
+        let (Ok(maj), Ok(min)) = (maj.parse::<u32>(), min.parse::<u32>()) else {
+            continue;
+        };
+        out.push(MountEntry {
+            dev: (maj, min),
+            mount_point: unescape_mount_field(lf[4]),
+            fstype: rf[0].to_string(),
+            source: unescape_mount_field(rf[1]),
+            super_opts: rf.get(2).copied().unwrap_or("").to_string(),
+        });
+    }
+    out
+}
+
+/// The mount that holds `path`: the longest mount point that is a prefix of it,
+/// and of equal ones the last (a later mount shadows an earlier one).
+pub fn mount_for_path<'a>(entries: &'a [MountEntry], path: &str) -> Option<&'a MountEntry> {
+    let mut best: Option<&MountEntry> = None;
+    for e in entries {
+        let mp = e.mount_point.as_str();
+        let holds = mp == "/"
+            || path == mp
+            || (path.starts_with(mp) && path.as_bytes().get(mp.len()) == Some(&b'/'));
+        if !holds {
+            continue;
+        }
+        if best.is_none_or(|b| mp.len() >= b.mount_point.len()) {
+            best = Some(e);
+        }
+    }
+    best
+}
+
+/// Split a Linux `dev_t` into `(major, minor)` (glibc encoding).
+pub fn split_dev_t(dev: u64) -> (u32, u32) {
+    let major = ((dev >> 8) & 0xfff) | ((dev >> 32) & !0xfff);
+    let minor = (dev & 0xff) | ((dev >> 12) & !0xff);
+    (major as u32, minor as u32)
+}
+
+/// `(major, minor)` of a block device node, or `None` when `path` is not one.
+pub fn block_dev_of(path: &str) -> Option<(u32, u32)> {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+    let meta = fs::metadata(path).ok()?;
+    if !meta.file_type().is_block_device() {
         return None;
     }
-    if let Ok(out) = Command::new("lsblk")
-        .args(["-snro", "NAME,TYPE", src])
-        .output()
-    {
-        if out.status.success() {
-            let txt = String::from_utf8_lossy(&out.stdout);
-            for line in txt.lines() {
-                let mut fields = line.split_whitespace();
-                if let (Some(name), Some(kind)) = (fields.next(), fields.next()) {
-                    if kind == "disk" {
-                        return Some(name.to_string());
+    Some(split_dev_t(meta.rdev()))
+}
+
+const MAX_RESOLVE_DEPTH: usize = 16;
+
+/// Resolves a mount or a block device to the physical whole disks under it,
+/// through partitions, device-mapper, md RAID and loop devices, using sysfs.
+/// Every step that cannot be resolved is an error: callers fail closed.
+pub struct BlockResolver<'a> {
+    /// `/sys` in production, a fake tree in tests.
+    pub sys_root: &'a Path,
+    pub mounts: &'a [MountEntry],
+    /// Block device numbers of a mount source path (`stat` in production).
+    pub source_dev: &'a dyn Fn(&str) -> Option<(u32, u32)>,
+}
+
+impl BlockResolver<'_> {
+    /// Physical disks under the mount that holds `path`.
+    pub fn disks_for_path(&self, path: &str) -> Result<Vec<String>, String> {
+        self.path_disks(path, 0)
+    }
+
+    /// Physical disks under block device `major:minor`.
+    pub fn disks_for_dev(&self, dev: (u32, u32)) -> Result<Vec<String>, String> {
+        self.dev_disks(dev, 0)
+    }
+
+    fn path_disks(&self, path: &str, depth: usize) -> Result<Vec<String>, String> {
+        let entry = mount_for_path(self.mounts, path)
+            .ok_or_else(|| format!("no mount holds {path}"))?;
+        self.entry_disks(entry, depth)
+    }
+
+    fn entry_disks(&self, e: &MountEntry, depth: usize) -> Result<Vec<String>, String> {
+        if depth > MAX_RESOLVE_DEPTH {
+            return Err(format!("{} nests too deeply to resolve", e.mount_point));
+        }
+        if e.dev.0 != 0 {
+            return self.dev_disks(e.dev, depth + 1);
+        }
+        if e.fstype == "overlay" {
+            let mut layers = Vec::new();
+            for opt in e.super_opts.split(',') {
+                if let Some(v) = opt.strip_prefix("lowerdir=") {
+                    layers.extend(v.split(':').filter(|s| !s.is_empty()).map(str::to_string));
+                } else if let Some(v) = opt.strip_prefix("upperdir=") {
+                    layers.push(v.to_string());
+                }
+            }
+            if layers.is_empty() {
+                return Err(format!(
+                    "overlay on {} has no lower directory to resolve",
+                    e.mount_point
+                ));
+            }
+            let mut disks = Vec::new();
+            for layer in layers {
+                let holder = mount_for_path(self.mounts, &layer)
+                    .ok_or_else(|| format!("no mount holds overlay layer {layer}"))?;
+                // A RAM-backed layer (the usual live `upperdir`) holds no disk.
+                if matches!(holder.fstype.as_str(), "tmpfs" | "ramfs") {
+                    continue;
+                }
+                if holder.mount_point == e.mount_point && holder.dev == e.dev {
+                    return Err(format!(
+                        "overlay layer {layer} on {} is not visible from this namespace",
+                        e.mount_point
+                    ));
+                }
+                for d in self.entry_disks(holder, depth + 1)? {
+                    if !disks.contains(&d) {
+                        disks.push(d);
                     }
                 }
             }
+            if disks.is_empty() {
+                return Err(format!("overlay on {} has no disk-backed layer", e.mount_point));
+            }
+            return Ok(disks);
         }
-    }
-    // Fallback heuristic if lsblk is unavailable
-    let short = src.strip_prefix("/dev/")?;
-    if let Some((base, part)) = short.rsplit_once('p') {
-        if !base.is_empty() && part.chars().all(|c| c.is_ascii_digit()) {
-            return Some(base.to_string());
+        if let Some(dev) = (self.source_dev)(&e.source) {
+            return self.dev_disks(dev, depth + 1);
         }
+        Err(format!(
+            "cannot resolve the device behind {} ({} from {})",
+            e.mount_point, e.fstype, e.source
+        ))
     }
-    let trimmed = short.trim_end_matches(|c: char| c.is_ascii_digit());
-    if !trimmed.is_empty() {
-        Some(trimmed.to_string())
-    } else {
-        None
+
+    fn dev_disks(&self, dev: (u32, u32), depth: usize) -> Result<Vec<String>, String> {
+        let (maj, min) = dev;
+        let link = self.sys_root.join(format!("dev/block/{maj}:{min}"));
+        let node = fs::canonicalize(&link)
+            .map_err(|e| format!("cannot resolve block device {maj}:{min} in sysfs: {e}"))?;
+        self.node_disks(&node, depth)
+    }
+
+    fn node_disks(&self, node: &Path, depth: usize) -> Result<Vec<String>, String> {
+        if depth > MAX_RESOLVE_DEPTH {
+            return Err(format!("{} nests too deeply to resolve", node.display()));
+        }
+        let disk_dir = if node.join("partition").exists() {
+            node.parent()
+                .ok_or_else(|| format!("partition {} has no parent disk", node.display()))?
+                .to_path_buf()
+        } else {
+            node.to_path_buf()
+        };
+        let disk_name = disk_dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .ok_or_else(|| format!("unnamed block node {}", disk_dir.display()))?;
+
+        let mut slaves: Vec<String> = fs::read_dir(disk_dir.join("slaves"))
+            .map(|rd| {
+                rd.flatten()
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        slaves.sort();
+        if !slaves.is_empty() {
+            let mut disks = Vec::new();
+            for s in slaves {
+                let snode = fs::canonicalize(self.sys_root.join("class/block").join(&s))
+                    .map_err(|e| format!("cannot resolve {s} under {disk_name}: {e}"))?;
+                for d in self.node_disks(&snode, depth + 1)? {
+                    if !disks.contains(&d) {
+                        disks.push(d);
+                    }
+                }
+            }
+            return Ok(disks);
+        }
+
+        if disk_name.starts_with("loop") {
+            let backing = fs::read_to_string(disk_dir.join("loop/backing_file"))
+                .map_err(|e| format!("{disk_name} has no readable backing file: {e}"))?;
+            let backing = backing.trim();
+            if backing.is_empty() || backing.ends_with("(deleted)") || !backing.starts_with('/') {
+                return Err(format!("{disk_name} backing file {backing:?} cannot be resolved"));
+            }
+            return self.path_disks(backing, depth + 1);
+        }
+        if disk_name.starts_with("dm-") || disk_name.starts_with("md") {
+            return Err(format!("{disk_name} lists no underlying devices"));
+        }
+        Ok(vec![disk_name])
     }
 }
 
-fn running_kern_guid_disk() -> Option<String> {
+/// Short kernel name of `target` as a whole disk (`/dev/disk/by-id/...` and
+/// other links resolve). A partition, a virtual device or a missing node is an error.
+pub fn target_disk_name(
+    sys_root: &Path,
+    dev: Option<(u32, u32)>,
+    target: &str,
+) -> Result<String, String> {
+    let dev = dev.ok_or_else(|| format!("{target} is not a block device"))?;
+    let link = sys_root.join("dev/block").join(format!("{}:{}", dev.0, dev.1));
+    let node =
+        fs::canonicalize(&link).map_err(|e| format!("cannot resolve {target} in sysfs: {e}"))?;
+    if node.join("partition").exists() {
+        return Err(format!("{target} is a partition; choose the whole disk it belongs to"));
+    }
+    let name = node
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .ok_or_else(|| format!("cannot name {target}"))?;
+    if is_excluded_disk(&name) {
+        return Err(format!("{target} ({name}) is not an installable disk"));
+    }
+    Ok(name)
+}
+
+/// Pure comparison: refuse when the target is one of the disks the running
+/// system uses, and refuse when that set is empty (nothing was resolved).
+pub fn check_disk_safety(
+    running_disks: &[String],
+    target_name: &str,
+    target: &str,
+) -> Result<(), String> {
+    if running_disks.is_empty() {
+        return Err(
+            "Cannot determine which disk the running system uses; refusing to install".to_string(),
+        );
+    }
+    if running_disks.iter().any(|d| d == target_name) {
+        return Err(format!(
+            "System is already booted from target disk ({target}). Boot from external USB or microSD media to install."
+        ));
+    }
+    Ok(())
+}
+
+/// Disks the running system uses: `/`, `/boot`, `/boot/efi` when mounted, and
+/// the depthcharge kernel partition (`kern_guid=`). An unresolvable `/` (or a
+/// mounted `/boot`/`/boot/efi`) is an error, so the installer fails closed.
+pub fn running_disks() -> Result<Vec<String>, String> {
+    let text = fs::read_to_string("/proc/self/mountinfo")
+        .map_err(|e| format!("Cannot read /proc/self/mountinfo ({e}); refusing to install"))?;
+    let mounts = parse_mountinfo(&text);
+    let resolver = BlockResolver {
+        sys_root: Path::new("/sys"),
+        mounts: &mounts,
+        source_dev: &block_dev_of,
+    };
+    running_disks_with(&resolver, running_kern_guid_partition().as_deref())
+}
+
+/// [`running_disks`] over an injected resolver (tests use a fake sysfs).
+pub fn running_disks_with(
+    resolver: &BlockResolver<'_>,
+    kern_part: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let mut disks = resolver.disks_for_path("/").map_err(|e| refusal("the running root disk", e))?;
+    for mp in ["/boot", "/boot/efi"] {
+        if resolver.mounts.iter().any(|m| m.mount_point == mp) {
+            let more = resolver.disks_for_path(mp).map_err(|e| refusal(mp, e))?;
+            merge_disks(&mut disks, more);
+        }
+    }
+    if let Some(part) = kern_part {
+        let more = (resolver.source_dev)(part)
+            .ok_or_else(|| format!("{part} is not a block device"))
+            .and_then(|dev| resolver.disks_for_dev(dev))
+            .map_err(|e| refusal("the running kernel partition", e))?;
+        merge_disks(&mut disks, more);
+    }
+    if disks.is_empty() {
+        return Err("The running root resolves to no disk; refusing to install".to_string());
+    }
+    Ok(disks)
+}
+
+fn refusal(what: &str, e: String) -> String {
+    format!("Cannot resolve {what} ({e}); refusing to install")
+}
+
+fn merge_disks(into: &mut Vec<String>, more: Vec<String>) {
+    for d in more {
+        if !into.contains(&d) {
+            into.push(d);
+        }
+    }
+}
+
+/// The partition the depthcharge kernel was loaded from (`kern_guid=`), if any.
+fn running_kern_guid_partition() -> Option<String> {
     let cmdline = fs::read_to_string("/proc/cmdline").ok()?;
     let guid = cmdline
         .split_whitespace()
@@ -408,7 +662,7 @@ fn running_kern_guid_disk() -> Option<String> {
         return None;
     }
     let part = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    parent_disk_name(&part)
+    (!part.is_empty()).then_some(part)
 }
 
 fn has_binary(name: &str) -> bool {
@@ -550,20 +804,18 @@ fn detect_memory() -> String {
     "4.0 GiB".to_string()
 }
 
-/// Enforce the safety invariant across `/`, `/boot`, `/boot/efi`, and `kern_guid`.
+/// Enforce the safety invariant across `/`, `/boot`, `/boot/efi`, and `kern_guid`
+/// for `target_disk`. Fails closed: an unresolvable running root or target refuses.
 pub fn check_machine_safety(target_disk: &str) -> Result<(), String> {
-    let root_source = detect_root_source();
-    check_safety(&root_source, target_disk)?;
-    if let Some(ref bsrc) = detect_mount_source("/boot") {
-        check_safety(bsrc, target_disk)?;
-    }
-    if let Some(ref esrc) = detect_mount_source("/boot/efi") {
-        check_safety(esrc, target_disk)?;
-    }
-    if let Some(kern_disk) = running_kern_guid_disk() {
-        check_safety(&format!("/dev/{kern_disk}"), target_disk)?;
-    }
-    Ok(())
+    let running = running_disks()?;
+    check_target_against(&running, target_disk)
+}
+
+/// Resolve `target_disk` to a whole disk and compare it with `running`.
+pub fn check_target_against(running: &[String], target_disk: &str) -> Result<(), String> {
+    let target = target_disk.trim();
+    let name = target_disk_name(Path::new("/sys"), block_dev_of(target), target)?;
+    check_disk_safety(running, &name, target)
 }
 
 fn detect_power() -> String {
@@ -645,22 +897,247 @@ fn detect_target_size(target: &str) -> String {
 mod tests {
     use super::*;
 
-    #[test]
-    fn safety_guard_blocks_target_disk_and_partitions() {
-        assert!(check_safety("/dev/mmcblk0", "/dev/mmcblk0").is_err());
-        assert!(check_safety("/dev/mmcblk0p1", "/dev/mmcblk0").is_err());
-        assert!(check_safety("/dev/mmcblk0p3", "/dev/mmcblk0").is_err());
-        assert!(check_safety("/dev/nvme0n1p2", "/dev/nvme0n1").is_err());
-        assert!(check_safety("/dev/vda2", "/dev/vda").is_err());
-        assert!(check_safety("/dev/sda1", "/dev/sda").is_err());
+    /// A fake `/sys`: `devices/.../block/<disk>[/<part>]`, `dev/block/M:m` and
+    /// `class/block/<name>` links, like the kernel lays them out.
+    struct FakeSys {
+        dir: tempfile::TempDir,
+    }
+
+    impl FakeSys {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            for sub in ["dev/block", "class/block", "devices/virtual/block"] {
+                fs::create_dir_all(dir.path().join(sub)).unwrap();
+            }
+            Self { dir }
+        }
+
+        fn root(&self) -> &Path {
+            self.dir.path()
+        }
+
+        fn link(&self, node: &Path, name: &str, dev: (u32, u32)) {
+            std::os::unix::fs::symlink(
+                node,
+                self.root().join(format!("dev/block/{}:{}", dev.0, dev.1)),
+            )
+            .unwrap();
+            std::os::unix::fs::symlink(node, self.root().join("class/block").join(name)).unwrap();
+        }
+
+        /// A physical disk with partitions `(name, minor)`.
+        fn disk(&self, name: &str, major: u32, minor: u32, parts: &[(&str, u32)]) {
+            let node = self.root().join("devices/platform/ctl/block").join(name);
+            fs::create_dir_all(&node).unwrap();
+            self.link(&node, name, (major, minor));
+            for (pname, pminor) in parts {
+                let pnode = node.join(pname);
+                fs::create_dir_all(&pnode).unwrap();
+                fs::write(pnode.join("partition"), "1\n").unwrap();
+                self.link(&pnode, pname, (major, *pminor));
+            }
+        }
+
+        /// A virtual block device (dm, md, loop) stacked on `slaves`.
+        fn virt(&self, name: &str, dev: (u32, u32), slaves: &[&str]) -> std::path::PathBuf {
+            let node = self.root().join("devices/virtual/block").join(name);
+            fs::create_dir_all(node.join("slaves")).unwrap();
+            for s in slaves {
+                fs::write(node.join("slaves").join(s), "").unwrap();
+            }
+            self.link(&node, name, dev);
+            node
+        }
+    }
+
+    fn mi(dev: &str, mp: &str, fstype: &str, source: &str, opts: &str) -> String {
+        format!("30 1 {dev} / {mp} rw,relatime shared:1 - {fstype} {source} {opts}\n")
+    }
+
+    fn resolve(sys: &FakeSys, mountinfo: &str, kern: Option<&str>) -> Result<Vec<String>, String> {
+        let mounts = parse_mountinfo(mountinfo);
+        let source_dev = |s: &str| match s {
+            "/dev/mmcblk0p1" => Some((179, 1)),
+            _ => None,
+        };
+        let r = BlockResolver {
+            sys_root: sys.root(),
+            mounts: &mounts,
+            source_dev: &source_dev,
+        };
+        running_disks_with(&r, kern)
     }
 
     #[test]
-    fn safety_guard_allows_different_disks() {
-        assert!(check_safety("/dev/mmcblk1p3", "/dev/mmcblk0").is_ok());
-        assert!(check_safety("/dev/sda2", "/dev/mmcblk0").is_ok());
-        assert!(check_safety("/dev/sda2", "/dev/nvme0n1").is_ok());
-        assert!(check_safety("", "/dev/mmcblk0").is_ok());
+    fn parses_mountinfo_with_optional_fields_and_escapes() {
+        let text = "26 1 179:3 / / rw,relatime shared:1 master:2 - ext4 /dev/root rw\n\
+                    40 26 8:1 / /media/My\\040Disk rw - vfat /dev/sda1 rw,fmask=0022\n\
+                    garbage line\n";
+        let m = parse_mountinfo(text);
+        assert_eq!(m.len(), 2);
+        assert_eq!(m[0].dev, (179, 3));
+        assert_eq!(m[0].source, "/dev/root");
+        assert_eq!(m[1].mount_point, "/media/My Disk");
+        assert_eq!(m[1].super_opts, "rw,fmask=0022");
+    }
+
+    #[test]
+    fn mount_for_path_takes_the_longest_prefix_and_the_last_duplicate() {
+        let text = format!(
+            "{}{}{}",
+            mi("179:3", "/", "ext4", "/dev/root", "rw"),
+            mi("179:2", "/boot", "ext2", "/dev/mmcblk0p2", "rw"),
+            mi("8:1", "/", "ext4", "/dev/sda1", "rw"),
+        );
+        let m = parse_mountinfo(&text);
+        assert_eq!(mount_for_path(&m, "/boot/x").unwrap().dev, (179, 2));
+        assert_eq!(mount_for_path(&m, "/bootx").unwrap().dev, (8, 1));
+        assert_eq!(mount_for_path(&m, "/").unwrap().dev, (8, 1));
+    }
+
+    #[test]
+    fn splits_dev_t_like_glibc() {
+        assert_eq!(split_dev_t((179 << 8) | 3), (179, 3));
+        assert_eq!(split_dev_t((259 << 8) | 2), (259, 2));
+        // Large minors spill into bits 20..
+        let dev: u64 = (8 << 8) | (300 & 0xff) | ((300 & !0xff) << 12);
+        assert_eq!(split_dev_t(dev), (8, 300));
+    }
+
+    #[test]
+    fn root_on_partition_resolves_whatever_the_source_is_named() {
+        let sys = FakeSys::new();
+        sys.disk("mmcblk0", 179, 0, &[("mmcblk0p3", 3)]);
+        sys.disk("mmcblk1", 179, 32, &[("mmcblk1p1", 33)]);
+        for source in ["/dev/root", "/dev/disk/by-uuid/1234", "/dev/mmcblk0p3", "unknown"] {
+            let disks = resolve(&sys, &mi("179:3", "/", "ext4", source, "rw"), None).unwrap();
+            assert_eq!(disks, vec!["mmcblk0".to_string()], "source {source}");
+            assert!(check_disk_safety(&disks, "mmcblk0", "/dev/mmcblk0").is_err());
+            assert!(check_disk_safety(&disks, "mmcblk1", "/dev/mmcblk1").is_ok());
+        }
+    }
+
+    #[test]
+    fn root_on_device_mapper_resolves_to_the_physical_disk() {
+        let sys = FakeSys::new();
+        sys.disk("nvme0n1", 259, 0, &[("nvme0n1p2", 2)]);
+        sys.virt("dm-0", (252, 0), &["nvme0n1p2"]);
+        let text = mi("252:0", "/", "ext4", "/dev/mapper/root", "rw");
+        let disks = resolve(&sys, &text, None).unwrap();
+        assert_eq!(disks, vec!["nvme0n1".to_string()]);
+    }
+
+    #[test]
+    fn root_on_md_raid_resolves_to_every_member_disk() {
+        let sys = FakeSys::new();
+        sys.disk("sda", 8, 0, &[("sda1", 1)]);
+        sys.disk("sdb", 8, 16, &[("sdb1", 17)]);
+        sys.virt("md0", (9, 0), &["sda1", "sdb1"]);
+        let disks = resolve(&sys, &mi("9:0", "/", "ext4", "/dev/md0", "rw"), None).unwrap();
+        assert_eq!(disks, vec!["sda".to_string(), "sdb".to_string()]);
+    }
+
+    #[test]
+    fn root_on_loop_resolves_through_the_backing_file() {
+        let sys = FakeSys::new();
+        sys.disk("sda", 8, 0, &[("sda1", 1)]);
+        let node = sys.virt("loop0", (7, 0), &[]);
+        fs::create_dir_all(node.join("loop")).unwrap();
+        fs::write(node.join("loop/backing_file"), "/run/live/medium/fs.img\n").unwrap();
+        let text = format!(
+            "{}{}",
+            mi("8:1", "/run/live/medium", "vfat", "/dev/sda1", "ro"),
+            mi("7:0", "/", "ext4", "/dev/loop0", "rw"),
+        );
+        assert_eq!(resolve(&sys, &text, None).unwrap(), vec!["sda".to_string()]);
+
+        fs::write(node.join("loop/backing_file"), "/run/live/medium/fs.img (deleted)\n").unwrap();
+        assert!(resolve(&sys, &text, None).is_err());
+    }
+
+    #[test]
+    fn overlay_root_resolves_its_disk_layer_and_skips_ram_layers() {
+        let sys = FakeSys::new();
+        sys.disk("mmcblk1", 179, 32, &[("mmcblk1p3", 35)]);
+        let text = format!(
+            "{}{}{}",
+            mi("179:35", "/run/live/rootfs", "ext4", "/dev/mmcblk1p3", "ro"),
+            mi("0:31", "/run/live/cow", "tmpfs", "tmpfs", "rw"),
+            mi(
+                "0:32",
+                "/",
+                "overlay",
+                "overlay",
+                "rw,lowerdir=/run/live/rootfs,upperdir=/run/live/cow/upper,workdir=/run/live/cow/work"
+            ),
+        );
+        assert_eq!(resolve(&sys, &text, None).unwrap(), vec!["mmcblk1".to_string()]);
+    }
+
+    #[test]
+    fn unresolvable_roots_fail_closed() {
+        let sys = FakeSys::new();
+        sys.disk("mmcblk0", 179, 0, &[("mmcblk0p3", 3)]);
+        // No root entry at all (the old "unknown").
+        assert!(resolve(&sys, "", None).is_err());
+        // Overlay whose lower directory is not visible here.
+        let hidden = mi("0:32", "/", "overlay", "overlay", "rw,lowerdir=/gone,upperdir=/gone2");
+        assert!(resolve(&sys, &hidden, None).is_err());
+        // Overlay with only RAM layers.
+        let ram = format!(
+            "{}{}",
+            mi("0:31", "/run/cow", "tmpfs", "tmpfs", "rw"),
+            mi("0:32", "/", "overlay", "overlay", "rw,lowerdir=/run/cow/l,upperdir=/run/cow/u"),
+        );
+        assert!(resolve(&sys, &ram, None).is_err());
+        // Anonymous device (btrfs, tmpfs) whose source is no block device.
+        assert!(resolve(&sys, &mi("0:25", "/", "btrfs", "/dev/root", "rw"), None).is_err());
+        // A device number sysfs does not know.
+        assert!(resolve(&sys, &mi("8:5", "/", "ext4", "/dev/sda5", "rw"), None).is_err());
+        // dm with no slaves.
+        sys.virt("dm-1", (252, 1), &[]);
+        assert!(resolve(&sys, &mi("252:1", "/", "ext4", "/dev/mapper/x", "rw"), None).is_err());
+        // The comparison itself refuses an empty set.
+        assert!(check_disk_safety(&[], "mmcblk0", "/dev/mmcblk0").is_err());
+    }
+
+    #[test]
+    fn boot_mounts_and_the_kernel_partition_join_the_running_set() {
+        let sys = FakeSys::new();
+        sys.disk("mmcblk0", 179, 0, &[("mmcblk0p1", 1), ("mmcblk0p3", 3)]);
+        sys.disk("sda", 8, 0, &[("sda1", 1), ("sda2", 2)]);
+        let text = format!(
+            "{}{}",
+            mi("8:2", "/", "ext4", "/dev/sda2", "rw"),
+            mi("8:1", "/boot", "ext2", "/dev/sda1", "rw"),
+        );
+        assert_eq!(resolve(&sys, &text, None).unwrap(), vec!["sda".to_string()]);
+        let with_kern = resolve(&sys, &text, Some("/dev/mmcblk0p1")).unwrap();
+        assert_eq!(with_kern, vec!["sda".to_string(), "mmcblk0".to_string()]);
+        assert!(resolve(&sys, &text, Some("/dev/nope")).is_err());
+
+        let bad_boot = format!(
+            "{}{}",
+            mi("8:2", "/", "ext4", "/dev/sda2", "rw"),
+            mi("0:40", "/boot/efi", "vfat", "/dev/gone", "rw"),
+        );
+        assert!(resolve(&sys, &bad_boot, None).is_err());
+    }
+
+    #[test]
+    fn targets_must_be_whole_installable_disks() {
+        let sys = FakeSys::new();
+        sys.disk("mmcblk0", 179, 0, &[("mmcblk0p3", 3)]);
+        sys.virt("dm-0", (252, 0), &["mmcblk0p3"]);
+        assert_eq!(
+            target_disk_name(sys.root(), Some((179, 0)), "/dev/disk/by-id/emmc").unwrap(),
+            "mmcblk0"
+        );
+        assert!(target_disk_name(sys.root(), Some((179, 3)), "/dev/mmcblk0p3").is_err());
+        assert!(target_disk_name(sys.root(), Some((252, 0)), "/dev/dm-0").is_err());
+        // The `/dev/mmcblk0` fallback on a machine without that node.
+        assert!(target_disk_name(sys.root(), None, "/dev/mmcblk0").is_err());
+        assert!(target_disk_name(sys.root(), Some((8, 0)), "/dev/sda").is_err());
     }
 
     #[test]

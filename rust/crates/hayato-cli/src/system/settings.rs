@@ -2930,6 +2930,12 @@ fn change_password(password: &str) -> Result<(), String> {
         .wait_with_output()
         .map_err(|error| format!("chpasswd did not finish: {error}"))?;
     if output.status.success() {
+        // G-018: the account no longer has the live default password, so the
+        // SSH screen stops warning. Best effort: a marker left behind only
+        // keeps a harmless warning.
+        if super::ssh::default_password_set() {
+            let _ = super::sudo(&["rm", "-f", super::ssh::DEFAULT_PASSWORD_MARKER]);
+        }
         Ok(())
     } else {
         let reason = String::from_utf8_lossy(&output.stderr).trim().to_string();

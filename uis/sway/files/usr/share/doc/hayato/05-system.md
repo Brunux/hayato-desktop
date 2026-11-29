@@ -217,12 +217,23 @@ card that installs the eMMC is the same system that can rebuild its own kernel
 partition - over ssh if that is the only way in.
 
 That also means the machine answers a login prompt on whatever network it joins.
-The build's default credentials are **`brunux` / `debian`** with passwordless
-`sudo`; change the password on the first day:
+The live image's default credentials are **`brunux` / `debian`**, and only the
+live image has passwordless `sudo` (`/etc/sudoers.d/90-hayato-live`). An
+installed system asks for your password: the installer removes that drop-in and
+sets the password you chose (it refuses `debian`). Change the live password on
+the first day, from Settings > Change password or with:
 
 ```sh
 passwd
 ```
+
+While the account may still have the default password, the live image carries
+`/etc/hayato/default-password`, an empty marker file. Settings > Remote login
+reads it and, before **Enable & start ssh.service**, asks *Enable SSH with the
+default password?* with **Cancel** selected. The installer removes the marker
+when it sets your password, and so does Settings > Change password. A password
+set with `passwd` in a terminal leaves it, so the warning stays until you run
+`sudo rm /etc/hayato/default-password`. Nothing reads `/etc/shadow`.
 
 `check-system.sh` prints the fact (`---- remote login is enabled (ssh, …)`) so the
 state is never a surprise, and to turn it off:
@@ -449,8 +460,13 @@ keeping all key bindings, the root menu (*Install Hayato*), and `org.hayato.inst
 1. **Welcome & Pre-Flight**:
    Reads `/etc/hayato/deviceinfo` without sourcing a shell (`depthcharge`, `uefi`, or `extlinux`),
    detects Devicetree or DMI SMBIOS hardware identity, evaluates target storage candidates, and
-   verifies required tools per boot type. Evaluates the **strict safety invariant**: running from
-   any partition on the target disk fails closed and prevents overwriting active storage.
+   verifies required tools per boot type. Evaluates the **strict safety invariant**: the disks
+   under `/`, `/boot`, `/boot/efi` and the depthcharge kernel partition are found from
+   `/proc/self/mountinfo` device numbers through sysfs (partitions, device-mapper, md RAID, loop
+   backing files, overlay lower layers), so `/dev/root`, `/dev/mapper/...` and `by-uuid` roots
+   are recognised. The installer refuses a target on any of those disks, a partition or virtual
+   device as the target, and any run where the running root cannot be resolved (it fails closed).
+   The same check runs again in the root worker, for `--target`, `DEVICE_BLOCK` and `--clone`.
 2. **Localization, Timezone & Keyboard**:
    Searchable IANA timezone picker, system locale selector (`locale-gen` + `/etc/default/locale`),
    and keyboard layout selector (`/etc/default/keyboard` + `~/.config/sway/config.d/90-keyboard-layout.conf`)
@@ -458,7 +474,10 @@ keeping all key bindings, the root menu (*Install Hayato*), and `org.hayato.inst
 3. **User Account & Host Identity**:
    Full name, POSIX username, masked password confirmation (passed over stdin pipe to `chpasswd`,
    never via argv or temp files), hostname, and SSH host-key regeneration toggle. When renaming
-   the live account, desktop session configs and `.desktop` paths migrate automatically.
+   the live account, desktop session configs and `.desktop` paths migrate automatically (symlinks
+   are not followed). A username another account or group already owns (`daemon`, `sudo`, ...)
+   is refused on this step, before anything is copied. The password cannot be `debian`, and the
+   installed system uses password-required `sudo`.
 4. **Target Storage & Partition Review (Gated Confirmation)**:
    Displays the boot-specific GPT layout (`pmOS_kernel`/`pmOS_boot`/`pmOS_root` for `depthcharge`,
    `hayato_efi`/`hayato_root` for `uefi`, `hayato_boot`/`hayato_root` for `extlinux`), switches

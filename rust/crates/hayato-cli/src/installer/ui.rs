@@ -19,8 +19,8 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 
 use super::config::{
-    ApplyRequest, InstallConfig, InstallMode, target_short_name, validate_confirmation,
-    validate_hostname, validate_password, validate_username,
+    ApplyRequest, InstallConfig, InstallMode, check_username_available_on_host, target_short_name,
+    validate_confirmation, validate_hostname, validate_password, validate_username,
 };
 use super::deviceinfo::BootType;
 use super::preflight::Preflight;
@@ -477,6 +477,14 @@ impl InstallerScreen {
             } else if validate_hostname(&self.config.hostname).is_err() {
                 self.user_focus = UserFocus::Hostname;
             }
+            self.reset_blink();
+            return Outcome::Consumed;
+        }
+        // C-003: refuse a name a system account already owns now, not after
+        // the copy when `useradd` would fail past the point of no return.
+        if let Err(err) = check_username_available_on_host(&self.config.username) {
+            self.user_error = Some(err);
+            self.user_focus = UserFocus::Username;
             self.reset_blink();
             return Outcome::Consumed;
         }
