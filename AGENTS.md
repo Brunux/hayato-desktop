@@ -520,6 +520,11 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
     `view_open` refuses credential paths (`is_secret_path`: keys, the agent's auth,
     Connect identity/devices, browser profiles) and `desktop_screenshot` refuses
     while the focused title names one. Widen the lists, never narrow them.
+    The shipped `opencode.json` carries OpenCode V2's `permissions` ruleset
+    (`action`/`resource`/`effect`, effect `allow|deny|ask`, schema at
+    `opencode.ai/config.json`): `external_directory` and `shell` `sudo *` are `ask`, so
+    leaving the workspace or asking for root needs the person's yes. The two rules never
+    overlap, so their order does not matter; keep it that way when adding one.
 29. **A check probes the installed product, not the repo checkout or an old menu
     layout**: `check-desktop.sh` reads `/etc`, `/usr/local/sbin` and `/usr/lib*`
     first and the checkout only as a fallback; menu probes read the root menu

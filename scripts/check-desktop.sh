@@ -4778,6 +4778,18 @@ elif [ "$_mcp_reg" = '["local",["hayato","mcp"],true]' ]; then
 else
 	fail "opencode.json has no enabled local mcp.servers.hayato running [\"hayato\",\"mcp\"]"
 fi
+# The agent asks before leaving the workspace or running sudo (AGENTS.md rule 28).
+if [ -r "$_mcp_conf" ] && have jq; then
+	_mcp_perm=$(jq -r '[.permissions[]? | select(.effect == "ask") | "\(.action)=\(.resource)"] | sort | join(" ")' \
+		"$_mcp_conf" 2>/dev/null || true)
+	case " $_mcp_perm " in *" external_directory=* "*) _mcp_ask_dir=1 ;; *) _mcp_ask_dir=0 ;; esac
+	case " $_mcp_perm " in *" shell=sudo * "*) _mcp_ask_sudo=1 ;; *) _mcp_ask_sudo=0 ;; esac
+	if [ "$_mcp_ask_dir$_mcp_ask_sudo" = 11 ]; then
+		ok "OpenCode asks before leaving the workspace or running sudo"
+	else
+		fail "opencode.json lost its ask rules (external_directory, shell sudo *): the agent can act as root unasked"
+	fi
+fi
 _mcp_rules="$HOME/.config/opencode/AGENTS.md"
 _mcp_pin=$(sed -n 's/^hayato-mcp manifest: //p' "$_mcp_rules" 2>/dev/null | head -n 1)
 if [ -z "$_mcp_pin" ]; then
