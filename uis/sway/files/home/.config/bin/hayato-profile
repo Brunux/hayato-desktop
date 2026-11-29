@@ -969,8 +969,14 @@ cmd_report() {
 	"$UI_BIN/busy" update dev 'Reading the journal of this boot…' 2>/dev/null || :
 	if sudo -n journalctl -b --no-pager -n 3000 >"$_bundle/journal.txt" 2>"$_bundle/journal.err"; then
 		rm -f "$_bundle/journal.err"
-	elif journalctl -b --no-pager -n 3000 >"$_bundle/journal.txt" 2>"$_bundle/journal.err"; then
-		rm -f "$_bundle/journal.err"
+	elif journalctl -b --no-pager -n 3000 >"$_bundle/journal.user" 2>"$_bundle/journal.err"; then
+		# `sudo -n` never prompts (invariant 31): without a cached admin
+		# password the bundle says so instead of asking.
+		{
+			printf '# full journal skipped: needs admin (sudo -n was refused); this is what the account may read.\n'
+			cat "$_bundle/journal.user"
+		} >"$_bundle/journal.txt"
+		rm -f "$_bundle/journal.user" "$_bundle/journal.err"
 	else
 		printf 'journalctl could not read this boot: %s\n' \
 			"$(cat "$_bundle/journal.err" 2>/dev/null)" >"$_bundle/journal.txt"
@@ -988,7 +994,7 @@ cmd_report() {
 	elif dmesg >"$_bundle/dmesg.txt" 2>/dev/null; then
 		:
 	else
-		printf 'dmesg is restricted on this machine (kernel.dmesg_restrict=1).\n' >"$_bundle/dmesg.txt"
+		printf 'skipped: needs admin (sudo -n was refused and kernel.dmesg_restrict=1).\n' >"$_bundle/dmesg.txt"
 	fi
 
 	{

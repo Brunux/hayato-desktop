@@ -638,6 +638,19 @@ impl InstallerScreen {
             path_exists("/usr/bin/systemd-inhibit") || path_exists("/bin/systemd-inhibit");
         let has_setsid = path_exists("/usr/bin/setsid") || path_exists("/bin/setsid");
 
+        // The live image grants this silently (NOPASSWD); an installed system
+        // asks once in the shared admin card before the root worker starts.
+        let req = crate::system::privileged::PrivRequest::new(
+            "Installer",
+            "Install Hayato",
+            "Installing erases the target disk and needs administrator rights.",
+        )
+        .run("hayato installer apply");
+        if let Err(refusal) = crate::system::privileged::ensure(&req) {
+            self.mark_spawn_failure(&refusal.message());
+            return;
+        }
+
         let mut cmd = Command::new("sudo");
         cmd.arg("-n");
         if has_setsid {
@@ -3203,10 +3216,7 @@ mod tests {
         assert_eq!(scr.click(Some(51)), Outcome::Done(hayato_ui::app::exit::OK));
         assert_eq!(
             crate::menu::session_attempts(crate::menu::SessionAction::Reboot),
-            vec![
-                vec!["systemctl", "reboot"],
-                vec!["sudo", "-n", "systemctl", "reboot"],
-            ]
+            vec![vec!["systemctl", "reboot"]]
         );
     }
 }

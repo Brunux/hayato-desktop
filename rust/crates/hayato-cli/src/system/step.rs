@@ -10,11 +10,12 @@
 //!
 //! A step is an argv array, so a device name, a label or a time zone read from
 //! a person is one argument and never a word a shell would split. `root` is
-//! the step's own statement that it needs `sudo -n`: this image has
-//! passwordless sudo by design, so `-n` turns a missing permission into a
-//! message instead of a prompt with nowhere to appear.
+//! the step's own statement that it needs `sudo -n`: the caller primes sudo's
+//! timestamp through the shared admin gate first (`system::privileged`), so
+//! `-n` turns a missing permission into a message instead of a prompt with
+//! nowhere to appear.
 
-use super::{checked, sudo};
+use super::{checked, privileged::run_cached};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
@@ -44,7 +45,7 @@ impl Step {
     fn run(&self) -> Result<String, String> {
         let argv: Vec<&str> = self.argv.iter().map(String::as_str).collect();
         if self.root {
-            sudo(&argv)
+            run_cached(&argv)
         } else {
             checked(&argv)
         }

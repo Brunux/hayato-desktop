@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use hayato_ui::widgets::{Confirm, ConfirmAction, Input, InputAction, put, put_trunc};
 use hayato_ui::{
     BodyCtx, ColorRole, Design, Glyph, Header, KeyHint, ListAction, ListState, Outcome, Row,
-    Screen, Task, TaskView, TextStyle, draw_badge, draw_card_with,
+    Screen, TaskView, TextStyle, draw_badge, draw_card_with,
 };
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
@@ -1343,9 +1343,15 @@ impl SoftwareScreen {
                 }
             };
 
-        if let Ok(task) = Task::start_steps(&tag, title, labels, false, steps) {
+        let req = super::privileged::PrivRequest::new(
+            "Software",
+            title.clone(),
+            "Installing, updating or removing software changes the system for every user.",
+        )
+        .runs(labels.clone());
+        if let Ok(view) = super::privileged::start_task(&req, &tag, title, labels, false, steps) {
             self.phase = Phase::Running {
-                task: Box::new(TaskView::new(task)),
+                task: Box::new(view),
                 return_to,
             };
             self.sync_chrome();

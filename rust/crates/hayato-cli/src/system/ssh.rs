@@ -16,7 +16,8 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 
-use super::{out, sudo};
+use super::out;
+use super::privileged::{PrivRequest, gated};
 
 /// What the menu needs before it offers anything.
 pub const NEEDED: &[&str] = &["systemctl", "sshd"];
@@ -453,11 +454,17 @@ pub fn menu(
                 let _ = out(&["wl-copy", cmd]);
                 status_note = Some(format!("Copied to clipboard: {cmd}"));
             }
-            "disable" => match sudo(&["systemctl", "disable", "--now", "ssh"]) {
+            "disable" => match gated(
+                &ssh_request("Turn off remote login", "systemctl disable --now ssh"),
+                &["systemctl", "disable", "--now", "ssh"],
+            ) {
                 Ok(_) => status_note = Some("Disabled and stopped ssh.service".to_string()),
                 Err(e) => status_note = Some(format!("Could not disable ssh: {e}")),
             },
-            "enable" => match sudo(&["systemctl", "enable", "--now", "ssh"]) {
+            "enable" => match gated(
+                &ssh_request("Turn on remote login", "systemctl enable --now ssh"),
+                &["systemctl", "enable", "--now", "ssh"],
+            ) {
                 Ok(_) => status_note = Some("Enabled and started ssh.service".to_string()),
                 Err(e) => status_note = Some(format!("Could not enable ssh: {e}")),
             },
@@ -479,6 +486,16 @@ fn missing(names: &[&str]) -> Option<String> {
 
 fn have(program: &str) -> bool {
     crate::files::open::on_path(&std::env::var("PATH").unwrap_or_default(), program)
+}
+
+/// The shared admin card's request for an ssh.service change.
+fn ssh_request(action: &str, runs: &str) -> PrivRequest {
+    PrivRequest::new(
+        "Remote login (ssh)",
+        action,
+        "Remote login is a system service, shared by every user.",
+    )
+    .run(runs)
 }
 
 #[cfg(test)]

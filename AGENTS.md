@@ -206,7 +206,8 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
    `system/media.rs` (`PlaybackState`), `hayato-ui/src/widgets.rs` (`RunnerState`),
    `system/dictate.rs` (`DictationPhase`), `installer/worker.rs` (`WorkerPhase`),
    `installer/ui.rs` (`LocFocus` / `UserFocus` / `DiskFocus`),
-   `system/setup/mod.rs` (`SetupPhase`), `system/vpn.rs` (`VpnPhase`), and
+   `system/setup/mod.rs` (`SetupPhase`), `system/vpn.rs` (`VpnPhase`),
+   `hayato-ui/src/privilege.rs` (`PrivPhase`), and
    `greeter/screen.rs` (`UserChoice` / `AuthPrompt`). Screens expose the phase
    through `Screen::phase()`; `HAYATO_DEBUG_STATE=1` appends transitions to
    `$XDG_STATE_HOME/hayato/state.log` (never stderr, which would paint over the
@@ -543,6 +544,21 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
     `swaymsg exec`, with its text passed in a runtime file, never through `sh -c`.
     Automount skips a stick while logind's `LockedHint` is set and sanitizes the
     label before a card.
+31. **Root goes through one gate.** Installed systems need a password for sudo; the live image
+    does not. Suspend, hibernate, reboot and poweroff use logind (`systemctl`/`loginctl`), never
+    sudo. Every other root action calls `system::privileged`: `probe()` (`sudo -n true`, never
+    prompts), then the shared `PrivGate` card (`hayato-ui/src/privilege.rs`, one `PrivPhase`)
+    that replaces the body, which primes sudo's timestamp with `sudo -S -p '' -v`. The command
+    itself then runs unchanged as `sudo -n` (`run_cached`, `gated`, or a Task from
+    `start_task`). Call `ensure` on the UI thread before the action, never inside an
+    `ActionRunner` closure; the card runs its own `App` on the same tty and the host repaints
+    (`request_full_redraw`). The password lives in a zeroed `Secret`, travels only over that one
+    stdin pipe (`env_clear` + `PATH` + `LC_ALL=C`), and is never in argv, env, logs,
+    `state.log` or frecency; a masked `Input` prints `Input(***)`. Probes and background polls
+    never prompt; they show `needs admin`. Headless runs let the terminal's own `sudo` ask, or
+    refuse with the `hayato: … needs administrator rights` sentence. `tests/privileged.rs`
+    (fake `sudo` records argv/env/stdin; every `"sudo"` argv word is followed by `"-n"`) and
+    `check-desktop.sh` § Admin rights enforce this.
 
 ## Developer Profile Export
 - `hayato-profile export --include-home` streams the whole home through tar. The single
@@ -620,7 +636,7 @@ Add a probe when a new state is introduced.
   ignoring `Device`-scoped stylus batteries), enforces `check_machine_safety` before writes in both TUI
   pre-flight and headless `apply`, spawns detached root work via `sudo -n setsid systemd-inhibit ... apply --stdin --state-dir /run/hayato-install`
   with secrets passed solely over stdin, enforces the `first_write` cancel gate, writes `/etc/hayato/installation`
-  last, and triggers `[ Reboot System Now ]` on completion via `menu::run_session(SessionAction::Reboot)` (detached `setsid` `systemctl reboot` with `sudo -n systemctl reboot` fallback, never a child tied to the exiting `foot` PTY). `core/scripts/install-emmc.sh` stays intact only as a Hayato manual/debug fallback.
+  last, and triggers `[ Reboot System Now ]` on completion via `menu::run_session(SessionAction::Reboot)` (detached `setsid` `systemctl reboot`, which logind allows for the active session, never a child tied to the exiting `foot` PTY). `core/scripts/install-emmc.sh` stays intact only as a Hayato manual/debug fallback.
 - **Installer safety checks fail closed.** `preflight::running_disks` resolves `/`, `/boot`,
   `/boot/efi` and `kern_guid` from `/proc/self/mountinfo` `major:minor` through
   `/sys/dev/block` and `slaves/` (dm, md, loop `backing_file`, overlay lower layers) to physical

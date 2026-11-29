@@ -134,6 +134,7 @@ pub mod pkg_guard;
 pub mod places;
 pub mod portal;
 pub mod power;
+pub mod privileged;
 pub mod qr;
 pub mod quake;
 pub mod remind;
@@ -206,15 +207,6 @@ pub fn checked(argv: &[&str]) -> Result<String, String> {
     } else {
         line.trim().to_string()
     })
-}
-
-/// A step that needs root. This image has passwordless sudo by design (it is
-/// the recovery path), so `-n` turns a missing permission into a message
-/// instead of a prompt with nowhere to appear.
-pub fn sudo(argv: &[&str]) -> Result<String, String> {
-    let mut line = vec!["sudo", "-n"];
-    line.extend_from_slice(argv);
-    checked(&line)
 }
 
 /// `command -v`, without a shell.

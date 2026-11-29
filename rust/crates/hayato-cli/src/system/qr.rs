@@ -29,7 +29,9 @@ use hayato_ui::{
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
 
-use crate::system::{missing, out, sudo};
+use crate::system::missing;
+use crate::system::out;
+use crate::system::privileged::{PrivRequest, gated};
 
 const NEEDED: &[&str] = &["qrencode", "nmcli", "sudo"];
 
@@ -150,7 +152,7 @@ pub fn payload_wifi() -> Option<(String, String)> {
     if ssid.is_empty() {
         return None;
     }
-    let psk = sudo(&[
+    let argv = [
         "nmcli",
         "-s",
         "-g",
@@ -158,10 +160,22 @@ pub fn payload_wifi() -> Option<(String, String)> {
         "connection",
         "show",
         con,
-    ])
-    .unwrap_or_default()
-    .trim()
-    .to_string();
+    ];
+    // NetworkManager shows the session's own profiles' secrets; a system
+    // profile needs root, through the shared gate (invariant 31).
+    let psk = out(&argv)
+        .or_else(|| {
+            let req = PrivRequest::new(
+                "Share Wi-Fi",
+                format!("Share {ssid}"),
+                "Reading a saved Wi-Fi password needs administrator rights.",
+            )
+            .run("nmcli --show-secrets connection show");
+            gated(&req, &argv).ok()
+        })
+        .unwrap_or_default()
+        .trim()
+        .to_string();
     Some((
         format_wifi_payload(&ssid, &psk),
         format!("Wi-Fi \u{00b7} {ssid}"),

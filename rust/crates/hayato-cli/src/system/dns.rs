@@ -37,7 +37,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 
 use super::pick::{Picker, Question};
-use super::{out, sudo};
+use super::{out, privileged::{PrivRequest, run_cached}};
 
 /// What the menu needs before it offers anything.
 pub const NEEDED: &[&str] = &["nmcli"];
@@ -505,16 +505,21 @@ pub fn menu(
             _ => continue,
         };
 
-        // Check for root/sudo
-        if !sudo_available() {
-            status_note = Some(
-                "Changing a connection needs root and sudo asks for a password here".to_string(),
-            );
+        // The connection is a system profile: root, through the shared gate.
+        let req = PrivRequest::new(
+            "DNS",
+            format!("Change DNS for {con}"),
+            "A connection's resolvers are system settings, shared by every user.",
+        )
+        .run(format!("nmcli connection modify {con} ipv4.dns"))
+        .run(format!("nmcli connection up {con}"));
+        if let Err(refusal) = super::privileged::ensure(&req) {
+            status_note = Some(refusal.message());
             continue;
         }
 
         let result = if servers.is_empty() {
-            sudo(&[
+            run_cached(&[
                 "nmcli",
                 "connection",
                 "modify",
@@ -524,9 +529,9 @@ pub fn menu(
                 "ipv4.dns",
                 "",
             ])
-            .and_then(|_| sudo(&["nmcli", "connection", "up", &con]))
+            .and_then(|_| run_cached(&["nmcli", "connection", "up", &con]))
         } else {
-            sudo(&[
+            run_cached(&[
                 "nmcli",
                 "connection",
                 "modify",
@@ -536,7 +541,7 @@ pub fn menu(
                 "ipv4.ignore-auto-dns",
                 "yes",
             ])
-            .and_then(|_| sudo(&["nmcli", "connection", "up", &con]))
+            .and_then(|_| run_cached(&["nmcli", "connection", "up", &con]))
         };
 
         match result {
@@ -571,17 +576,3 @@ fn have(program: &str) -> bool {
     crate::files::open::on_path(&std::env::var("PATH").unwrap_or_default(), program)
 }
 
-fn sudo_available() -> bool {
-    sudo(&["true"]).is_ok()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sudo_available_works() {
-        // Runs without panicking regardless of container sandbox privileges.
-        let _ = sudo_available();
-    }
-}

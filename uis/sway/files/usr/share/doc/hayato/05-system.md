@@ -243,6 +243,48 @@ sudo systemctl disable --now ssh
 ```
 
 
+## Administrator password
+
+The live image needs no password for `sudo`. An installed system does, and
+Hayato asks for it in one place: the **Admin password** card.
+
+* **What asks.** Every change to the whole system: installing, updating or
+  removing software (Software, Packages, a `.deb` from Files), formatting a
+  disk, the auxiliary swap, the firewall, remote login, the time zone, network
+  time, the language, the computer's name, DNS for a system connection, the
+  battery charge limit, the login-screen settings, Free space's APT cache and
+  journal, a system backup, reading a saved Wi-Fi or VPN secret, and Change
+  password. Suspend, hibernate, reboot and power off never ask: logind lets the
+  active session do them.
+* **The card.** It replaces the window's contents and says what will run
+  (`Runs  apt-get install --no-install-recommends vlc`) and why. Type your own
+  login password and press **Enter**; **Esc** cancels and nothing is changed;
+  **Tab** reaches the **Cancel** and **Continue** buttons (both are large
+  enough to tap in tablet mode). The password shows as dots only.
+* **Why once per window.** Hayato never hands your password to the command. It
+  gives it once to `sudo -v`, which remembers it for this terminal for about
+  15 minutes; the command then runs with `sudo -n`. A new window is a new
+  terminal, so it asks once again. A step that outlives the cache fails with a
+  message instead of waiting for a prompt nobody can see.
+* **Three tries.** After a wrong password the card says how many tries are
+  left. After three it stops (*Three wrong passwords. Nothing was changed.*) and
+  **r** starts over.
+* **`needs admin`.** Values read in the background never ask. When one cannot
+  be read without the password, it says so beside the value (for example
+  `Firewall  unknown · needs admin`), and the developer report writes
+  `skipped: needs admin` for the full journal and `dmesg`.
+* **Not allowed.** An account outside the `sudo` group gets *Your account
+  cannot make system changes*: the owner can add it with
+  `sudo adduser <name> sudo`.
+* **Locked out.** After repeated wrong passwords PAM may lock the account for a
+  few minutes (*This account is locked…*). Wait, or reset the counter from a
+  root shell (for example a TTY logged in as another admin):
+  `faillock --user <name> --reset`.
+* **Without a window.** `hayato` commands run in a plain terminal let `sudo`
+  ask there. With no terminal at all (a script, the agent's MCP host) they stop
+  with `hayato: … needs administrator rights. Run it in a terminal, or: sudo
+  hayato …`.
+
 ## Time zone
 
 The **Time zone** menu (Settings → *Time zone*, and the root menu) lists every zone tzdata knows (400-odd rows, filtered by typing). The current zone is marked. The network-time switch at the end toggles `systemd-timesyncd` (which is in packages/base.list for this reason).
@@ -382,9 +424,10 @@ different on purpose:
   which is why it always works. The same key runs `~/.config/bin/sway-lock`, so
   the screen is locked a fraction of a second before the machine sleeps.
 * `sway-suspend` (Alt+Shift+Escape locks first, Alt+Ctrl+Escape suspends
-  directly) goes through `loginctl suspend`, a D-Bus method guarded by polkit. It
-  has a fallback chain and logs to `~/.cache/sway-suspend.log`, so if the session
-  is in a state logind does not consider active, it still works.
+  directly) goes through `loginctl suspend`, a D-Bus method guarded by polkit
+  that logind allows for the active session. It never uses `sudo` (a key has
+  nowhere to ask for a password) and logs to `~/.cache/sway-suspend.log`: when
+  the session is in a state logind does not consider active, that file says so.
 
 `sway-lock` is the lock every path goes through, including the 300 s idle timer:
 it stops the idle screen first, waits (up to 4 s before a suspend) for
@@ -498,8 +541,8 @@ keeping all key bindings, the command palette row (*Install Hayato*, `hayato men
 6. **Completion**:
    Writes `/etc/hayato/installation` last, verifies root ext4 cleanly with `e2fsck -f -n`,
    displays boot instructions tailored to Depthcharge, UEFI (`systemd-boot`), or `extlinux`, and
-   offers `[ Reboot System Now ]` (running the detached session reboot chain with `sudo -n systemctl reboot`
-   fallback) or `[ Stay in Live Session ]`.
+   offers `[ Reboot System Now ]` (a detached `systemctl reboot`, which logind allows for the
+   active session, with no sudo) or `[ Stay in Live Session ]`.
 
 ## Kernel Updates & In-Place `.deb` Upgrades
 

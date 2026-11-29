@@ -445,3 +445,77 @@ fn the_software_catalog_renders_views_at_both_grids() {
         Box::new(SoftwareScreen::for_snapshot_cleanup())
     });
 }
+
+/// The shared admin password card (invariant 31) at both grids and both
+/// densities: it replaces the body (invariant 11), shows the reason and what
+/// runs, masks the field, and its buttons are finger-sized in tablet density.
+#[test]
+fn the_admin_password_card_replaces_the_body_at_both_grids_and_densities() {
+    use hayato_ui::privilege::{Denial, PrivGate, PrivRequest, Secret, Verdict};
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ratatui::layout::Rect;
+
+    fn never(_: Secret) -> Verdict {
+        Verdict::Failed("not in a test".into())
+    }
+    fn request() -> PrivRequest {
+        PrivRequest::new(
+            "Software",
+            "Install vlc",
+            "Installing software changes the system for every user.",
+        )
+        .run("apt-get install --no-install-recommends vlc")
+    }
+    fn draw(gate: &mut PrivGate, design: Design, width: u16, height: u16) -> String {
+        let mut app = App::new(Header::new("Hayato")).design(design).screen(gate);
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal.draw(|frame| app.render(frame)).unwrap();
+        hayato_ui::screen(terminal.backend().buffer())
+    }
+
+    isolated();
+    for density in [Density::Normal, Density::Tablet] {
+        for (width, height) in SIZES {
+            let design = Design::solarized()
+                .with_reduced_motion(true)
+                .with_density(density);
+            let label = format!("{density:?} {width}x{height}");
+
+            let mut asking = PrivGate::ask(request(), "brunux", never);
+            for ch in "hunter2-xyz".chars() {
+                let key = KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE);
+                let _ = asking.key(key, &design);
+            }
+            let text = draw(&mut asking, design.clone(), width, height);
+            assert_eq!(text.lines().count(), usize::from(height), "{label}");
+            assert!(text.lines().next().unwrap().contains("Hayato"), "{label}");
+            assert!(text.contains("Software"), "{label}: header names the surface");
+            assert!(text.contains("Admin password needed"), "{label}");
+            assert!(text.contains("Install vlc"), "{label}: the card title");
+            assert!(text.contains("Installing software changes the system"));
+            assert!(text.contains("Runs"));
+            assert!(text.contains("apt-get install --no-install-recommends vlc"));
+            assert!(text.contains("Password for brunux"));
+            assert!(text.contains("\u{2022}\u{2022}\u{2022}"), "{label}: bullets");
+            assert!(!text.contains("hunter2"), "{label}: the password never shows");
+            assert!(text.contains("Cancel") && text.contains("Continue"));
+            assert!(!text.contains("^C"), "{label}: Ctrl+C is not hinted");
+
+            // The pills share the drawn layout and are at least 3 rows high.
+            let top = design.header_height();
+            let body = Rect::new(0, top, width, height - top - 1);
+            let layout = asking.layout(body, &design);
+            assert_eq!(layout.buttons.len(), 2, "{label}");
+            for rect in &layout.buttons {
+                assert!(rect.height >= 3 && rect.width >= 12, "{label}: {rect:?}");
+            }
+
+            let mut locked = PrivGate::denied(request(), "brunux", Denial::Locked, never);
+            let text = draw(&mut locked, design.clone(), width, height);
+            assert!(text.contains("Locked"), "{label}: the state is a word");
+            assert!(text.contains("This account is locked"), "{label}");
+            assert!(text.contains("Back"), "{label}");
+            assert!(!text.contains("Password for"), "{label}: the field is replaced");
+        }
+    }
+}

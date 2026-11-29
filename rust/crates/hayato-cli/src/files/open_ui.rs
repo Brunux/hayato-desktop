@@ -907,17 +907,24 @@ impl FileOpenScreen {
                 let cmd = pkg_guard::install_argv(&deb_str);
                 let title = format!("Install {pkg_display}");
                 let tag = format!("deb-{}", std::process::id());
-                match Task::start_steps(
+                let req = crate::system::privileged::PrivRequest::new(
+                    "Open",
+                    title.clone(),
+                    "Installing software changes the system for every user.",
+                )
+                .run(format!("apt-get install --no-install-recommends {deb_str}"));
+                match crate::system::privileged::start_task(
+                    &req,
                     &tag,
                     title,
                     vec![format!("Install {pkg_display}")],
                     true,
                     vec![cmd],
                 ) {
-                    Ok(task) => {
+                    Ok(view) => {
                         self.phase = FileOpenPhase::Running {
                             post_action: None,
-                            task: Box::new(TaskView::new(task)),
+                            task: Box::new(view),
                         };
                         self.sync_chrome();
                     }
@@ -937,17 +944,24 @@ impl FileOpenScreen {
                 let cmd = pkg_guard::install_argv(&package);
                 let title = format!("Install {label}");
                 let tag = format!("openpkg-{}", std::process::id());
-                match Task::start_steps(
+                let req = crate::system::privileged::PrivRequest::new(
+                    "Open",
+                    title.clone(),
+                    "Installing software changes the system for every user.",
+                )
+                .run(format!("apt-get install --no-install-recommends {package}"));
+                match crate::system::privileged::start_task(
+                    &req,
                     &tag,
                     title,
                     vec![format!("Install {label} ({package})")],
                     true,
                     vec![cmd],
                 ) {
-                    Ok(task) => {
+                    Ok(view) => {
                         self.phase = FileOpenPhase::Running {
                             post_action: post,
-                            task: Box::new(TaskView::new(task)),
+                            task: Box::new(view),
                         };
                         self.sync_chrome();
                     }
@@ -965,7 +979,14 @@ impl FileOpenScreen {
                 let extract_cmd = extract_command(&self.path, &dest_dir, &ext);
                 let title = format!("Extract {}", self.summary.file_name);
                 let tag = format!("extract-{}", std::process::id());
-                match Task::start_steps(
+                let req = crate::system::privileged::PrivRequest::new(
+                    "Open",
+                    title.clone(),
+                    "Installing software changes the system for every user.",
+                )
+                .run(format!("apt-get install --no-install-recommends {pkg}"));
+                match crate::system::privileged::start_task(
+                    &req,
                     &tag,
                     title,
                     vec![
@@ -981,10 +1002,10 @@ impl FileOpenScreen {
                     true,
                     vec![install_cmd, extract_cmd],
                 ) {
-                    Ok(task) => {
+                    Ok(view) => {
                         self.phase = FileOpenPhase::Running {
                             post_action: Some(PostRunAction::OpenFolder(dest_dir)),
-                            task: Box::new(TaskView::new(task)),
+                            task: Box::new(view),
                         };
                         self.sync_chrome();
                     }
