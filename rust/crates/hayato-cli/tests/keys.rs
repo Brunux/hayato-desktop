@@ -281,3 +281,26 @@ fn a_card_title_is_the_context_not_a_banner() {
         broken.join("\n")
     );
 }
+
+#[test]
+fn empty_states_share_one_vocabulary() {
+    // Rule 19: one wording per state, `<What> · <next step>`, and "drives" for
+    // hardware. Four spellings of "the clipboard is empty" read as four states.
+    let stale = [
+        "Clipboard empty",
+        "Clipboard is empty —",
+        "Clipboard is empty (",
+        "removable disks available",
+        "Rescanned removable disks",
+        "Rescan removable disks",
+    ];
+    let mut broken = Vec::new();
+    for (path, text) in cli_sources() {
+        for phrase in stale {
+            if text.contains(phrase) {
+                broken.push(format!("{}: {phrase:?}", path.display()));
+            }
+        }
+    }
+    assert!(broken.is_empty(), "{}", broken.join("\n"));
+}

@@ -1010,7 +1010,7 @@ impl ConnectScreen {
                         Err(e) => self.status_line = e,
                     }
                 } else {
-                    self.status_line = "Clipboard empty — copy text first".to_string();
+                    self.status_line = "Clipboard is empty \u{00b7} copy text first".to_string();
                 }
             }
             RowAction::UnpairDevice { id, label } => {
@@ -1230,7 +1230,7 @@ impl ConnectScreen {
 
     fn push_clipboard_now(&mut self) {
         let Some(text) = read_clip_text() else {
-            self.status_line = "Clipboard is empty — copy text first".to_string();
+            self.status_line = "Clipboard is empty \u{00b7} copy text first".to_string();
             return;
         };
         if let Some(srv) = &self.server {

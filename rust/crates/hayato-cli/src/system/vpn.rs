@@ -1656,7 +1656,7 @@ impl VpnScreen {
 
     fn open_paste_form(&mut self) {
         let Some(clip) = clipboard_paste() else {
-            self.banner = Some("Clipboard is empty (copy a .conf or .ovpn first)".to_string());
+            self.banner = Some("Clipboard is empty \u{00b7} copy a .conf or .ovpn first".to_string());
             return;
         };
         let mut form = TunnelForm::new_blank(FormProtocol::WireGuard);

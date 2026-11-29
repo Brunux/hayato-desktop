@@ -176,7 +176,7 @@ impl FormatScreen {
         let mut screen = Self {
             disks: Vec::new(),
             fs_idx: 0,
-            list: ListState::new().with_empty("no removable disks available"),
+            list: ListState::new().with_empty("no removable drives available"),
             mode: FormatMode::Select,
             header: Header::new("Hayato").subtitle("Format Studio"),
             keybar: vec![
@@ -213,7 +213,7 @@ impl FormatScreen {
             Header::new("Hayato")
                 .subtitle("Format Studio")
                 .status(if self.disks.is_empty() {
-                    "No unmounted removable disks · plug one in and press Ctrl+R".into()
+                    "No unmounted removable drives · plug one in and press Ctrl+R".into()
                 } else {
                     format!(
                         "{} removable candidate{} · system & mounted disks excluded",
@@ -252,7 +252,7 @@ impl FormatScreen {
     fn open_confirm(&mut self) {
         let Some(d) = self.selected_disk().cloned() else {
             self.rescan();
-            self.banner = Some("Rescanned removable disks".into());
+            self.banner = Some("Rescanned removable drives".into());
             return;
         };
         let dev = format!("/dev/{}", d.name);
@@ -425,7 +425,7 @@ impl Screen for FormatScreen {
                 ctx.buf,
                 rows,
                 ctx.design,
-                "No removable disks available",
+                "No removable drives available",
                 "Plug in an unmounted USB stick or SD card, then press Ctrl+R",
             );
         } else {
@@ -467,7 +467,7 @@ impl Screen for FormatScreen {
             && matches!(key.code, KeyCode::Char('r') | KeyCode::Char('R'))
         {
             self.rescan();
-            self.banner = Some("Rescanned removable disks".into());
+            self.banner = Some("Rescanned removable drives".into());
             return Outcome::Consumed;
         }
 
