@@ -54,6 +54,53 @@ fn a_raw_colour_is_only_named_in_the_design_module() {
     assert!(checked >= 5, "the walk found {checked} files");
 }
 
+/// Rule 9: widgets never draw the raw `Dim`. It has no contrast floor (it is
+/// `fg.mix(bg, 0.42)`, 1.0:1 on some themes' `SurfaceAlt`), so a screen asks
+/// for `Muted` (`TextStyle::Dim`) or `SelectionDim` on a selected row. Only
+/// the design module, which maps the palette, names it.
+#[test]
+fn the_raw_dim_role_is_only_named_in_the_design_module() {
+    let crates = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the crate sits in rust/crates")
+        .to_path_buf();
+    let mut checked = 0;
+    let mut offenders = Vec::new();
+    for name in ["hayato-ui", "hayato-cli", "hayato-cassette"] {
+        let dir = crates.join(name).join("src");
+        if !dir.exists() {
+            continue;
+        }
+        for file in sources(&dir) {
+            if file.file_name().is_some_and(|name| name == "design.rs") {
+                continue;
+            }
+            let text = fs::read_to_string(&file).unwrap();
+            for (number, line) in text.lines().enumerate() {
+                let mut rest = line;
+                while let Some(at) = rest.find("ColorRole::Dim") {
+                    let after = &rest[at + "ColorRole::Dim".len()..];
+                    let continues = after
+                        .chars()
+                        .next()
+                        .is_some_and(|c| c.is_alphanumeric() || c == '_');
+                    if !continues {
+                        offenders.push(format!("{}:{}", file.display(), number + 1));
+                    }
+                    rest = after;
+                }
+            }
+            checked += 1;
+        }
+    }
+    assert!(checked >= 5, "the walk found {checked} files");
+    assert!(
+        offenders.is_empty(),
+        "raw ColorRole::Dim outside design.rs (use ColorRole::Muted, TextStyle::Dim or \
+         ColorRole::SelectionDim): {offenders:?}"
+    );
+}
+
 #[test]
 fn the_palette_is_the_only_colour_source() {
     // And the design module does the mapping once, from the theme's roles - not

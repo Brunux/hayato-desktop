@@ -83,7 +83,8 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
    `reduced_motion`), and inputs inside `ColorRole::Surface` cards use `ColorRole::Bg` to preserve
    palette contrast across themes where the two are close (they were identical in Solarized Dark,
    which is why the rule exists) and across light themes.
-   Widgets never draw the raw `Dim`: `TextStyle::Dim` is `ColorRole::Muted` (4.5:1 on `Bg`), a
+   Widgets never draw the raw `Dim` (`hayato-ui/tests/colours.rs` fails on `ColorRole::Dim`
+   anywhere outside `design.rs`): `TextStyle::Dim` is `ColorRole::Muted` (4.5:1 on `Bg`), a
    card's border is `ColorRole::Border` (3:1), a selected row uses `SelectionText`/`SelectionDim`
    (4.5:1 on `Selection`), and the three status roles `Ok`/`Warn`/`Danger` are lifted to 4.5:1 on
    `Bg` because a status is text (“Done”, “Stopped”, an error summary); a tinted fill stays the

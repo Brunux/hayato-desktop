@@ -1089,10 +1089,10 @@ impl SetupScreen {
         match (self.state.status(step), health) {
             (StepStatus::Done, StepHealth::Attention) => ("!", ColorRole::Warn),
             (StepStatus::Done, _) => ("\u{25cf}", ColorRole::Ok),
-            (StepStatus::Skipped, _) => ("\u{2013}", ColorRole::Dim),
+            (StepStatus::Skipped, _) => ("\u{2013}", ColorRole::Muted),
             (StepStatus::Pending, StepHealth::Attention) => ("!", ColorRole::Warn),
             (StepStatus::Pending, StepHealth::Ready) => ("\u{25cf}", ColorRole::Ok),
-            (StepStatus::Pending, StepHealth::Pending) => ("\u{25cb}", ColorRole::Dim),
+            (StepStatus::Pending, StepHealth::Pending) => ("\u{25cb}", ColorRole::Muted),
         }
     }
 }
@@ -1220,15 +1220,23 @@ impl Screen for SetupScreen {
                 let step = StepId::ALL[*i];
                 let active = step == self.step;
                 let (mark, mark_role) = self.step_mark(step);
+                // Rule 9: the derived roles, never the raw `Dim`. `Muted` is
+                // cleared against `Bg` and `SelectionText` against `Selection`,
+                // so the chip sits on the background it is measured against.
                 let bg = if active {
                     ctx.design.color(ColorRole::Selection)
                 } else {
-                    ctx.design.color(ColorRole::SurfaceAlt)
+                    ctx.design.color(ColorRole::Bg)
                 };
                 let fg = if active {
-                    ctx.design.color(ColorRole::Accent)
+                    ctx.design.color(ColorRole::SelectionText)
                 } else {
-                    ctx.design.color(ColorRole::Dim)
+                    ctx.design.color(ColorRole::Muted)
+                };
+                let mark_role = if active && mark_role == ColorRole::Muted {
+                    ColorRole::SelectionDim
+                } else {
+                    mark_role
                 };
                 let chip_style = if active {
                     Style::default().fg(fg).bg(bg).add_modifier(Modifier::BOLD)

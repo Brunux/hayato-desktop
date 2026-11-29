@@ -1183,7 +1183,11 @@ fn draw_options(ctx: &mut BodyCtx, state: &OptionsState, options: &Options) {
             .fg(ctx.design.color(ColorRole::AccentAlt))
             .bg(background);
         let arrow_style = Style::default()
-            .fg(ctx.design.color(ColorRole::Dim))
+            .fg(ctx.design.color(if selected {
+                ColorRole::SelectionDim
+            } else {
+                ColorRole::Muted
+            }))
             .bg(background);
         ctx.buf.set_string(inner.x, y, label, label_style);
         if index + 1 == OPTION_ROWS {
