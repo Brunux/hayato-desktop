@@ -581,7 +581,10 @@ fn opencode_answers_inline_and_leaves_nothing_behind() {
         shown.contains("You asked: what is $HOME; rm -rf ~"),
         "the question arrived as one argument, unexpanded: {shown}"
     );
-    assert!(shown.contains("[c/^Y]"), "a copy action is offered: {shown}");
+    assert!(
+        shown.contains("[c/^Y]"),
+        "a copy action is offered: {shown}"
+    );
 
     let helpers = home.helpers();
     assert_eq!(helpers.len(), 2, "the fake started its two helpers");
