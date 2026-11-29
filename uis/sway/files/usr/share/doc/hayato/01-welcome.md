@@ -37,8 +37,10 @@ Useful navigation & CLI flags:
 
 * Log in with the user account the image was built with (`brunux` by default,
   password `debian`). Change the password now: `passwd`.
-* `sudo` does not ask for a password on this machine. Anything that needs root
-  goes through it, including the scripts that rewrite the boot partition.
+* On the live image `sudo` does not ask for a password. An installed system
+  does: Hayato windows ask once in their own **Admin password** card, and a
+  terminal asks the usual way (see *Administrator password* in the System
+  manual).
 * Open a terminal: **Alt+Return** (or the bar's menu → Terminal).
 * Open the launcher: the **Search key** (the magnifier, left of Tab) or
   **Alt+D**. Type part of a name, Enter.
