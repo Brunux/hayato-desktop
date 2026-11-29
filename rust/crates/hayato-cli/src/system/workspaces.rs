@@ -28,14 +28,9 @@ fn config_path() -> PathBuf {
     base.join("sway/config.d/35-workspaces.conf")
 }
 
+/// The workspace's one atomic writer (temp + fsync + rename).
 fn write_atomic(path: &PathBuf, body: &str) -> Result<(), String> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| format!("{} has no directory", path.display()))?;
-    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    let temp = path.with_extension("new");
-    std::fs::write(&temp, body).map_err(|error| error.to_string())?;
-    std::fs::rename(&temp, path).map_err(|error| error.to_string())
+    hayato_theme::store::write_atomic(path, body)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

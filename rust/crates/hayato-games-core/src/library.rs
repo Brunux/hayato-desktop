@@ -241,20 +241,45 @@ pub fn now() -> i64 {
         .unwrap_or(0)
 }
 
+/// Reads the library state. A file that does not parse is moved to
+/// `<name>.bad` so the next save (a favourite, a play) cannot erase it.
 pub fn load_state(path: &Path) -> State {
-    fs::read_to_string(path)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+    let Ok(text) = fs::read_to_string(path) else {
+        return State::default();
+    };
+    match serde_json::from_str(&text) {
+        Ok(state) => state,
+        Err(_) => {
+            if !text.trim().is_empty() {
+                let mut bad = path.as_os_str().to_os_string();
+                bad.push(".bad");
+                let _ = fs::rename(path, PathBuf::from(bad));
+            }
+            State::default()
+        }
+    }
 }
 
+/// Temp + fsync + rename (the workspace's store contract; this crate has no
+/// dependency on `hayato_theme::store`).
 pub fn save_state(path: &Path, state: &State) -> io::Result<()> {
+    use std::io::Write;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
     let temporary = path.with_extension("json.tmp");
-    fs::write(&temporary, serde_json::to_vec_pretty(state)?)?;
-    fs::rename(temporary, path)
+    let body = serde_json::to_vec_pretty(state)?;
+    let mut file = fs::File::create(&temporary)?;
+    file.write_all(&body)?;
+    file.sync_all()?;
+    drop(file);
+    fs::rename(&temporary, path)?;
+    if let Some(parent) = path.parent()
+        && let Ok(dir) = fs::File::open(parent)
+    {
+        let _ = dir.sync_all();
+    }
+    Ok(())
 }
 
 #[derive(Clone, Debug)]
@@ -966,6 +991,11 @@ mod tests {
         assert_eq!(back.last, state.last);
         assert_eq!(back.filter, "web");
         assert_eq!(back.index, 3);
+        assert!(!temp.path().join("state.json.tmp").exists());
+
+        fs::write(&path, "{ \"favorites\": [").unwrap();
+        assert_eq!(load_state(&path).last.len(), 0);
+        assert!(temp.path().join("state.json.bad").is_file(), "the broken file is kept");
     }
 
     #[test]

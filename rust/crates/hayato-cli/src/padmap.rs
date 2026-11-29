@@ -396,12 +396,27 @@ impl Bindings {
         let Ok(text) = std::fs::read_to_string(path) else {
             return Self::default();
         };
-        let Ok(stored) = serde_json::from_str::<Stored>(&text) else {
-            return Self::default();
-        };
+        Self::parse(&text)
+    }
+
+    /// Reads the table one binding at a time: a button or action this release
+    /// does not know (a downgrade, a hand edit) drops that one entry, not the
+    /// person's whole layout.
+    fn parse(text: &str) -> Self {
         let mut bindings = Self::default();
-        for (button, action) in stored.bindings {
-            bindings.set(button, action);
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
+            return bindings;
+        };
+        let Some(map) = value.get("bindings").and_then(|map| map.as_object()) else {
+            return bindings;
+        };
+        for (button, action) in map {
+            let button =
+                serde_json::from_value::<Button>(serde_json::Value::String(button.clone()));
+            let action = serde_json::from_value::<Action>(action.clone());
+            if let (Ok(button), Ok(action)) = (button, action) {
+                bindings.set(button, action);
+            }
         }
         bindings
     }
@@ -414,23 +429,25 @@ impl Bindings {
         let Some(path) = path else {
             return Err("no config directory (XDG_CONFIG_HOME or HOME is unset)".to_string());
         };
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
-        }
         let stored = Stored {
             bindings: self.map.clone(),
         };
         let text = serde_json::to_string_pretty(&stored)
             .map_err(|error| format!("cannot encode the bindings: {error}"))?;
-        std::fs::write(path, format!("{text}\n"))
-            .map_err(|error| format!("cannot write {}: {error}", path.display()))
+        // A file the loader could not read as JSON is the person's to fix, not
+        // ours to erase: keep it as `pad.json.bad` before the new table lands.
+        if !hayato_theme::store::may_overwrite(path, |old| {
+            serde_json::from_str::<serde_json::Value>(old).is_ok()
+        }) {
+            let _ = hayato_theme::store::keep_unparseable(path);
+        }
+        hayato_theme::store::write_atomic(path, &format!("{text}\n"))
     }
 }
 
 /// The file's shape. A top-level object leaves room for a version later without
 /// changing the meaning of `bindings`.
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize)]
 struct Stored {
     #[serde(default)]
     bindings: BTreeMap<Button, Action>,
@@ -502,6 +519,28 @@ mod tests {
         assert_eq!(bindings.action_for(evdev::KeyCode::BTN_THUMBR), None);
         // A keyboard key is not a pad button, bound or not.
         assert_eq!(bindings.action_for(evdev::KeyCode::KEY_A), None);
+    }
+
+    #[test]
+    fn an_unknown_entry_drops_only_itself_and_a_broken_file_is_kept() {
+        let path = temp_path("lenient");
+        std::fs::write(
+            &path,
+            r#"{"bindings":{"r1":"options","south":"teleport","warp-button":"up"}}"#,
+        )
+        .unwrap();
+        let loaded = Bindings::load_from(Some(&path));
+        assert_eq!(loaded.get(Button::R1), Action::Options, "the known entry survives");
+        assert_eq!(loaded.get(Button::South), Action::Enter, "the unknown one keeps its default");
+
+        std::fs::write(&path, "{ \"bindings\": ").unwrap();
+        Bindings::default().save_to(Some(&path)).expect("save");
+        let mut bad = path.clone().into_os_string();
+        bad.push(".bad");
+        let bad = PathBuf::from(bad);
+        assert_eq!(std::fs::read_to_string(&bad).unwrap(), "{ \"bindings\": ");
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_file(bad);
     }
 
     #[test]

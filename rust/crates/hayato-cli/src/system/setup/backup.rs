@@ -65,11 +65,8 @@ pub fn toggle_ufw(currently_active: bool) -> Result<String, String> {
 
 pub fn set_clipboard_enabled(enable: bool) -> Result<String, String> {
     let path = config_dir().join("hayato/clipboard.conf");
-    if let Some(p) = path.parent() {
-        let _ = fs::create_dir_all(p);
-    }
     let val = if enable { "yes" } else { "no" };
-    fs::write(&path, format!("enabled={val}\n")).map_err(|e| e.to_string())?;
+    hayato_theme::store::write_atomic(&path, &format!("enabled={val}\n"))?;
     if !enable {
         let _ = Command::new("cliphist")
             .arg("wipe")
@@ -91,11 +88,8 @@ pub fn set_clipboard_enabled(enable: bool) -> Result<String, String> {
 
 pub fn set_automount_enabled(enable: bool) -> Result<String, String> {
     let path = config_dir().join("hayato/automount.conf");
-    if let Some(p) = path.parent() {
-        let _ = fs::create_dir_all(p);
-    }
     let val = if enable { "yes" } else { "no" };
-    fs::write(&path, format!("enabled={val}\n")).map_err(|e| e.to_string())?;
+    hayato_theme::store::write_atomic(&path, &format!("enabled={val}\n"))?;
     Ok(if enable {
         "USB auto-mount enabled".to_string()
     } else {
@@ -120,10 +114,7 @@ pub fn toggle_mic_mute() -> Result<String, String> {
 
 pub fn set_default_ai_posture(posture: &str) -> Result<String, String> {
     let path = config_dir().join("hayato/agents/default");
-    if let Some(p) = path.parent() {
-        let _ = fs::create_dir_all(p);
-    }
-    fs::write(&path, format!("{posture}\n")).map_err(|e| e.to_string())?;
+    hayato_theme::store::write_atomic(&path, &format!("{posture}\n"))?;
     Ok(format!("Default AI posture set to: {posture}"))
 }
 

@@ -107,9 +107,10 @@ impl CalcScreen {
     fn save_history(&self) {
         if let Ok(paths) = Paths::resolve(&std::env::vars().collect()) {
             let path = paths.state.join("calc-history");
-            let _ = std::fs::write(
-                path,
-                self.history
+            let _ = hayato_theme::store::write_atomic(
+                &path,
+                &self
+                    .history
                     .iter()
                     .rev()
                     .map(|h| format!("{h}\n"))

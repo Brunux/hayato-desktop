@@ -154,9 +154,15 @@ pub enum PlayState {
 }
 
 /// Persistent user preferences for Hayato Cassette (`~/.config/hayato/cassette/config.json`).
+///
+/// Every field has a default (`#[serde(default)]` on the struct), and an
+/// unknown visualizer (a config written by a newer release) reads as the
+/// default one, so an old, partial or newer file loads instead of resetting.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct CassetteConfig {
     pub music_dirs: Vec<PathBuf>,
+    #[serde(deserialize_with = "lenient_visualizer")]
     pub visualizer: VisualizerMode,
     pub volume_pct: u8,
     pub show_lyrics: bool,
@@ -165,6 +171,16 @@ pub struct CassetteConfig {
     #[serde(default)]
     pub mini_mode: bool,
     pub spotify_client_id: String,
+}
+
+/// A visualizer name this release does not know is the default, not an error
+/// that would discard the whole config.
+fn lenient_visualizer<'de, D>(deserializer: D) -> Result<VisualizerMode, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -233,28 +249,78 @@ pub fn cache_dir() -> PathBuf {
 }
 
 pub fn runtime_dir() -> PathBuf {
-    std::env::var("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("/tmp"))
-        .join("hayato-cassette")
+    // An empty XDG_RUNTIME_DIR is unset. Without one (an ssh or tty session)
+    // the fallback is private to the user, never the shared /tmp (C-015).
+    match std::env::var_os("XDG_RUNTIME_DIR").filter(|value| !value.is_empty()) {
+        Some(dir) => PathBuf::from(dir).join("hayato-cassette"),
+        None => private_fallback_dir().join("hayato-cassette"),
+    }
+}
+
+/// `~/.cache/hayato/run`, created 0700.
+fn private_fallback_dir() -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = dirs::cache_dir()
+        .unwrap_or_else(|| dirs::home_dir().unwrap_or_default().join(".cache"))
+        .join("hayato")
+        .join("run");
+    if std::fs::create_dir_all(&dir).is_ok() {
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    }
+    dir
 }
 
 pub fn load_config() -> CassetteConfig {
-    let path = config_dir().join("config.json");
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    load_config_from(&config_dir().join("config.json"))
+}
+
+/// Reads the config. A file that does not parse at all is moved to
+/// `config.json.bad` first, so the next save (any volume change) cannot erase
+/// the person's music folders and Spotify client id.
+pub fn load_config_from(path: &Path) -> CassetteConfig {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return CassetteConfig::default();
+    };
+    match serde_json::from_str(&text) {
+        Ok(cfg) => cfg,
+        Err(_) => {
+            if !text.trim().is_empty() {
+                let mut bad = path.as_os_str().to_os_string();
+                bad.push(".bad");
+                let _ = std::fs::rename(path, PathBuf::from(bad));
+            }
+            CassetteConfig::default()
+        }
+    }
 }
 
 pub fn save_config(cfg: &CassetteConfig) -> Result<(), String> {
-    let dir = config_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| format!("create config dir: {e}"))?;
-    let path = dir.join("config.json");
+    save_config_to(&config_dir().join("config.json"), cfg)
+}
+
+/// Temp + fsync + rename: the same contract as `hayato_theme::store::write_atomic`,
+/// written out here because this crate has no dependency on the theme crate.
+pub fn save_config_to(path: &Path, cfg: &CassetteConfig) -> Result<(), String> {
+    use std::io::Write;
+    let dir = path
+        .parent()
+        .ok_or_else(|| format!("{} has no directory", path.display()))?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("create config dir: {e}"))?;
     let tmp = dir.join("config.json.tmp");
     let json = serde_json::to_string_pretty(cfg).map_err(|e| format!("serialize config: {e}"))?;
-    std::fs::write(&tmp, json).map_err(|e| format!("write config: {e}"))?;
-    std::fs::rename(&tmp, &path).map_err(|e| format!("commit config: {e}"))?;
+    std::fs::File::create(&tmp)
+        .and_then(|mut file| {
+            file.write_all(json.as_bytes())?;
+            file.sync_all()
+        })
+        .map_err(|e| format!("write config: {e}"))?;
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("commit config: {e}")
+    })?;
+    if let Ok(handle) = std::fs::File::open(dir) {
+        let _ = handle.sync_all();
+    }
     Ok(())
 }
 
@@ -512,6 +578,30 @@ pub fn fnv1a_64(bytes: &[u8]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_old_or_newer_config_loads_and_a_broken_one_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        // An old file (no lyrics/mini fields) with a visualizer from a newer release.
+        std::fs::write(
+            &path,
+            r#"{"music_dirs":["/m"],"visualizer":"Hologram","volume_pct":40,"spotify_client_id":"abc"}"#,
+        )
+        .unwrap();
+        let cfg = load_config_from(&path);
+        assert_eq!(cfg.music_dirs, vec![PathBuf::from("/m")]);
+        assert_eq!(cfg.visualizer, VisualizerMode::Spectrum);
+        assert_eq!(cfg.volume_pct, 40);
+        assert_eq!(cfg.spotify_client_id, "abc");
+
+        std::fs::write(&path, "{ \"music_dirs\": [").unwrap();
+        assert_eq!(load_config_from(&path), CassetteConfig::default());
+        assert!(dir.path().join("config.json.bad").is_file());
+        save_config_to(&path, &cfg).unwrap();
+        assert_eq!(load_config_from(&path), cfg);
+        assert!(!dir.path().join("config.json.tmp").exists());
+    }
 
     fn dummy_track(n: u64) -> Track {
         Track {

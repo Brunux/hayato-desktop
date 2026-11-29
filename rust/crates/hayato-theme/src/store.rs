@@ -161,18 +161,72 @@ impl Paths {
 
 /// Writes `body` to `target` atomically, creating its directory. The temp file
 /// is a sibling so the rename cannot cross a filesystem.
+///
+/// This is the one atomic writer for persisted state and config across the
+/// workspace (`AGENTS.md`: every store uses temp + fsync + rename): the temp is
+/// flushed with `sync_all` before the rename, and the directory is synced after
+/// it, so a power loss leaves either the old file or the new one, never a
+/// zero-length file.
 pub fn write_atomic(target: &Path, body: &str) -> Result<(), String> {
-    let parent = target
-        .parent()
-        .ok_or_else(|| format!("{} has no directory", target.display()))?;
+    write_atomic_bytes(target, body.as_bytes())
+}
+
+/// [`write_atomic`] for a body that is not text.
+pub fn write_atomic_bytes(target: &Path, body: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+
+    let parent = match target.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => return Err(format!("{} has no directory", target.display())),
+    };
     fs::create_dir_all(parent)
         .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
     let temp = sibling(target, "new");
-    fs::write(&temp, body).map_err(|error| format!("cannot write {}: {error}", temp.display()))?;
+    let written = fs::File::create(&temp).and_then(|mut file| {
+        file.write_all(body)?;
+        file.sync_all()
+    });
+    if let Err(error) = written {
+        if temp.is_file() {
+            let _ = fs::remove_file(&temp);
+        }
+        return Err(format!("cannot write {}: {error}", temp.display()));
+    }
     fs::rename(&temp, target).map_err(|error| {
         let _ = fs::remove_file(&temp);
         format!("cannot replace {}: {error}", target.display())
-    })
+    })?;
+    // The rename is durable only once the directory entry is on disk. A
+    // filesystem that cannot sync a directory (some FUSE mounts) still has the
+    // new file, so this is best effort.
+    if let Ok(dir) = fs::File::open(parent) {
+        let _ = dir.sync_all();
+    }
+    Ok(())
+}
+
+/// Moves a store that exists but cannot be parsed to `<name>.bad`, so the
+/// caller can fall back to defaults without the next save overwriting the only
+/// copy of the person's choices. Returns where the file went, or `None` when
+/// there was nothing to move (or the move failed, in which case the caller must
+/// not overwrite either; see [`may_overwrite`]).
+pub fn keep_unparseable(target: &Path) -> Option<PathBuf> {
+    if !target.is_file() {
+        return None;
+    }
+    let bad = sibling(target, "bad");
+    fs::rename(target, &bad).ok().map(|()| bad)
+}
+
+/// Whether a save may replace `target`: true when it is absent or holds a body
+/// `parses` accepts. A store whose loader fell back to defaults because the file
+/// was unreadable calls [`keep_unparseable`] first; this is the guard for the
+/// writers that did not load through such a loader.
+pub fn may_overwrite(target: &Path, parses: impl Fn(&str) -> bool) -> bool {
+    match fs::read_to_string(target) {
+        Ok(text) => text.trim().is_empty() || parses(&text),
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    }
 }
 
 fn sibling(target: &Path, extension: &str) -> PathBuf {
@@ -505,6 +559,36 @@ mod tests {
         );
         fs::remove_dir_all(&temp_path).unwrap();
         assert!(!sibling(&target, "new").exists());
+    }
+
+    #[test]
+    fn write_atomic_replaces_the_file_and_leaves_no_temp() {
+        let temp = Temp::new("atomic-bytes");
+        let target = temp.paths().home.join("deep/dir/state.json");
+        write_atomic(&target, "{\"a\":1}").unwrap();
+        write_atomic_bytes(&target, b"{\"a\":2}").unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "{\"a\":2}");
+        assert!(!sibling(&target, "new").exists());
+    }
+
+    #[test]
+    fn write_atomic_refuses_a_bare_relative_name() {
+        assert!(write_atomic(Path::new("state.json"), "x").is_err());
+    }
+
+    #[test]
+    fn an_unparseable_store_is_kept_beside_and_not_overwritten() {
+        let temp = Temp::new("unparseable");
+        let target = temp.paths().home.join("pad.json");
+        assert_eq!(keep_unparseable(&target), None, "nothing to keep");
+        assert!(may_overwrite(&target, |_| false), "absent may be written");
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::write(&target, "{ typo").unwrap();
+        assert!(!may_overwrite(&target, |text| text.starts_with("{\"")));
+        let bad = keep_unparseable(&target).unwrap();
+        assert_eq!(fs::read_to_string(&bad).unwrap(), "{ typo");
+        assert!(!target.exists());
+        assert!(may_overwrite(&target, |_| false));
     }
 
     #[test]

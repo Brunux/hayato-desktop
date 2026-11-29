@@ -100,15 +100,8 @@ impl GreeterState {
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        let Some(parent) = path.parent() else {
-            return Err("invalid greeter state path".into());
-        };
-        fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
-        let tmp = parent.join(".state.json.new");
         let body = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
-        fs::write(&tmp, body).map_err(|e| format!("write {}: {e}", tmp.display()))?;
-        fs::rename(&tmp, path).map_err(|e| format!("rename {}: {e}", path.display()))?;
-        Ok(())
+        hayato_theme::store::write_atomic(path, &body)
     }
 }
 
@@ -511,16 +504,8 @@ pub fn load_greeter_config(path: &Path) -> GreeterConfig {
 /// system-owned (such as `/etc/hayato/greeter.toml`).
 pub fn save_greeter_config(path: &Path, cfg: &GreeterConfig) -> Result<(), String> {
     let body = format_greeter_config(cfg);
-    if let Some(parent) = path.parent() {
-        if fs::create_dir_all(parent).is_ok() {
-            let tmp = parent.join(".greeter.toml.new");
-            if fs::write(&tmp, &body).is_ok() {
-                if fs::rename(&tmp, path).is_ok() {
-                    return Ok(());
-                }
-                let _ = fs::remove_file(&tmp);
-            }
-        }
+    if hayato_theme::store::write_atomic(path, &body).is_ok() {
+        return Ok(());
     }
 
     if path != Path::new(DEFAULT_CONFIG_FILE) {
