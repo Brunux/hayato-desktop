@@ -80,47 +80,114 @@ pub fn save_sync_folder(config_path: &Path, folder: &Path) -> Result<(), String>
 }
 
 /// Resolve `rel` strictly inside `root`, rejecting absolute components, `..`,
-/// NUL bytes, or symlinks pointing outside `root`.
+/// dot-files, NUL bytes, and **any symlink** on the way (directory or final
+/// component), whether it points inside or outside `root`.
+///
+/// `must_exist = true` (download): every component exists, none is a link, and
+/// the last one is a regular file. `must_exist = false` (upload): existing
+/// components must be real directories, the final one may be missing or a
+/// regular file (never a link or a directory), and missing parents are created
+/// by the caller afterwards — nothing below a missing directory can be a link.
 pub fn safe_rel_path(root: &Path, rel: &str, must_exist: bool) -> Option<PathBuf> {
     if rel.is_empty() || rel.contains('\0') {
         return None;
     }
     let clean = rel.replace('\\', "/");
     let rel_p = Path::new(&clean);
-    let mut normalized = PathBuf::new();
+    let mut parts: Vec<&std::ffi::OsStr> = Vec::new();
     for comp in rel_p.components() {
         match comp {
             Component::Normal(c) => {
-                let s = c.to_string_lossy();
-                if s.starts_with('.') {
+                if c.to_string_lossy().starts_with('.') {
                     return None;
                 }
-                normalized.push(c);
+                parts.push(c);
             }
             _ => return None,
         }
     }
-    if normalized.as_os_str().is_empty() {
-        return None;
-    }
+    let last_idx = parts.len().checked_sub(1)?;
     let canon_root = fs::canonicalize(root).ok()?;
-    let target = canon_root.join(&normalized);
-    if must_exist {
-        let canon_target = fs::canonicalize(&target).ok()?;
-        if !canon_target.starts_with(&canon_root) || !canon_target.is_file() {
-            return None;
+    let mut cur = canon_root.clone();
+    let mut missing = false;
+    for (i, part) in parts.iter().enumerate() {
+        cur.push(part);
+        if missing {
+            continue;
         }
-        return Some(canon_target);
-    }
-    if let Some(parent) = target.parent() {
-        if parent.exists() {
-            let canon_parent = fs::canonicalize(parent).ok()?;
-            if !canon_parent.starts_with(&canon_root) {
-                return None;
+        match fs::symlink_metadata(&cur) {
+            Ok(meta) => {
+                let ft = meta.file_type();
+                if ft.is_symlink() {
+                    return None;
+                }
+                if i < last_idx {
+                    if !ft.is_dir() {
+                        return None;
+                    }
+                } else if !ft.is_file() {
+                    return None;
+                }
             }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && !must_exist => {
+                missing = true;
+            }
+            Err(_) => return None,
         }
     }
-    Some(target)
+    Some(cur)
+}
+
+/// Receive exactly `len` bytes from `src` into `target` without ever touching
+/// the existing file until the body is complete: the bytes go to a fresh
+/// `.<name>.part-<rand>` beside it (`O_EXCL`, `0600`), are `fsync`ed, and are
+/// renamed over `target` only on success. On any error the temp file is removed
+/// and the previous `target` stays exactly as it was.
+pub fn receive_into<R: std::io::Read>(target: &Path, src: &mut R, len: u64) -> Result<(), String> {
+    let parent = target
+        .parent()
+        .ok_or_else(|| "upload target has no parent".to_string())?;
+    let name = target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| "upload target has no name".to_string())?;
+    let tmp = parent.join(format!(
+        ".{name}.part-{}",
+        &crate::system::share::server::generate_token()[..12]
+    ));
+    let mut out = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&tmp)
+        .map_err(|e| format!("open temp upload: {e}"))?;
+    let result = copy_exact(src, &mut out, len)
+        .and_then(|()| out.sync_all().map_err(|e| format!("fsync upload: {e}")))
+        .and_then(|()| fs::rename(&tmp, target).map_err(|e| format!("commit upload: {e}")));
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
+}
+
+fn copy_exact<R: std::io::Read>(src: &mut R, out: &mut fs::File, len: u64) -> Result<(), String> {
+    use std::io::Write;
+    let mut buf = [0u8; 32_768];
+    let mut rem = len;
+    while rem > 0 {
+        let want = (rem as usize).min(buf.len());
+        match src.read(&mut buf[..want]) {
+            Ok(0) => return Err("connection closed before the body ended".to_string()),
+            Ok(n) => {
+                out.write_all(&buf[..n])
+                    .map_err(|e| format!("write temp upload: {e}"))?;
+                rem -= n as u64;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(format!("read upload body: {e}")),
+        }
+    }
+    Ok(())
 }
 
 /// Walk `root` on demand and return a deterministic file manifest.
@@ -216,6 +283,7 @@ pub fn compute_diff_plan(local: &[FileEntry], phone: &[FileEntry]) -> SyncDiffPl
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::symlink;
 
     #[test]
     fn traversal_guards_and_diff_plan() {
@@ -239,5 +307,65 @@ mod tests {
         let plan = compute_diff_plan(&local, &phone);
         assert_eq!(plan.push_to_phone.len(), 1);
         assert_eq!(plan.pull_from_phone, vec!["from_phone.txt"]);
+    }
+
+    #[test]
+    fn safe_rel_path_refuses_symlinks_in_any_position() {
+        let outside = tempfile::tempdir().unwrap();
+        let secret = outside.path().join("secret.txt");
+        fs::write(&secret, "s").unwrap();
+        let root = tempfile::tempdir().unwrap();
+        fs::create_dir(root.path().join("Notes")).unwrap();
+        fs::write(root.path().join("Notes/ok.md"), "ok").unwrap();
+        // final component is a link to a file outside the root
+        symlink(&secret, root.path().join("Notes/link.md")).unwrap();
+        // directory link pointing outside the root
+        symlink(outside.path(), root.path().join("Notes/out")).unwrap();
+        // directory link pointing inside the root is refused too
+        symlink(root.path().join("Notes"), root.path().join("alias")).unwrap();
+
+        assert!(safe_rel_path(root.path(), "Notes/link.md", false).is_none());
+        assert!(safe_rel_path(root.path(), "Notes/link.md", true).is_none());
+        assert!(safe_rel_path(root.path(), "Notes/out/secret.txt", true).is_none());
+        assert!(safe_rel_path(root.path(), "Notes/out/new.txt", false).is_none());
+        assert!(safe_rel_path(root.path(), "Notes/out/deep/new.txt", false).is_none());
+        assert!(safe_rel_path(root.path(), "alias/ok.md", true).is_none());
+        // a directory is not a file target, and a file is not a directory
+        assert!(safe_rel_path(root.path(), "Notes", false).is_none());
+        assert!(safe_rel_path(root.path(), "Notes/ok.md/x", false).is_none());
+        // regular cases still resolve
+        let ok = safe_rel_path(root.path(), "Notes/ok.md", true).unwrap();
+        assert!(ok.ends_with("Notes/ok.md"));
+        assert!(safe_rel_path(root.path(), "Notes/ok.md", false).is_some());
+        assert!(safe_rel_path(root.path(), "Notes/new/deeper/file.md", false).is_some());
+        assert!(safe_rel_path(root.path(), "Notes/missing.md", true).is_none());
+    }
+
+    #[test]
+    fn receive_into_keeps_the_original_when_the_body_is_cut() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("todo.md");
+        fs::write(&target, "previous version").unwrap();
+
+        // Body shorter than Content-Length: the original survives untouched.
+        let mut short = std::io::Cursor::new(b"new".to_vec());
+        assert!(receive_into(&target, &mut short, 10).is_err());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "previous version");
+        let leftovers: Vec<_> = fs::read_dir(root.path())
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().contains(".part-"))
+            .collect();
+        assert!(leftovers.is_empty(), "temp file must be removed on failure");
+
+        // A complete body replaces the file in one rename.
+        let mut full = std::io::Cursor::new(b"new version".to_vec());
+        receive_into(&target, &mut full, 11).unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "new version");
+
+        // A zero-length body is a legitimate empty file.
+        let mut empty = std::io::Cursor::new(Vec::new());
+        receive_into(&target, &mut empty, 0).unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "");
     }
 }
