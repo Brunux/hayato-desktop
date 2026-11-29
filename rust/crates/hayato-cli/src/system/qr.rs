@@ -242,7 +242,7 @@ impl QrScreen {
                     .status(self.status.clone());
                 self.keybar = vec![
                     KeyHint::new("s/^S", "save PNG"),
-                    KeyHint::new("c/^C", "copy payload"),
+                    KeyHint::new("c/^Y", "copy payload"),
                     KeyHint::new("o/^O", "open"),
                     KeyHint::new("Esc", "back"),
                 ];
@@ -324,7 +324,7 @@ impl QrScreen {
         if let Some(qr) = QrCode::encode(&payload) {
             self.view_strip.set_focused(false);
             self.status =
-                "s saves PNG \u{00b7} c copies payload \u{00b7} Tab focuses actions".to_string();
+                "s saves PNG \u{00b7} Ctrl+Y copies payload \u{00b7} Tab focuses actions".to_string();
             self.mode = QrMode::Viewing {
                 qr,
                 title,
@@ -345,7 +345,7 @@ impl QrScreen {
             let preview: String = payload.chars().take(42).collect();
             self.view_strip.set_focused(false);
             self.status =
-                "s saves PNG \u{00b7} c copies payload \u{00b7} Tab focuses actions".to_string();
+                "s saves PNG \u{00b7} Ctrl+Y copies payload \u{00b7} Tab focuses actions".to_string();
             self.mode = QrMode::Viewing {
                 qr,
                 title: "QR code".to_string(),
@@ -612,7 +612,7 @@ impl Screen for QrScreen {
                 KeyCode::Char('c' | 'C') if !ctrl && !alt => {
                     return self.run_view_action("copy");
                 }
-                KeyCode::Char('o' | 'O') if !ctrl && !alt => {
+                KeyCode::Char('o' | 'O') if !alt => {
                     return self.run_view_action("open");
                 }
                 KeyCode::Esc | KeyCode::Enter => {
@@ -852,5 +852,27 @@ mod tests {
         let esc = KeyEvent::from(KeyCode::Esc);
         assert_eq!(screen.key(esc, &design), Outcome::Consumed);
         assert!(matches!(screen.mode, QrMode::Menu));
+    }
+
+    #[test]
+    fn ctrl_c_cancels_and_the_key_bar_hints_ctrl_y_for_copy() {
+        // Navigation rule 4: Ctrl+C is the window's cancel and never copies.
+        let mut screen = QrScreen::new();
+        screen.open_text_qr("hello".to_string());
+        assert!(matches!(screen.mode, QrMode::Viewing { .. }));
+        let copy = screen
+            .keybar
+            .iter()
+            .find(|hint| hint.label.contains("copy"))
+            .expect("a copy hint");
+        assert!(copy.key.contains("^Y"), "copy is hinted on {}", copy.key);
+        assert!(
+            screen.keybar.iter().all(|hint| !hint.key.contains("^C")),
+            "no hint names Ctrl+C"
+        );
+        let design = Design::solarized();
+        let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        assert_eq!(screen.key(ctrl_c, &design), Outcome::Continue);
+        assert!(matches!(screen.mode, QrMode::Viewing { .. }));
     }
 }
