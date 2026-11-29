@@ -56,10 +56,14 @@ fn set_executable(path: &Path) {
     std::fs::set_permissions(path, perms).unwrap();
 }
 
-fn wait_for(path: &Path, timeout: Duration) -> bool {
+/// Wait until the fake `foot` has finished recording. The redirection in the
+/// script creates the log before `printf` writes to it, so existence alone is
+/// not enough: a slow runner can see an empty file. `HAYATO_UI=` is the last
+/// line the script writes, so it means every argv line is already there.
+fn wait_for_log(path: &Path, timeout: Duration) -> bool {
     let start = Instant::now();
     while start.elapsed() < timeout {
-        if path.exists() {
+        if std::fs::read_to_string(path).is_ok_and(|recorded| recorded.contains("HAYATO_UI=")) {
             return true;
         }
         std::thread::sleep(Duration::from_millis(25));
@@ -249,7 +253,7 @@ fn from_sway_one_window_opens_and_the_parent_returns() {
         elapsed < Duration::from_millis(1500),
         "the host waited for a 2 s window ({elapsed:?}): a key binding cannot block"
     );
-    assert!(wait_for(&log, Duration::from_secs(3)), "foot never ran");
+    assert!(wait_for_log(&log, Duration::from_secs(3)), "foot never ran");
     let recorded = std::fs::read_to_string(&log).unwrap();
     let lines: Vec<&str> = recorded.lines().collect();
     assert_eq!(lines[0], "--app-id=hayato-pick", "{recorded}");
