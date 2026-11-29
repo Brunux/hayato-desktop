@@ -272,10 +272,11 @@ and mute toggles, so switching where an app plays stays in one window.
 
 A saved screenshot goes to **`~/Pictures/Screenshots/<today>/`**, under the name
 grimshot generates (`2026-10-21T18-04-11.png`), which is the name the
-notification shows. Generated QR codes (**Make a QR code** or **Share QR** in
-Wi-Fi) save to the same daily folder (`qr-<timestamp>.png` or
-`wifi-qr-<timestamp>.png`) when you press **`s`** or **`Ctrl+S`**, and **`o`**
-opens the saved file or folder. The capture menu's last row opens that folder.
+notification shows. Generated QR codes (**Make a QR code**, or **Share QR** in
+Wi-Fi, which is **`Ctrl+S`** in the network list) save to the same daily folder
+(`qr-<timestamp>.png` or `wifi-qr-<timestamp>.png`) when you press **`s`** (or
+**`Ctrl+S`** in the QR window), **`Ctrl+Y`** (or **`c`**) copies the payload, and
+**`o`** (or **`Ctrl+O`**) opens the saved file or folder. The capture menu's last row opens that folder.
 
 Dictation (`Alt+Ctrl+X`) supports both **push-to-talk** and **hands-free**
 capture without ever stealing focus from the window where the text will be typed:

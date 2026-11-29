@@ -436,7 +436,7 @@ impl NetScreen {
                 actions.push(ActionItem::new("portal", "^P", "Sign in").glyph(Glyph::Globe));
             }
             if self.aps.iter().any(|a| a.in_use) {
-                actions.push(ActionItem::new("qr", "^Q", "Share QR").glyph(Glyph::Qr));
+                actions.push(ActionItem::new("qr", "^S", "Share QR").glyph(Glyph::Qr));
             }
             actions.push(ActionItem::new("vpn", "^V", "VPN").glyph(Glyph::Shield));
         } else {
@@ -541,12 +541,12 @@ impl NetScreen {
                     .notice()
                     .map(|n| n.text.clone())
                     .unwrap_or_else(|| {
-                        "s saves PNG \u{00b7} c copies payload \u{00b7} o opens folder".to_string()
+                        "s saves PNG \u{00b7} Ctrl+Y copies payload \u{00b7} o opens folder".to_string()
                     });
                 self.header = Header::new("Hayato").subtitle("Wi-Fi").status(status);
                 self.keybar = vec![
                     KeyHint::new("s", "save PNG"),
-                    KeyHint::new("c", "copy payload"),
+                    KeyHint::new("c/^Y", "copy payload"),
                     KeyHint::new("o", "open"),
                     KeyHint::new("Esc", "back to networks"),
                 ];
@@ -1105,7 +1105,10 @@ impl Screen for NetScreen {
                     self.sync_chrome();
                     Outcome::Consumed
                 }
-                KeyCode::Char('c' | 'C') if plain => {
+                KeyCode::Char('c' | 'C') | KeyCode::Char('y' | 'Y')
+                    if (plain && matches!(key.code, KeyCode::Char('c' | 'C')))
+                        || (ctrl && !alt && matches!(key.code, KeyCode::Char('y' | 'Y'))) =>
+                {
                     if let Ok(mut child) = Command::new("wl-copy")
                         .stdin(Stdio::piped())
                         .stdout(Stdio::null())
@@ -1191,7 +1194,9 @@ impl Screen for NetScreen {
                         KeyCode::Char('t') | KeyCode::Char('T') => {
                             return self.run_strip_action("toggle");
                         }
-                        KeyCode::Char('q') | KeyCode::Char('Q') => {
+                        // Sharing the network as a QR code is this screen's
+                        // Share (Ctrl+S); Ctrl+Q is the quit verb elsewhere.
+                        KeyCode::Char('s') | KeyCode::Char('S') => {
                             return self.run_strip_action("qr");
                         }
                         KeyCode::Char('p') | KeyCode::Char('P') => {
