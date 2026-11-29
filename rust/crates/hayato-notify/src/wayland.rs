@@ -264,6 +264,11 @@ impl WaylandState {
             qh,
             (),
         );
+        // D-005: dropping a proxy sends nothing, so without this request the
+        // compositor kept every pool (one `/tmp/#N (deleted)` fd and its
+        // mapping in sway) for each painted frame. The buffer keeps the memory
+        // alive until it is released; the pool itself is no longer needed.
+        pool.destroy();
 
         let mut data = vec![0u8; size];
         if let Some(mut pixmap) = tiny_skia::PixmapMut::from_bytes(&mut data, target_w, target_h) {
@@ -291,6 +296,8 @@ impl WaylandState {
             }
         }
         surface.set_input_region(Some(&region));
+        // The compositor copies the region on set_input_region; destroy ours.
+        region.destroy();
 
         surface.attach(Some(&buffer), 0, 0);
         surface.damage_buffer(0, 0, target_w as i32, target_h as i32);

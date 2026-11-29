@@ -3614,6 +3614,21 @@ if [ -z "$_declined" ]; then
 else
 	fail "declined daemon(s) running:$_declined (each is a package this port answered no to; it spends battery and nothing says why)"
 fi
+# The compositor's fd ceiling (D-005): every wl_shm pool a client never
+# destroys keeps one `/tmp/#N (deleted)` fd and its mapping inside sway, which
+# cannot be swapped. hayato-notify once leaked one per painted frame. A few
+# dozen are normal (each window's live buffers); hundreds mean a client leaks.
+_sway_pid=$(pgrep -xo sway 2>/dev/null || true)
+if [ -n "$_sway_pid" ] && [ -r "/proc/$_sway_pid/fd" ]; then
+	_shm=$(find "/proc/$_sway_pid/fd" -maxdepth 1 -lname '/tmp/#*' 2>/dev/null | wc -l)
+	_sway_rss=$(awk '/^VmRSS/ { print int($2 / 1024) }' "/proc/$_sway_pid/status" 2>/dev/null)
+	if [ "$_shm" -lt 200 ]; then
+		ok "sway holds $_shm anonymous shm pool fd(s), RSS ${_sway_rss:-?} MB (ceiling 200 fds)"
+	else
+		warn "sway holds $_shm anonymous shm pool fds (RSS ${_sway_rss:-?} MB): a client creates wl_shm pools and never destroys them"
+	fi
+fi
+
 # Cassette's Spotify Connect receiver (D-001): the LAN advert (mDNS + a TCP
 # listener on every interface) is opt-in. With no This Device credentials a
 # running Cassette, visible or hidden in the scratchpad, must hold no socket.

@@ -17,6 +17,11 @@ Rootfs assembly, bootloaders, image creation, and eMMC installers belong in `hay
   per call. Use `hayato_ui::reap::spawn_reaped` (or `hayato_music_core::spawn_reaped` /
   `hayato-filer`'s `tools::spawn_reaped`, which do the same where `hayato-ui` is not a
   dependency); `hayato_ui::reap`'s unit test proves the child leaves `/proc`.
+- **A Wayland client destroys what it creates** (`hayato-notify`): dropping a `wayland-client`
+  proxy sends no request, so a `wl_shm_pool` or `wl_region` made per frame stays alive in sway
+  (one `/tmp/#N (deleted)` fd and mapping each) until the client exits. Call `pool.destroy()`
+  after `create_buffer` and `region.destroy()` after `set_input_region`; `check-desktop.sh` warns
+  when sway holds 200 or more such fds.
 - Workspace crates under `rust/crates/`:
   - `hayato-cli`: `hayato` multi-call binary (`argv[0]` symlink dispatch + subcommands), `hayato greeter`
     (pure-Rust `greetd` Unix socket client + Sway/inline fallback).
