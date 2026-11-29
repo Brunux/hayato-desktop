@@ -38,14 +38,16 @@ fn open_in_files(path: &Path) {
     let Some(dir) = files_dir(path) else {
         return;
     };
-    let opened = Command::new("hayato-files")
-        .arg("--")
-        .arg(&dir)
-        .env_remove("HAYATO_UI")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
+    // The daemon lives for the session: a dropped Child would stay defunct.
+    let opened = hayato_ui::reap::spawn_reaped(
+        Command::new("hayato-files")
+            .arg("--")
+            .arg(&dir)
+            .env_remove("HAYATO_UI")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+    );
     if let Err(error) = opened {
         eprintln!(
             "hayato-notify: cannot open Files at {}: {error}",

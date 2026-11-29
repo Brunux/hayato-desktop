@@ -297,5 +297,5 @@ pub fn notify_track_change(track: &Track) {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    let _ = cmd.spawn();
+    let _ = crate::spawn_reaped(&mut cmd);
 }

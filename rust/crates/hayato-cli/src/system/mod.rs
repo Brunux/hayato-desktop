@@ -344,7 +344,7 @@ pub fn spawn_detached_argv(program: impl AsRef<std::ffi::OsStr>, args: &[&str]) 
             Ok(())
         });
     }
-    let _ = command.spawn();
+    let _ = hayato_ui::reap::spawn_reaped(&mut command);
 }
 
 /// Minimum terminal width (columns) for side-by-side dual-pane layouts.

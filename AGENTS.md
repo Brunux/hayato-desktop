@@ -12,6 +12,11 @@ Rootfs assembly, bootloaders, image creation, and eMMC installers belong in `hay
 - **Always pin builds/tests on 8-core ARM64 hosts (MT8192)**: use
   `taskset -c 4-7 cargo <build|clippy|test> --manifest-path rust/Cargo.toml -j 4` so efficiency cores
   0-3 stay responsive for Wayland. (Do **not** hardcode `taskset` in CI scripts running on 4 cores.)
+- **Never drop a `Child` in a long-lived process** (Cassette, `hayato-notify`, Filer, the
+  gamepad mapper): Rust does not reap it, so `let _ = cmd.spawn();` leaves a `<defunct>` entry
+  per call. Use `hayato_ui::reap::spawn_reaped` (or `hayato_music_core::spawn_reaped` /
+  `hayato-filer`'s `tools::spawn_reaped`, which do the same where `hayato-ui` is not a
+  dependency); `hayato_ui::reap`'s unit test proves the child leaves `/proc`.
 - Workspace crates under `rust/crates/`:
   - `hayato-cli`: `hayato` multi-call binary (`argv[0]` symlink dispatch + subcommands), `hayato greeter`
     (pure-Rust `greetd` Unix socket client + Sway/inline fallback).

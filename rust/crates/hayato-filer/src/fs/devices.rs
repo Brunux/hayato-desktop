@@ -251,12 +251,13 @@ fn busy_holder(mp: &Path) -> Option<String> {
 }
 
 fn signal_waybar_drives() {
-    let _ = Command::new("pkill")
-        .args(["-RTMIN+8", "-x", "waybar"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
+    let _ = crate::tools::spawn_reaped(
+        Command::new("pkill")
+            .args(["-RTMIN+8", "-x", "waybar"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+    );
 }
 
 #[cfg(test)]

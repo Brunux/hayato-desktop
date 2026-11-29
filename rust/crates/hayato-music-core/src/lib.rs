@@ -218,6 +218,19 @@ impl Default for CassetteConfig {
     }
 }
 
+/// `cmd.spawn()` whose child is waited for on its own thread. Cassette lives
+/// for the session, and Rust never reaps a dropped `Child`: every track card
+/// (`notify-send`) or browser hand-off would stay `<defunct>` until it quits.
+pub fn spawn_reaped(cmd: &mut std::process::Command) -> std::io::Result<()> {
+    let mut child = cmd.spawn()?;
+    let _ = std::thread::Builder::new()
+        .name("cassette-reap".into())
+        .spawn(move || {
+            let _ = child.wait();
+        });
+    Ok(())
+}
+
 pub fn config_dir() -> PathBuf {
     dirs::config_dir()
         .unwrap_or_else(|| dirs::home_dir().unwrap_or_default().join(".config"))

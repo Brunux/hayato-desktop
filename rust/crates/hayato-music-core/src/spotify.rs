@@ -121,12 +121,13 @@ pub fn login_pkce(client_id: &str) -> Result<SpotifyToken, String> {
     let state = &verifier[..16];
     let url = authorize_url(cid, &challenge, state);
 
-    let _ = Command::new("xdg-open")
-        .arg(&url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
+    let _ = crate::spawn_reaped(
+        Command::new("xdg-open")
+            .arg(&url)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+    );
 
     let deadline = SystemTime::now() + Duration::from_secs(120);
     let code = loop {
