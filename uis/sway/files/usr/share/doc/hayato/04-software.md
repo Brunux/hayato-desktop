@@ -794,7 +794,7 @@ fallback in `/etc/greetd/config.toml`, add `--tty` to
 Defaults for the boot greeter live in `/etc/hayato/greeter.toml` and can be
 configured interactively from **Settings → Login screen (Greeter)**, the root
 menu (`Greeter settings`), `hayato menu greeter`, or `hayato greeter settings`:
-the action buttons (`Preview`, `Reset defaults`, `Done`) sit at the top above
+the action buttons (`Preview` `Ctrl+P`, `Reset defaults` `Ctrl+U` with a confirm, `Done` `Esc`) sit at the top above
 the defaults summary and five core settings (`Follow user theme`, `Default theme`,
 `User pills`, `Clock format`, and `Power buttons`). The lock screen
 (`swaylock`) uses the theme's colours for its indicator ring and the theme's

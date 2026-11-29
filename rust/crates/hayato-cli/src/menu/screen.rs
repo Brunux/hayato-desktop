@@ -899,7 +899,7 @@ impl Answer {
             vec![("s", "stop"), ("Esc", "stop and close")]
         } else if self.state() == Some(TaskState::Done) {
             vec![
-                ("c", "copy"),
+                ("c/^Y", "copy"),
                 ("\u{2191}\u{2193}", "scroll"),
                 ("Esc", "close"),
             ]
@@ -968,7 +968,11 @@ impl Answer {
                     ESCAPE
                 })
             }
-            KeyCode::Char('c') if plain && self.state() == Some(TaskState::Done) => {
+            KeyCode::Char('c' | 'y')
+                if ((plain && key.code == KeyCode::Char('c'))
+                    || (ctrl && !alt && key.code == KeyCode::Char('y')))
+                    && self.state() == Some(TaskState::Done) =>
+            {
                 self.message = Some(match hayato_ui::card::copy_to_clipboard(&self.text()) {
                     Ok(()) => "Copied to the clipboard".to_string(),
                     Err(_) => "Could not copy: wl-copy did not take it".to_string(),

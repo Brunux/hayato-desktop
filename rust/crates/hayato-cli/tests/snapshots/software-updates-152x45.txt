@@ -42,4 +42,4 @@ Hayato · Software                                                              
 │                                                                             │ │                                                                      │
 │                                                                             │ │                                                                      │
 ╰─────────────────────────────────────────────────────────────────────────────╯ ╰──────────────────────────────────────────────────────────────────────╯
- [u]  update one   [U]  update all   [Ctrl+U]  refresh lists   [1-4/Tab]  view   [Esc]  back                                                            
+ [u]  update one   [U]  update all   [^U]  refresh lists   [1-4/Tab]  view   [Esc]  back                                                                

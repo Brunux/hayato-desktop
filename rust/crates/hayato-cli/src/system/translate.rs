@@ -299,7 +299,7 @@ impl TranslateScreen {
             header: Header::new("Hayato").subtitle("Translate Studio"),
             keybar: vec![
                 KeyHint::new("Enter", "set target"),
-                KeyHint::new("Ctrl+T", "translate clipboard"),
+                KeyHint::new("^T", "translate clipboard"),
                 KeyHint::new("type", "filter"),
                 KeyHint::new("Esc", "close"),
             ],
@@ -367,7 +367,7 @@ impl TranslateScreen {
     fn translate_clipboard_now(&mut self) {
         let text = self.clipboard_sample.trim();
         if text.is_empty() {
-            self.banner = Some(("Clipboard is empty — copy text first".into(), true));
+            self.banner = Some(("Clipboard is empty \u{00b7} copy text first".into(), true));
             return;
         }
         let target_name = name_of(&self.current);

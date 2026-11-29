@@ -231,8 +231,8 @@ impl CleanScreen {
             keybar: vec![
                 KeyHint::new("Enter", "clean item"),
                 KeyHint::new("Tab", "actions"),
-                KeyHint::new("Ctrl+A", "clean all safe"),
-                KeyHint::new("Ctrl+R", "rescan"),
+                KeyHint::new("^A", "clean all safe"),
+                KeyHint::new("^R", "rescan"),
                 KeyHint::new("Esc", "back"),
             ],
             rows_height: Cell::new(16),

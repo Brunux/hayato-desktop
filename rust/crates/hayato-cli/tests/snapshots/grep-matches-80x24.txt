@@ -21,4 +21,4 @@ Hayato · Search inside files · line                                   2 matche
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- [Enter]  open at the line   [Ctrl+N]  new search   [Esc]  back
+ [Enter]  open at the line   [^N]  new search   [Esc]  back

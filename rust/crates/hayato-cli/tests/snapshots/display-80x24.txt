@@ -21,4 +21,4 @@ Hayato · Display Studio                       eDP-1 + DP-1 · right of the pane
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- [←→]  adjust   [↑↓]  select   [Ctrl+S]  apply & save   …          [Esc]  close 
+ [←→]  adjust   [↑↓]  select   [^S]  apply & save   [^R]  refresh   [Esc]  close

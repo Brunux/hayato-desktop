@@ -23,8 +23,10 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 /// What a button does. The navigation actions are the keys every framework
-/// window reads; the last three are Alt combinations, because a bare letter
-/// would type into another screen's filter.
+/// window reads; the last three are the unbound keysyms `F21`-`F23`
+/// ([`Action::pad_keysym`]), never a bare letter (it would type into another
+/// screen's filter) and never an `Alt` chord (Sway owns `Alt`). Today only the
+/// Games library reads them; the other windows ignore `F21`-`F23`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Action {

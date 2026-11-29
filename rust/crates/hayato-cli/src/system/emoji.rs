@@ -54,7 +54,7 @@ impl EmojiScreen {
             header: Header::new("Hayato").subtitle("Emoji"),
             keybar: vec![
                 KeyHint::new("Enter", "insert at cursor"),
-                KeyHint::new("Ctrl+Y", "copy only"),
+                KeyHint::new("^Y", "copy only"),
                 KeyHint::new("type", "filter"),
                 KeyHint::new("Esc", "close"),
             ],

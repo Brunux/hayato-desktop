@@ -86,7 +86,7 @@ impl ColourScreen {
             header: Header::new("Hayato").subtitle("Colour"),
             keybar: vec![
                 KeyHint::new("Enter", "copy hex"),
-                KeyHint::new("Ctrl+P", "pick pixel"),
+                KeyHint::new("^P", "pick pixel"),
                 KeyHint::new("Tab", "actions"),
                 KeyHint::new("Esc", "back"),
             ],

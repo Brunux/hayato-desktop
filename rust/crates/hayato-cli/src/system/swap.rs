@@ -436,7 +436,7 @@ fn questions(found: &[Disk]) -> Vec<Question> {
     vec![
         Question::choose(
             "Which disk?",
-            "Enter picks how much swap · only removable disks with nothing mounted are listed",
+            "Enter picks how much swap · only removable drives with nothing mounted are listed",
             rows,
             keys,
         ),
@@ -921,10 +921,10 @@ fn create(
         let mut empty_picker = Picker::new(
             "Auxiliary swap",
             vec![Question::choose(
-                "No removable disks available",
+                "No removable drives available",
                 disk::NOTHING,
                 vec![row(
-                    "Rescan removable disks",
+                    "Rescan removable drives",
                     "plug in an unmounted USB stick or SD card and press Enter",
                     Glyph::Sync,
                 )],

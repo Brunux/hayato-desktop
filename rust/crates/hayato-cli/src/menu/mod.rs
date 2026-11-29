@@ -396,6 +396,23 @@ mod tests {
     }
 
     #[test]
+    fn the_bars_click_only_functions_are_in_the_palette() {
+        // A keyboard or touch user reaches what the bar's clicks do: the
+        // system monitor (custom/sysmon) and the layout cycle (keyboard pill).
+        let keys: Vec<&str> = table::PALETTE_EXTRA.iter().map(|i| i.key).collect();
+        assert!(keys.contains(&"sysmon"));
+        assert!(keys.contains(&"layout-next"));
+        let all: Vec<&str> = table::ROOT
+            .iter()
+            .chain(table::PALETTE_EXTRA)
+            .map(|i| i.key)
+            .collect();
+        for key in &all {
+            assert_eq!(all.iter().filter(|k| *k == key).count(), 1, "{key} twice");
+        }
+    }
+
+    #[test]
     fn the_root_menu_keeps_every_bar_menu_row() {
         // Every legacy bar-menu key remains reachable in ROOT or PALETTE_EXTRA,
         // and ROOT itself stays focused with zero duplicate/overlapping entries.

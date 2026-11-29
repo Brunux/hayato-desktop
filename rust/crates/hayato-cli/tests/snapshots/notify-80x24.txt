@@ -1,7 +1,7 @@
 Hayato · Notifications                                                          
 ────────────────────────────────────────────────────────────────────────────────
 ╭ History ─────────────────────────────────────────────────────────────────────╮
-│  ^D   DND: OFF   ^R   Restore   ^X   Clear (0)              [Tab] actions │
+│  ^D   DND: OFF   ^Z   Restore   ^X   Clear (0)              [Tab] actions │
 │                                                                              │
 │  Notification history is empty · Tab focuses actions · Esc backs out        │
 │                                                                              │
@@ -21,4 +21,4 @@ Hayato · Notifications
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- [Enter]  copy notification   [Ctrl+D]  DND   [Ctrl+X]  dismiss all [Esc]  back 
+ [Enter]  copy notification   [^D]  DND   [^X]  dismiss all   …     [Esc]  back 

@@ -143,7 +143,7 @@ impl KillScreen {
             header: Header::new("Hayato").subtitle("Processes"),
             keybar: vec![
                 KeyHint::new("Enter", "send SIGTERM"),
-                KeyHint::new("Ctrl+R", "refresh"),
+                KeyHint::new("^R", "refresh"),
                 KeyHint::new("Tab", "actions"),
                 KeyHint::new("Esc", "back"),
             ],

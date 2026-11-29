@@ -1074,7 +1074,7 @@ impl TaskView {
         }
         if self.task.state == TaskState::Failed {
             hints.push(KeyHint::new("l", "log"));
-            hints.push(KeyHint::new("c", "copy error"));
+            hints.push(KeyHint::new("c/^Y", "copy error"));
         }
         if !self.task.log.following() {
             hints.push(KeyHint::new("\u{2191}\u{2193}", "scroll"));
@@ -1332,7 +1332,12 @@ impl Screen for TaskView {
 
         // The failure's own words, on the clipboard: the reason a person opens
         // a failed task is usually to paste it somewhere.
-        if plain && self.task.state == TaskState::Failed && key.code == KeyCode::Char('c') {
+        let ctrl_y = key.modifiers.contains(KeyModifiers::CONTROL)
+            && !key.modifiers.contains(KeyModifiers::ALT)
+            && key.code == KeyCode::Char('y');
+        if self.task.state == TaskState::Failed
+            && ((plain && key.code == KeyCode::Char('c')) || ctrl_y)
+        {
             let text = self
                 .task
                 .error_line

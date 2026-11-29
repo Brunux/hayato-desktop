@@ -927,7 +927,7 @@ impl SoftwareScreen {
             Phase::Tab(Tab::Updates) => vec![
                 KeyHint::new("u", "update one"),
                 KeyHint::new("U", "update all"),
-                KeyHint::new("Ctrl+U", "refresh lists"),
+                KeyHint::new("^U", "refresh lists"),
                 KeyHint::new("1-4/Tab", "view"),
                 KeyHint::new("Esc", "back"),
             ],

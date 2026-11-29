@@ -29,7 +29,7 @@ the arrows, Enter and Escape into the focused `hayato-*` window with `wtype`.
 The game library is one of those windows, so its tabs are **← / →**, its list
 is **↑ / ↓**, and the manual it opens with **Ctrl+M** (or **Y**) scrolls with the
 same arrows. X, Y and L1 are sent as **F21**, **F22** and **F23** (matching **Ctrl+O**,
-**Ctrl+M** and **Ctrl+R** inside Games): bare letters type into filters, and `Alt` belongs
+**Ctrl+M** and **Ctrl+G** inside Games): bare letters type into filters, and `Alt` belongs
 to Sway.
 Every button can be reassigned in **Settings → Input → Controller** (or **`Ctrl+O` →
 Controller** in the game library). The screen shows the pad it found, or
@@ -161,6 +161,32 @@ file to attach to a bug report. `04-software.md` § *Your profile, on a stick*
 has what is inside, what is deliberately not, and the command to do it from a
 terminal (or over ssh).
 
+## Keys inside every window
+
+Every Hayato window answers the same keys for the same verb. The key bar at the
+bottom writes a Ctrl chord as `^X` (`^Y` is **Ctrl+Y**); this manual writes it
+out.
+
+| Keys | Does |
+|---|---|
+| Esc | one step back: clear the filter, leave the sub-view, then close the window |
+| Ctrl+C | cancel and close the window (it never copies) |
+| Ctrl+Y | copy (a bare `c` also copies on detail views such as About, QR and Lens; on a copy picker such as Clipboard or Emoji, Enter copies) |
+| Ctrl+S | share (save, inside a form) |
+| Ctrl+R | refresh or rescan, and nothing else |
+| Tab | the row's actions, or the action strip |
+| Del | delete the item |
+| type | filter the list |
+
+The exceptions are named where they live: in the Files window (`Alt+Shift+F`)
+`Ctrl+C` copies files, as in every GTK program, `Ctrl+Y` copies their path, and
+Esc clears the filter, then the selection, without closing the window; a web
+game swallows Esc, so `Ctrl+Q` leaves it. Keys that moved in v0.7.x:
+Notifications **Restore** is `Ctrl+Z`, Greeter settings **Reset defaults** is
+`Ctrl+U`, the VPN form's **reveal** is `Ctrl+T`, Wi-Fi **Share QR** is `Ctrl+S`,
+Connect's **pairing QR** is `Ctrl+K`, and in Games the folder is `Ctrl+G`,
+favourite `Ctrl+B` and rescan `Ctrl+R`.
+
 ## Panels, lock and power
 
 These are the bar's panels and session controls on the keyboard:
@@ -272,10 +298,11 @@ and mute toggles, so switching where an app plays stays in one window.
 
 A saved screenshot goes to **`~/Pictures/Screenshots/<today>/`**, under the name
 grimshot generates (`2026-10-21T18-04-11.png`), which is the name the
-notification shows. Generated QR codes (**Make a QR code** or **Share QR** in
-Wi-Fi) save to the same daily folder (`qr-<timestamp>.png` or
-`wifi-qr-<timestamp>.png`) when you press **`s`** or **`Ctrl+S`**, and **`o`**
-opens the saved file or folder. The capture menu's last row opens that folder.
+notification shows. Generated QR codes (**Make a QR code**, or **Share QR** in
+Wi-Fi, which is **`Ctrl+S`** in the network list) save to the same daily folder
+(`qr-<timestamp>.png` or `wifi-qr-<timestamp>.png`) when you press **`s`** (or
+**`Ctrl+S`** in the QR window), **`Ctrl+Y`** (or **`c`**) copies the payload, and
+**`o`** (or **`Ctrl+O`**) opens the saved file or folder. The capture menu's last row opens that folder.
 
 Dictation (`Alt+Ctrl+X`) supports both **push-to-talk** and **hands-free**
 capture without ever stealing focus from the window where the text will be typed:

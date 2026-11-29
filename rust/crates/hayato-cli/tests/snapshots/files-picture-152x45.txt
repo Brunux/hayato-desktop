@@ -42,4 +42,4 @@ Hayato · Files · ~                                                            
 │                                                                                 ││  modified 2026-10-01 HH:MM                                        │
 │                                                                                 ││  rw-r--r--                                                        │
 ╰─────────────────────────────────────────────────────────────────────────────────╯╰───────────────────────────────────────────────────────────────────╯
- [Enter]  open   [Tab]  actions   [Bksp]  up   [Ctrl+H]  dotfiles   [Esc]  close
+ [Enter]  open   [Tab]  actions   [Bksp]  up   [^H]  dotfiles   [Esc]  close

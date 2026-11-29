@@ -80,7 +80,7 @@ impl MediaScreen {
             header: Header::new("Hayato").subtitle("Media"),
             keybar: vec![
                 KeyHint::new("Enter", "act"),
-                KeyHint::new("Ctrl+R", "refresh"),
+                KeyHint::new("^R", "refresh"),
                 KeyHint::new("Esc", "close"),
             ],
             rows_height: Cell::new(20),

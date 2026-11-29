@@ -21,4 +21,4 @@ Hayato · Files fd is missing (package fd-find): there is nothing to search with
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- [Enter]  open   [Tab]  actions   [Bksp]  up   [Ctrl+H]  dotfiles   [Esc]  close
+ [Enter]  open   [Tab]  actions   [Bksp]  up   [^H]  dotfiles   [Esc]  close

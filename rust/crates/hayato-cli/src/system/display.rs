@@ -935,31 +935,31 @@ impl DisplayScreen {
                         KeyHint::new("1-4", "preset"),
                         KeyHint::new("←→", "adjust"),
                         KeyHint::new("↑↓", "select"),
-                        KeyHint::new("Ctrl+S", "save"),
+                        KeyHint::new("^S", "save"),
                     ]
                 } else {
                     vec![
                         KeyHint::new("←→", "adjust"),
                         KeyHint::new("↑↓", "select"),
-                        KeyHint::new("Ctrl+S", "apply & save"),
+                        KeyHint::new("^S", "apply & save"),
                     ]
                 };
                 if self.is_dirty() {
-                    hints.push(KeyHint::new("Ctrl+Z", "discard"));
+                    hints.push(KeyHint::new("^Z", "discard"));
                 }
-                hints.push(KeyHint::new("Ctrl+R", "refresh"));
+                hints.push(KeyHint::new("^R", "refresh"));
                 hints.push(KeyHint::new("Esc", "close"));
                 hints
             }
             DisplayPhase::PanelOff => vec![
                 KeyHint::new("Enter", "enable"),
                 KeyHint::new("↑↓", "select"),
-                KeyHint::new("Ctrl+R", "refresh"),
+                KeyHint::new("^R", "refresh"),
                 KeyHint::new("Esc", "close"),
             ],
             DisplayPhase::SinglePanel => vec![
                 KeyHint::new("Enter", "open wdisplays"),
-                KeyHint::new("Ctrl+R", "refresh"),
+                KeyHint::new("^R", "refresh"),
                 KeyHint::new("Esc", "close"),
             ],
         };

@@ -76,7 +76,9 @@ question to the list, from the list to the menu) before it closes anything.
 
 **The command palette** (`hayato menu palette`) is the same window over every
 row the menu has, plus the commands that need no question: one row per theme
-(*Theme: Nord* sets it), *Next theme* and *Next wallpaper*. Its prompt says so
+(*Theme: Nord* sets it), *Next theme* and *Next wallpaper*, and the two things the
+bar otherwise only does on a click: *System monitor* (`btop`) and *Next keyboard
+layout*. Its prompt says so
 (*type a command, theme or setting*), and it uses the same headings, so the
 themes sit under *System* instead of after it. The top right counts entries
 rather than commands (`72 entries`). Typing ranks it the same way. The

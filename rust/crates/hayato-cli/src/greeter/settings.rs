@@ -166,7 +166,7 @@ impl GreeterSettingsScreen {
         };
         let strip = ActionStrip::new(vec![
             ActionItem::new("preview", "^P", strip_preview_label).glyph(Glyph::Eye),
-            ActionItem::new("reset", "^R", "Reset defaults").glyph(Glyph::Undo),
+            ActionItem::new("reset", "^U", "Reset defaults").glyph(Glyph::Undo),
             ActionItem::new("done", "Esc", strip_done_label).glyph(Glyph::Check),
         ]);
 
@@ -985,7 +985,8 @@ impl Screen for GreeterSettingsScreen {
                 if ctrl && matches!(key.code, KeyCode::Char('p' | 'P')) {
                     return self.trigger_strip_action("preview");
                 }
-                if ctrl && matches!(key.code, KeyCode::Char('r' | 'R')) {
+                // Reset is destructive, so it is not Ctrl+R (refresh everywhere).
+                if ctrl && matches!(key.code, KeyCode::Char('u' | 'U')) {
                     return self.trigger_strip_action("reset");
                 }
                 if self.focus == Focus::Strip {
@@ -1247,7 +1248,7 @@ mod tests {
         );
 
         scr.key(
-            KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL),
+            KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
             &design,
         );
         assert_eq!(scr.mode, SettingsMode::ConfirmReset { confirm_yes: false });
@@ -1259,7 +1260,7 @@ mod tests {
 
         // Confirm reset -> restores defaults.
         scr.key(
-            KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL),
+            KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
             &design,
         );
         scr.key(key(KeyCode::Right), &design);

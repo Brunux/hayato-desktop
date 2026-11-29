@@ -42,4 +42,4 @@ Hayato · Search inside files
 
 
 
- [Ctrl+I]  install ripgrep   [Esc]  close
+ [^I]  install ripgrep   [Esc]  close

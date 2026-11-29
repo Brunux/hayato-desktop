@@ -37,7 +37,7 @@ Hayato surface (`hayato theme set` re-themes it in place over SIGUSR1).
 | `Ctrl+Z` | undo the last rename, move, trash, copy or folder creation |
 | `F2` | rename |
 | `Delete` | move to Trash (`Shift+Delete` deletes for good) |
-| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | copy / cut / paste files |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | copy / cut / paste files (the GTK clipboard convention: the one window where `Ctrl+C` copies) |
 | `Ctrl+H` | show hidden files |
 | `Ctrl+A` | select all |
 | `Ctrl+T` / `Ctrl+W` | new tab / close tab (`Ctrl+Tab` / `Ctrl+PgUp` / `Ctrl+PgDn` cycle) |
@@ -47,8 +47,9 @@ Hayato surface (`hayato theme set` re-themes it in place over SIGUSR1).
 | `Ctrl+R` / `F5` | reload (folders also refresh themselves) |
 | `Ctrl+Shift+N` | new folder |
 | `Ctrl+Shift+T` | terminal in this folder |
-| `Ctrl+Shift+C` | copy the path(s) |
+| `Ctrl+Y` / `Ctrl+Shift+C` | copy the path(s) |
 | `Ctrl+Shift+S` | share the selection through Hayato Share |
+| `Esc` | clear a visible filter, then the selection (it does not close the window) |
 | `Ctrl+Q` | close the window |
 
 Middle-click opens a folder in a new tab; right-click anywhere for the context

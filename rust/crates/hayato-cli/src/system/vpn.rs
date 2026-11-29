@@ -1539,20 +1539,20 @@ impl VpnScreen {
                 self.keybar = match form.protocol {
                     FormProtocol::WireGuard => vec![
                         KeyHint::new("Tab/\u{2191}\u{2193}", "field"),
-                        KeyHint::new("Ctrl+S", "save"),
-                        KeyHint::new("Ctrl+G", "genkey"),
-                        KeyHint::new("Ctrl+Y", "copy pub"),
-                        KeyHint::new("Ctrl+O", "browse"),
-                        KeyHint::new("Ctrl+V", "paste"),
-                        KeyHint::new("Ctrl+R", "reveal"),
+                        KeyHint::new("^S", "save"),
+                        KeyHint::new("^G", "genkey"),
+                        KeyHint::new("^Y", "copy pub"),
+                        KeyHint::new("^O", "browse"),
+                        KeyHint::new("^V", "paste"),
+                        KeyHint::new("^T", "reveal"),
                         KeyHint::new("Esc", "cancel"),
                     ],
                     FormProtocol::OpenVpn => vec![
                         KeyHint::new("Tab/\u{2191}\u{2193}", "field"),
-                        KeyHint::new("Ctrl+S", "save"),
-                        KeyHint::new("Ctrl+O", "browse"),
-                        KeyHint::new("Ctrl+V", "paste"),
-                        KeyHint::new("Ctrl+R", "reveal"),
+                        KeyHint::new("^S", "save"),
+                        KeyHint::new("^O", "browse"),
+                        KeyHint::new("^V", "paste"),
+                        KeyHint::new("^T", "reveal"),
                         KeyHint::new("Esc", "cancel"),
                     ],
                 };
@@ -1656,7 +1656,7 @@ impl VpnScreen {
 
     fn open_paste_form(&mut self) {
         let Some(clip) = clipboard_paste() else {
-            self.banner = Some("Clipboard is empty (copy a .conf or .ovpn first)".to_string());
+            self.banner = Some("Clipboard is empty \u{00b7} copy a .conf or .ovpn first".to_string());
             return;
         };
         let mut form = TunnelForm::new_blank(FormProtocol::WireGuard);
@@ -2258,7 +2258,7 @@ impl VpnScreen {
                     "Password",
                     FormFocus::OvpnPassword,
                     &form.ovpn_password,
-                    "optional (Ctrl+R reveal)",
+                    "optional (Ctrl+T reveal)",
                     None,
                 );
                 y += gap;
@@ -2614,7 +2614,9 @@ impl Screen for VpnScreen {
                         }
                         return Outcome::Consumed;
                     }
-                    KeyCode::Char('r') | KeyCode::Char('R') => {
+                    // Show/hide the secret. Not Ctrl+R, which is refresh
+                    // everywhere; Ctrl+U/W/A/E are the input's own edit keys.
+                    KeyCode::Char('t') | KeyCode::Char('T') => {
                         match form.protocol {
                             FormProtocol::WireGuard => {
                                 let m = !form.private_key.is_masked();

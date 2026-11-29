@@ -184,7 +184,7 @@ fn make_section_strip(active: ConnectSection) -> ActionStrip {
         ActionItem::new("transfer", "2", "Transfer").glyph(Glyph::Sync),
         ActionItem::new("remote", "3", "Remote").glyph(Glyph::Play),
         ActionItem::new("alerts", "4", "Alerts").glyph(Glyph::Bell),
-        ActionItem::new("qr", "^Q", "Pair QR").glyph(Glyph::Qr),
+        ActionItem::new("qr", "^K", "Pair QR").glyph(Glyph::Qr),
     ])
     .with_active(Some(active.index()))
 }
@@ -547,7 +547,7 @@ impl ConnectScreen {
                     Row::new("Show Pairing QR (HTTPS)")
                         .glyph(Glyph::Qr)
                         .detail("connect a phone browser on this Wi-Fi")
-                        .value("Ctrl+Q"),
+                        .value("Ctrl+K"),
                 );
                 actions.push(Some(RowAction::ShowPairQr));
 
@@ -936,10 +936,10 @@ impl ConnectScreen {
                 let mut hints = vec![
                     KeyHint::new("1-4", "section"),
                     KeyHint::new("Tab", "strip"),
-                    KeyHint::new("Ctrl+Q", "QR"),
-                    KeyHint::new("Ctrl+S", "send"),
-                    KeyHint::new("Ctrl+V", "clip"),
-                    KeyHint::new("Ctrl+L", "link"),
+                    KeyHint::new("^K", "pair QR"),
+                    KeyHint::new("^S", "send"),
+                    KeyHint::new("^V", "clip"),
+                    KeyHint::new("^L", "link"),
                 ];
                 if *section == ConnectSection::Overview {
                     hints.push(KeyHint::new("d", "unpair"));
@@ -951,7 +951,7 @@ impl ConnectScreen {
                 hints
             }
             ConnectPhase::PairQr { .. } => {
-                vec![KeyHint::new("c", "copy URL"), KeyHint::new("Esc", "back")]
+                vec![KeyHint::new("c/^Y", "copy URL"), KeyHint::new("Esc", "back")]
             }
             ConnectPhase::ComposePush { .. } => {
                 vec![KeyHint::new("Enter", "send"), KeyHint::new("Esc", "cancel")]
@@ -1010,7 +1010,7 @@ impl ConnectScreen {
                         Err(e) => self.status_line = e,
                     }
                 } else {
-                    self.status_line = "Clipboard empty — copy text first".to_string();
+                    self.status_line = "Clipboard is empty \u{00b7} copy text first".to_string();
                 }
             }
             RowAction::UnpairDevice { id, label } => {
@@ -1230,7 +1230,7 @@ impl ConnectScreen {
 
     fn push_clipboard_now(&mut self) {
         let Some(text) = read_clip_text() else {
-            self.status_line = "Clipboard is empty — copy text first".to_string();
+            self.status_line = "Clipboard is empty \u{00b7} copy text first".to_string();
             return;
         };
         if let Some(srv) = &self.server {
@@ -1384,7 +1384,7 @@ impl ConnectScreen {
                 qr_area,
                 design,
                 qr,
-                "Press Ctrl+Q for full pairing QR",
+                "Press Ctrl+K for full pairing QR",
             );
             y = qr_bottom + 1;
         }
@@ -1418,7 +1418,7 @@ impl ConnectScreen {
             let ghost_style = Style::default()
                 .fg(design.color(ColorRole::Text))
                 .bg(design.color(ColorRole::SurfaceAlt));
-            let b1 = " ^Q Full QR ";
+            let b1 = " ^K Full QR ";
             let b2 = " Copy URL ";
             let mut cx = inner.x;
             let mut rects = [Rect::default(); 2];
@@ -1704,6 +1704,9 @@ impl Screen for ConnectScreen {
                 KeyCode::Char('c') if !ctrl => {
                     self.copy_pair_url();
                 }
+                KeyCode::Char('y') if ctrl => {
+                    self.copy_pair_url();
+                }
                 _ => {}
             }
             return Outcome::Consumed;
@@ -1729,7 +1732,9 @@ impl Screen for ConnectScreen {
         // Workspace global Ctrl shortcuts
         if ctrl {
             match key.code {
-                KeyCode::Char('q' | 'Q') => {
+                // Pairing QR: Ctrl+K, because Ctrl+Q is the quit verb in the
+                // windows that have one (Files, Games).
+                KeyCode::Char('k' | 'K') => {
                     self.open_pair_qr();
                     return Outcome::Consumed;
                 }
@@ -2125,7 +2130,7 @@ mod tests {
 
         // PairQr modal + copy feedback
         screen.key(
-            KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL),
+            KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL),
             &Design::solarized(),
         );
         assert_eq!(screen.phase(), Some("connect.pair_qr"));
@@ -2198,7 +2203,7 @@ mod tests {
         // Body size inside a 1220x800 (`hayato-wide`) foot window (~134x39 minus 4 chrome rows).
         let view = render(&mut screen, 134, 35);
         assert!(
-            !view.contains("Press Ctrl+Q for full pairing QR"),
+            !view.contains("Press Ctrl+K for full pairing QR"),
             "QR should render inline on opening at Shape::Wide size:\n{view}"
         );
         assert!(

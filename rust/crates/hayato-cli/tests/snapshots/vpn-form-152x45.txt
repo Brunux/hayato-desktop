@@ -42,4 +42,4 @@ Hayato · VPN                                                                   
 │                                                                             │ │                                                                      │
 │                                                                             │ │                                                                      │
 ╰─────────────────────────────────────────────────────────────────────────────╯ ╰──────────────────────────────────────────────────────────────────────╯
- [Tab/↑↓]  field   [Ctrl+S]  save   [Ctrl+G]  genkey   [Ctrl+Y]  copy pub   [Ctrl+O]  browse   [Ctrl+V]  paste   [Ctrl+R]  reveal   [Esc]  cancel       
+ [Tab/↑↓]  field   [^S]  save   [^G]  genkey   [^Y]  copy pub   [^O]  browse   [^V]  paste   [^T]  reveal   [Esc]  cancel                               

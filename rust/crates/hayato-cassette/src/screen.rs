@@ -2929,7 +2929,7 @@ impl CassetteScreen {
             ctx.buf,
             ctx.area,
             ctx.design,
-            Some("CASSETTE // MINI"),
+            Some("Now playing"),
             true,
         );
         // Clickable Device Pill on Mini HUD top-right border
@@ -3584,7 +3584,7 @@ impl Screen for CassetteScreen {
                 ctx.buf,
                 modal_rect,
                 ctx.design,
-                Some("AUDIO OUTPUT // SPOTIFY CONNECT"),
+                Some("Audio output"),
                 true,
             );
             if inner.height >= 6 {
@@ -3638,7 +3638,7 @@ impl Screen for CassetteScreen {
                 ctx.buf,
                 ctx.area,
                 ctx.design,
-                Some("CASSETTE // KEYMAP"),
+                Some("Keymap"),
                 true,
             );
             const LINES: &[&str] = &[
@@ -3668,7 +3668,7 @@ impl Screen for CassetteScreen {
             return;
         }
         if let CassettePhase::Palette(list) = &mut self.phase {
-            let inner = draw_card(ctx.buf, ctx.area, ctx.design, Some("COMMAND PALETTE"), true);
+            let inner = draw_card(ctx.buf, ctx.area, ctx.design, Some("Command palette"), true);
             hits.modal_list = inner;
             self.rows_height.set(inner.height);
             list.render(inner, ctx.buf, ctx.design, true);
@@ -3680,7 +3680,7 @@ impl Screen for CassetteScreen {
                 ctx.buf,
                 ctx.area,
                 ctx.design,
-                Some("SPOTIFY DEVELOPER CLIENT ID"),
+                Some("Spotify developer client ID"),
                 true,
             );
             if inner.height >= 4 {
@@ -3750,7 +3750,7 @@ impl Screen for CassetteScreen {
                 ctx.buf,
                 mid_rect,
                 ctx.design,
-                Some("YOUR LIBRARY // [f] FILTER"),
+                Some("Your library \u{00b7} f filter"),
                 true,
             );
             hits.sidebar_list = inner;
@@ -3766,7 +3766,7 @@ impl Screen for CassetteScreen {
                 ctx.buf,
                 sb_rect,
                 ctx.design,
-                Some("YOUR LIBRARY"),
+                Some("Your library"),
                 self.focus == Focus::Sidebar,
             );
             if sb_inner.height >= 1 {
@@ -3868,7 +3868,7 @@ impl Screen for CassetteScreen {
                     ctx.buf,
                     main_rect,
                     ctx.design,
-                    Some("SETTINGS // PROVIDERS & AUDIO"),
+                    Some("Providers and audio"),
                     self.focus == Focus::Main,
                 );
                 hits.main_list = inner;
