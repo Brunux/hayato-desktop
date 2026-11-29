@@ -451,6 +451,15 @@ fn copy_recursive_with(
         }
         return Ok(());
     }
+    if !meta.is_file() {
+        // A FIFO, socket or device node: opening it can block forever (a FIFO
+        // with no writer) or read without end (a device). Say so and stop
+        // before a move deletes the source (C-011).
+        return Err(format!(
+            "{} is not a regular file (FIFO, socket or device) and was not copied",
+            src.display()
+        ));
+    }
     if let Some(tr) = tracker.as_deref_mut() {
         tr.current_name = display_name(src);
         tr.emit_if_due(false);
@@ -473,6 +482,19 @@ fn copy_recursive_with(
             tr.emit_if_due(false);
         }
     }
+    // The copy reaches the disk before a move removes the source: a USB stick
+    // pulled right after a move must not lose the only copy (C-011).
+    writer
+        .sync_all()
+        .map_err(|e| format!("{}: {e}", dst.display()))?;
+    let mut times = fs::FileTimes::new();
+    if let Ok(modified) = meta.modified() {
+        times = times.set_modified(modified);
+    }
+    if let Ok(accessed) = meta.accessed() {
+        times = times.set_accessed(accessed);
+    }
+    let _ = writer.set_times(times);
     let _ = fs::set_permissions(dst, meta.permissions());
     Ok(())
 }
@@ -480,6 +502,41 @@ fn copy_recursive_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_copy_keeps_the_mtime_and_a_fifo_is_refused_not_hung() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("a.txt");
+        fs::write(&src, b"hello").unwrap();
+        let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+        fs::File::options()
+            .write(true)
+            .open(&src)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        let dst = dir.path().join("b.txt");
+        copy_recursive(&src, &dst, &AtomicBool::new(false)).unwrap();
+        assert_eq!(fs::read(&dst).unwrap(), b"hello");
+        assert_eq!(fs::metadata(&dst).unwrap().modified().unwrap(), old);
+
+        let folder = dir.path().join("folder");
+        fs::create_dir(&folder).unwrap();
+        let fifo = folder.join("pipe");
+        let c_path = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
+        let moved = dir.path().join("moved");
+        let error = move_item_simple_copy(&folder, &moved).unwrap_err();
+        assert!(error.contains("not a regular file"), "{error}");
+        assert!(fifo.exists(), "a refused move keeps the source");
+    }
+
+    /// The copy-then-delete half of a move, which a same-filesystem rename
+    /// would otherwise skip in a test.
+    fn move_item_simple_copy(src: &Path, dst: &Path) -> Result<(), String> {
+        copy_recursive(src, dst, &AtomicBool::new(false))?;
+        remove_path(src)
+    }
 
     #[test]
     fn unique_dest_adds_numeric_suffix() {
