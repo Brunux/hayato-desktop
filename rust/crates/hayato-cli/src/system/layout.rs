@@ -115,8 +115,9 @@ fn persist_layout(drop_in: &std::path::Path, code: &str) -> Result<(), String> {
          # Delete this file to go back to whatever the system configuration sets.\n\
          input \"type:keyboard\" xkb_layout \"{code}\"\n"
     );
-    hayato_theme::store::write_atomic(drop_in, &content)
-        .map_err(|error| format!("the layout is live but was not saved for the next login: {error}"))
+    hayato_theme::store::write_atomic(drop_in, &content).map_err(|error| {
+        format!("the layout is live but was not saved for the next login: {error}")
+    })
 }
 
 /// Interactive `hayato menu layout`.
