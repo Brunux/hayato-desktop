@@ -262,8 +262,10 @@ Hayato.back()            // the same
 Hayato.exitCombo = false // a game where Select+Start is a move
 ```
 
-`Ctrl+Q` and **Select+Start** (held 600 ms) leave a game; the TUI library
-reopens when the host exits. The window is fullscreen, so a game should use
+`Ctrl+Q` and **Select+Start** (held 600 ms) leave a game; **Escape** belongs to
+the game here, unlike RetroArch. The library's detail card says which way out
+the selected game takes before you press Enter, and the TUI library reopens
+when the host exits. The window is fullscreen, so a game should use
 `100vw`/`100vh`, `overscroll-behavior: none` and `touch-action: none`; the
 sample `Snake` in `/usr/share/hayato/games/web/snake/` is a complete template
 (canvas, keyboard, gamepad, touch, a high score in `localStorage`).

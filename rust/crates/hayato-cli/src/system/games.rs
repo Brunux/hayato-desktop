@@ -540,7 +540,7 @@ impl GamesScreen {
         let cursor = self.list.cursor();
         let count = self.list.visible_len();
         if count == 0 {
-            let hint = "Put a ROM in ~/Games and press s";
+            let hint = "Put a ROM in ~/Games and press Ctrl+R";
             let y = area.y + area.height / 2;
             buf.set_string(
                 area.x,
@@ -650,7 +650,7 @@ impl GamesScreen {
             height: area.height.saturating_sub(2),
         };
         let Some(game) = game else {
-            let hint = "Put a ROM in ~/Games and press s";
+            let hint = "Put a ROM in ~/Games and press Ctrl+R";
             let y = inner.y + inner.height / 2;
             buf.set_string(
                 inner.x,
@@ -709,9 +709,13 @@ impl GamesScreen {
         }
         badges.push(art::ago(game.last, library::now()));
         line(buf, &badges.join(" · "), TextStyle::Dim, y);
+        y += 1;
+        // The way out depends on the host, and once the game has the focus
+        // there is no key bar to say so: name it before Enter.
+        line(buf, exit_hint(game.kind), TextStyle::Dim, y);
         y += 2;
         // The path is one line with an ellipsis: a path broken mid-name reads
-        // as two paths, and `r` opens the folder when the rest matters.
+        // as two paths, and Ctrl+G opens the folder when the rest matters.
         if let Some(path) = game_path(game) {
             line(buf, &path, TextStyle::Dim, y);
             y += 1;
@@ -1610,9 +1614,24 @@ pub fn menu(
     crate::run_screen(terminal, design, "Games", &mut screen)
 }
 
+/// How a running game is left, by host: RetroArch takes Esc (F1 is its menu);
+/// the web host leaves Esc to the game, so Ctrl+Q or Select+Start held leaves.
+fn exit_hint(kind: GameKind) -> &'static str {
+    match kind {
+        GameKind::Web => "Leave: Ctrl+Q, or hold Select+Start",
+        GameKind::Retro => "Leave: Esc \u{00b7} F1 opens RetroArch's menu",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hero_names_the_way_out_for_each_host() {
+        assert!(exit_hint(GameKind::Web).contains("Ctrl+Q"));
+        assert!(exit_hint(GameKind::Retro).contains("Esc"));
+    }
 
     fn manual_text(present: &dyn Fn(&str) -> bool) -> String {
         manual_markdown(&[PathBuf::from("/home/x/Games")], present)
