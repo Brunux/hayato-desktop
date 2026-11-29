@@ -3560,6 +3560,25 @@ if [ -z "$_declined" ]; then
 else
 	fail "declined daemon(s) running:$_declined (each is a package this port answered no to; it spends battery and nothing says why)"
 fi
+# Cassette's Spotify Connect receiver (D-001): the LAN advert (mDNS + a TCP
+# listener on every interface) is opt-in. With no This Device credentials a
+# running Cassette, visible or hidden in the scratchpad, must hold no socket.
+_cas_cred="${XDG_CONFIG_HOME:-$HOME/.config}/hayato/cassette/librespot/credentials.json"
+if ! pgrep -x hayato-cassette >/dev/null 2>&1; then
+	skip "Cassette is not running (its listener probe needs it open)"
+elif ! have ss; then
+	skip "no ss: cannot list Cassette's listeners"
+elif [ -f "$_cas_cred" ]; then
+	skip "Cassette holds This Device credentials: its LAN advert is opted in"
+else
+	_cas_socks=$(ss -tulpnH 2>/dev/null | grep '"hayato-cassette"' || true)
+	if [ -z "$_cas_socks" ]; then
+		ok "Cassette with no This Device opt-in listens on nothing"
+	else
+		fail "Cassette advertises on the LAN without an opt-in: $(printf '%s' "$_cas_socks" | awk '{ print $1, $5 }' | tr '\n' ' ')"
+	fi
+fi
+
 # The session's own units (PipeWire, WirePlumber, the portals, gvfs while the
 # file manager has a window, dconf) are expected, and so is gpg-agent: gpg 2.x
 # routes the passphrase of a symmetric archive through the agent, so the
