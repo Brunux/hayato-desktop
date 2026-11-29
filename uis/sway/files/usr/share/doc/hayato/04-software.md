@@ -377,7 +377,9 @@ own output handling (`90-hayato-dp-mux.rules` sets the crosspoint, and
 once and exits): a first-time monitor pops a quiet card offering **Arrange…**
 (opening **Display Quick Setup** with `1`–`4` presets and workspace split) or
 one-click **Mirror**, while previously configured monitors silently apply your
-saved `40-display.conf` layout and resume wakes stay quiet. The new connector
+saved `40-display.conf` layout and resume wakes stay quiet. The card lives in
+your session, not in the plug handler, so a second monitor plugged while the
+first card is still waiting gets its own card. The new connector
 gets a workspace and windows go there with `Alt+Shift+<arrow>`; unplugging
 takes its workspaces back to the internal panel. The chip drives one
 DisplayPort stream, so two monitors are one monitor followed by the other, not
@@ -535,6 +537,12 @@ internal slot waits as a **Mount** row instead.
   boots and rescues from, and `mmcblk1` is where the rescue card lives. A card in
   that slot is a **Mount** row in Places, one click - also the honest amount of
   ceremony for a card you may be about to repartition.
+* **Not while the screen is locked.** A stick plugged into a locked machine waits
+  as a **Mount** row in Places: nobody at the screen asked for it, and mounting
+  runs the kernel's filesystem code on whatever the stick holds. The helper's
+  unit runs sandboxed (no network, no new privileges, a read-only `/usr` and
+  `/etc`), and the drive's label is cleaned of control characters before it
+  reaches the card.
 * **Settings → Auto-mount USB drives** turns it off: one line, `enabled=no`, in
   `~/.config/hayato/automount.conf`, and a missing file means on. With it off a
   stick waits as a **Mount** row, which is what an image without this feature

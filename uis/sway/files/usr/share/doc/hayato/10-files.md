@@ -122,3 +122,11 @@ without letting go - the Finder's spring-loading.
 The window remembers the grid or list view, the sort field and order, the hidden
 files setting, the compact sidebar, and the window size in
 `~/.config/hayato/filer-state.json`. Delete that file to go back to the defaults.
+Every Hayato settings file is replaced in one step (written beside, flushed to
+disk, then renamed), so a battery that dies mid-save leaves the old file whole. A
+file that cannot be read (a hand edit with a typo) is moved aside as
+`<name>.bad` - `filer-state.json.bad`, `pad.json.bad`, `config.json.bad` - and the
+defaults are used, so the next save never erases what you wrote; fix the copy and
+move it back. A move to another drive (a USB stick) is flushed to the stick
+before the original is deleted, keeps the files' modified times, and stops with
+a message at a FIFO, socket or device node instead of hanging.

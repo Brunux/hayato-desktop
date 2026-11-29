@@ -414,6 +414,48 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
       ignoring S3 wake via `$XDG_RUNTIME_DIR/hayato/dp-resume.stamp` (written in `23-hayato-screensaver.conf`)
       and remembering monitors in `$XDG_STATE_HOME/hayato/known-monitors.json`.
 
+26. **Every persisted store uses temp + fsync + rename and `#[serde(default)]`**:
+    user state and config go through `hayato_theme::store::write_atomic` (sibling
+    `<name>.new`, `sync_all`, rename, directory sync); the two crates without that
+    dependency (`hayato-music-core`, `hayato-games-core`) carry the same three steps
+    inline. A struct read from disk is `#[serde(default)]` (an enum field that may
+    gain variants deserializes leniently, `pad.json` is read entry by entry), and a
+    file that does not parse is moved to `<name>.bad` (`store::keep_unparseable`, or
+    `store::may_overwrite` before a write) - parse failure never leads to an
+    overwrite. A writer that owns only some keys of a shared file
+    (`night-light.conf`: `mode`/`warmth`; `lat=`/`lon=` are the helper's) is a
+    read-modify-write that keeps every other line.
+27. **Runtime state never falls back to `/tmp`**: `hayato_ui::runtime::runtime_dir()`
+    treats an empty `XDG_RUNTIME_DIR` as unset and falls back to `/run/user/<uid>`
+    or `~/.cache/hayato/run` (0700). The greeter's runtime dir is created 0700 and
+    refused when it is a symlink or someone else's (`greeter::ensure_private_dir`).
+28. **MCP tiers are UX gates, not a sandbox**: the agent's own shell runs as the
+    user, so `hayato-mcp` read/act/propose limits what *the desktop's* tools do, not
+    what the agent can do. Text that comes from outside the conversation (clipboard,
+    window titles, task results) answers through `Reply::untrusted` (an
+    `[untrusted content ...]` first line plus `"provenance": "untrusted"`);
+    `view_open` refuses credential paths (`is_secret_path`: keys, the agent's auth,
+    Connect identity/devices, browser profiles) and `desktop_screenshot` refuses
+    while the focused title names one. Widen the lists, never narrow them.
+29. **A check probes the installed product, not the repo checkout or an old menu
+    layout**: `check-desktop.sh` reads `/etc`, `/usr/local/sbin` and `/usr/lib*`
+    first and the checkout only as a fallback; menu probes read the root menu
+    *and* `hayato menu palette --rows` (`menu_runs`/`menu_label` over
+    `ALL_MENU_ROWS`), and `tests/menu.rs`
+    (`every_row_check_desktop_greps_is_in_the_root_menu_or_the_palette`) pins the
+    keys the script greps. Every probe's `mktemp -d` lands under one trap-removed
+    parent (`_HC_TMP`); never add a bare `/tmp/...` path. Package postinst steps that
+    run per user log failures to `/var/log/hayato/postinst.log` instead of `|| true`
+    alone.
+30. **Root oneshots started by udev are sandboxed and return at once**:
+    `hayato-automount@.service` and `hayato-display-hotplug.service` carry
+    `NoNewPrivileges`, `PrivateNetwork`, `ProtectSystem=full` and the kernel/cgroup
+    protections (`check-desktop.sh` probes three of them). Anything that waits for
+    the person (the first-monitor card) runs in the session through
+    `swaymsg exec`, with its text passed in a runtime file, never through `sh -c`.
+    Automount skips a stick while logind's `LockedHint` is set and sanitizes the
+    label before a card.
+
 ## Developer Profile Export
 - `hayato-profile export --include-home` streams the whole home through tar. The single
   `home_excludes` list in `bin/hayato-profile` is used by both the `du` size estimate and the
