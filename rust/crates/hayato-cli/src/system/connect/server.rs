@@ -11,10 +11,10 @@ use std::io::{Cursor, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use openssl::ssl::SslStream;
 use serde::{Deserialize, Serialize};
@@ -22,24 +22,79 @@ use tungstenite::Message;
 
 use super::alerts::{AlertWatcher, send_desktop_alert};
 use super::camera::{CamSink, CamTelemetry};
-use super::crypto::{ConnectIdentity, derive_sas, sha256_hex};
+use super::crypto::{
+    ConnectIdentity, WEBAPP_CLIENT_FP, commit_matches, derive_sas, is_commitment, sha256_hex,
+};
 use super::kdeconnect::{KdeConnectBridge, KdePeerInfo};
 use super::media::{MediaSnapshot, exec_media_cmd, poll_media};
 use super::sync::{
     FileEntry, build_manifest, compute_diff_plan, default_sync_config_path, load_sync_folder,
-    safe_rel_path,
+    receive_into, safe_rel_path,
 };
-use super::trust::TrustStore;
+use super::trust::{PairThrottle, TrustStore};
 use crate::system::share::SharePayload;
 use crate::system::share::server::{
-    ServeKind, ThemeCss, active_theme_css, constant_time_eq, create_unique_file,
-    default_downloads_dir, detect_lan_ip, generate_token, html_escape, human_size,
-    prepare_serve_kind, sanitize_filename, security_headers,
+    ConnSlot, HEADER_DEADLINE, MAX_CONCURRENT_CONNS, MAX_SESSION_UPLOAD_BYTES, ServeKind, ThemeCss,
+    active_theme_css, bind_lan_listener, constant_time_eq, create_unique_file,
+    default_downloads_dir, detect_lan_ip, free_space_bytes, generate_token, html_escape,
+    human_size, prepare_serve_kind, sanitize_filename, security_headers, upload_admission,
 };
 
 const MAX_UPLOAD_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_CLIP_BYTES: usize = 512 * 1024;
 const AUTH_TIMEOUT: Duration = Duration::from_secs(60);
+/// A QR pairing token is rotated after this long even when nobody used it.
+const PAIR_TOKEN_TTL: Duration = Duration::from_secs(10 * 60);
+/// One-time download tickets (replace the device secret in download URLs).
+const TICKET_TTL: Duration = Duration::from_secs(60);
+const MAX_TICKETS: usize = 64;
+
+/// What a one-time download ticket opens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum TicketTarget {
+    Offer(String),
+    Sync(String),
+}
+
+/// Parse a `POST /api/ticket` body: `{"offer":"<id>"}` or `{"sync":"<rel>"}`.
+fn parse_ticket_request(body: &str) -> Option<TicketTarget> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    if let Some(id) = v.get("offer").and_then(|x| x.as_str())
+        && !id.is_empty()
+        && id.len() <= 64
+    {
+        return Some(TicketTarget::Offer(id.to_string()));
+    }
+    if let Some(rel) = v.get("sync").and_then(|x| x.as_str())
+        && !rel.is_empty()
+        && rel.len() <= 4096
+    {
+        return Some(TicketTarget::Sync(rel.to_string()));
+    }
+    None
+}
+
+/// Consume `ticket` if it exists, is unexpired and opens `want`. Single use:
+/// a matching ticket is removed whether or not it was still valid.
+fn take_ticket(
+    tickets: &mut HashMap<String, (TicketTarget, Instant)>,
+    ticket: &str,
+    want: &TicketTarget,
+    now: Instant,
+) -> bool {
+    tickets.retain(|_, (_, exp)| *exp > now);
+    if ticket.is_empty() {
+        return false;
+    }
+    let key = tickets
+        .keys()
+        .find(|k| constant_time_eq(k.as_bytes(), ticket.as_bytes()))
+        .cloned();
+    match key.and_then(|k| tickets.remove(&k)) {
+        Some((target, exp)) => target == *want && exp > now,
+        None => false,
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct ConnectedPeer {
@@ -125,8 +180,9 @@ enum InboundWsMsg {
     Hello {
         #[serde(default)]
         pair_token: String,
+        /// SHA-256 hex of the nonce the phone reveals after `challenge`.
         #[serde(default)]
-        peer_nonce: String,
+        peer_commit: String,
         #[serde(default)]
         device_id: String,
         #[serde(default)]
@@ -166,15 +222,22 @@ enum InboundWsMsg {
     SyncManifest {
         files: Vec<FileEntry>,
     },
+    /// Second pairing step: opens the `peer_commit` sent in `hello`.
+    Reveal {
+        peer_nonce: String,
+    },
     Ping,
 }
 
 #[derive(Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum OutboundWsMsg {
-    AwaitingApproval {
-        sas: String,
+    /// The desktop's nonce, sent only after the phone committed to its own.
+    Challenge {
+        server_nonce: String,
     },
+    /// Carries no code: each side shows the SAS it computed itself.
+    AwaitingApproval,
     Paired {
         device_id: String,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -230,7 +293,11 @@ struct SharedState {
     ip: String,
     port: u16,
     pair_token: Mutex<String>,
+    pair_token_born: Mutex<Instant>,
     used_nonces: Mutex<HashSet<String>>,
+    pair_throttle: Mutex<PairThrottle>,
+    tickets: Mutex<HashMap<String, (TicketTarget, Instant)>>,
+    uploaded_total: Mutex<u64>,
     spki_fp: String,
     downloads_dir: PathBuf,
     sync_root: Mutex<PathBuf>,
@@ -277,7 +344,7 @@ impl Drop for ConnectServer {
             }
         }
         if let Some(path) = self.runtime_session_file.take() {
-            let _ = fs::remove_file(path);
+            remove_runtime_marker(&path);
         }
         super::signal_bar();
     }
@@ -295,8 +362,7 @@ impl ConnectServer {
             None => ConnectIdentity::load_default(&ip)?,
         };
         let acceptor = Arc::new(identity.ssl_acceptor()?);
-        let listener =
-            TcpListener::bind("0.0.0.0:0").map_err(|e| format!("Bind LAN TLS port: {e}"))?;
+        let listener = bind_lan_listener(&ip).map_err(|e| format!("Bind LAN TLS port: {e}"))?;
         listener
             .set_nonblocking(true)
             .map_err(|e| format!("Configure TLS socket: {e}"))?;
@@ -319,7 +385,11 @@ impl ConnectServer {
             ip: ip.clone(),
             port,
             pair_token: Mutex::new(pair_token),
+            pair_token_born: Mutex::new(Instant::now()),
             used_nonces: Mutex::new(HashSet::new()),
+            pair_throttle: Mutex::new(PairThrottle::new()),
+            tickets: Mutex::new(HashMap::new()),
+            uploaded_total: Mutex::new(0),
             spki_fp: identity.spki_fp.clone(),
             downloads_dir: downloads_dir.clone(),
             sync_root: Mutex::new(sync_folder),
@@ -362,10 +432,29 @@ impl ConnectServer {
         std::thread::Builder::new()
             .name("connect-tls".into())
             .spawn(move || {
+                let active = Arc::new(AtomicUsize::new(0));
                 while !stop_bg.load(Ordering::Relaxed) {
+                    let token_age = shared_bg
+                        .pair_token_born
+                        .lock()
+                        .map(|t| t.elapsed())
+                        .unwrap_or_default();
+                    if token_age >= PAIR_TOKEN_TTL {
+                        rotate_pair_token(&shared_bg);
+                    }
                     match listener.accept() {
                         Ok((tcp, peer_addr)) => {
                             let _ = tcp.set_nonblocking(false);
+                            // Cap handlers so slow or idle sockets cannot exhaust
+                            // threads; the TLS handshake gets the same deadline
+                            // as the request head.
+                            let Some(slot) = ConnSlot::try_acquire(&active, MAX_CONCURRENT_CONNS)
+                            else {
+                                drop(tcp);
+                                continue;
+                            };
+                            let _ = tcp.set_read_timeout(Some(HEADER_DEADLINE));
+                            let _ = tcp.set_write_timeout(Some(Duration::from_secs(30)));
                             let acc = Arc::clone(&acceptor);
                             let st = Arc::clone(&shared_bg);
                             let stop_c = Arc::clone(&stop_bg);
@@ -373,6 +462,7 @@ impl ConnectServer {
                             let _ = std::thread::Builder::new()
                                 .name("connect-conn".into())
                                 .spawn(move || {
+                                    let _slot = slot;
                                     if let Ok(ssl) = acc.accept(tcp) {
                                         handle_tls_connection(ssl, ip_str, st, stop_c);
                                     }
@@ -771,7 +861,11 @@ fn handle_tls_connection(
         .set_read_timeout(Some(Duration::from_secs(20)));
     let mut head_buf = Vec::with_capacity(2048);
     let mut byte = [0u8; 1];
+    let head_started = Instant::now();
     while head_buf.len() < 16_384 {
+        if head_started.elapsed() > HEADER_DEADLINE {
+            return;
+        }
         match ssl.read(&mut byte) {
             Ok(0) | Err(_) => return,
             Ok(_) => {
@@ -798,7 +892,7 @@ fn handle_tls_connection(
     let query_str = req_target.split_once('?').map(|(_, q)| q).unwrap_or("");
 
     let mut is_ws = false;
-    let mut content_length: u64 = 0;
+    let mut content_length_hdr: Option<u64> = None;
     let mut filename_hdr = String::new();
     let mut rel_path_hdr = String::new();
     let mut device_id_hdr = String::new();
@@ -813,7 +907,7 @@ fn handle_tls_connection(
             if k.eq_ignore_ascii_case("upgrade") && val.eq_ignore_ascii_case("websocket") {
                 is_ws = true;
             } else if k.eq_ignore_ascii_case("content-length") {
-                content_length = val.parse().unwrap_or(0);
+                content_length_hdr = val.parse().ok();
             } else if k.eq_ignore_ascii_case("x-filename") {
                 filename_hdr = val.to_string();
             } else if k.eq_ignore_ascii_case("x-rel-path") {
@@ -831,6 +925,8 @@ fn handle_tls_connection(
             }
         }
     }
+
+    let content_length = content_length_hdr.unwrap_or(0);
 
     if is_ws && path_only == "/ws" {
         if !origin_hdr.is_empty()
@@ -900,32 +996,57 @@ fn handle_tls_connection(
                 );
                 return;
             }
-            handle_sync_upload(ssl, content_length, &rel_path_hdr, &shared);
+            let Some(len) = content_length_hdr else {
+                let _ = ssl.write_all(
+                    b"HTTP/1.1 411 Length Required\r\nContent-Length: 15\r\n\r\nLength required",
+                );
+                return;
+            };
+            handle_sync_upload(ssl, len, &rel_path_hdr, &shared);
         }
-        ("GET", "/api/sync/download") => {
-            let dev_q = query_param(query_str, "device").unwrap_or(device_id_hdr);
-            let sec_q = query_param(query_str, "secret").unwrap_or(device_secret_hdr);
-            if !verify_http_auth(&shared, &dev_q, &sec_q) {
+        ("POST", "/api/ticket") => {
+            // The device secret travels in headers only; a download URL carries
+            // a one-time ticket that expires in 60 s (audit G-011).
+            if !verify_http_auth(&shared, &device_id_hdr, &device_secret_hdr) {
                 let _ = ssl.write_all(
                     b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 12\r\n\r\nUnauthorized",
                 );
                 return;
             }
+            handle_ticket_request(ssl, content_length, &shared);
+        }
+        ("GET", "/api/sync/download") => {
             let rel_q = query_param(query_str, "rel")
                 .map(|r| percent_decode(&r))
                 .unwrap_or_default();
-            handle_sync_download(ssl, &rel_q, &shared);
-        }
-        ("GET", p) if p.starts_with("/api/download/") => {
-            let dev_q = query_param(query_str, "device").unwrap_or(device_id_hdr);
-            let sec_q = query_param(query_str, "secret").unwrap_or(device_secret_hdr);
-            if !verify_http_auth(&shared, &dev_q, &sec_q) {
+            if !ticket_or_header_auth(
+                &shared,
+                query_str,
+                &device_id_hdr,
+                &device_secret_hdr,
+                &TicketTarget::Sync(rel_q.clone()),
+            ) {
                 let _ = ssl.write_all(
                     b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 12\r\n\r\nUnauthorized",
                 );
                 return;
             }
+            handle_sync_download(ssl, &rel_q, &shared);
+        }
+        ("GET", p) if p.starts_with("/api/download/") => {
             let offer_id = p.trim_start_matches("/api/download/");
+            if !ticket_or_header_auth(
+                &shared,
+                query_str,
+                &device_id_hdr,
+                &device_secret_hdr,
+                &TicketTarget::Offer(offer_id.to_string()),
+            ) {
+                let _ = ssl.write_all(
+                    b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 12\r\n\r\nUnauthorized",
+                );
+                return;
+            }
             handle_http_download(ssl, offer_id, &shared);
         }
         _ => {
@@ -957,7 +1078,7 @@ fn handle_websocket(
     };
     let Ok(InboundWsMsg::Hello {
         pair_token,
-        peer_nonce,
+        peer_commit,
         device_id,
         device_secret,
         device_name,
@@ -1002,7 +1123,7 @@ fn handle_websocket(
                 match run_pairing_gate(
                     &mut ws,
                     &pair_token,
-                    &peer_nonce,
+                    &peer_commit,
                     &device_name,
                     &user_agent,
                     &remote_ip,
@@ -1017,7 +1138,7 @@ fn handle_websocket(
         match run_pairing_gate(
             &mut ws,
             &pair_token,
-            &peer_nonce,
+            &peer_commit,
             &device_name,
             &user_agent,
             &remote_ip,
@@ -1122,10 +1243,61 @@ fn handle_websocket(
     });
 }
 
+fn deny<S: Read + Write>(ws: &mut tungstenite::WebSocket<S>, reason: &str) {
+    let _ = send_ws_json(
+        ws,
+        &OutboundWsMsg::Denied {
+            reason: reason.to_string(),
+        },
+    );
+}
+
+/// Read the `reveal` frame that follows `challenge`.
+fn read_reveal<S: Read + Write>(ws: &mut tungstenite::WebSocket<S>) -> Option<String> {
+    for _ in 0..4 {
+        match ws.read() {
+            Ok(Message::Text(txt)) => {
+                return match serde_json::from_str::<InboundWsMsg>(&txt) {
+                    Ok(InboundWsMsg::Reveal { peer_nonce }) => Some(peer_nonce),
+                    _ => None,
+                };
+            }
+            Ok(Message::Ping(p)) => {
+                let _ = ws.send(Message::Pong(p));
+            }
+            Ok(Message::Pong(_)) => {}
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// Replace the QR pairing token, forget its nonces and tell the screen.
+fn rotate_pair_token(shared: &Arc<SharedState>) {
+    let next_token = generate_token();
+    if let Ok(mut tok_guard) = shared.pair_token.lock() {
+        *tok_guard = next_token.clone();
+    }
+    if let Ok(mut born) = shared.pair_token_born.lock() {
+        *born = Instant::now();
+    }
+    if let Ok(mut nonces) = shared.used_nonces.lock() {
+        nonces.clear();
+    }
+    let next_url = format!(
+        "https://{}:{}/?pair={next_token}#fp={}",
+        shared.ip, shared.port, shared.spki_fp
+    );
+    let _ = shared.ev_tx.send(ConnectEvent::PairUrlRotated(next_url));
+}
+
+/// QR pairing: `hello{pair_token, peer_commit}` -> `challenge{server_nonce}` ->
+/// `reveal{peer_nonce}` -> desktop prompt. The SAS covers both fingerprints as
+/// each side sees them (`crypto::derive_sas`) and is never sent to the peer.
 fn run_pairing_gate<S: Read + Write>(
     ws: &mut tungstenite::WebSocket<S>,
     pair_token: &str,
-    peer_nonce: &str,
+    peer_commit: &str,
     device_name: &str,
     user_agent: &str,
     remote_ip: &str,
@@ -1137,31 +1309,59 @@ fn run_pairing_gate<S: Read + Write>(
         .map(|g| g.clone())
         .unwrap_or_default();
     if pair_token.is_empty()
-        || peer_nonce.len() < 8
+        || !is_commitment(peer_commit)
         || !constant_time_eq(pair_token.as_bytes(), current_token.as_bytes())
     {
-        let _ = send_ws_json(
-            ws,
-            &OutboundWsMsg::Denied {
-                reason: "Invalid pairing token — re-scan QR code".into(),
-            },
-        );
+        deny(ws, "Invalid pairing token \u{2014} re-scan QR code");
+        return None;
+    }
+
+    let throttled = shared
+        .pair_throttle
+        .lock()
+        .map(|t| !t.allowed(remote_ip, Instant::now()))
+        .unwrap_or(false);
+    if throttled {
+        deny(ws, "Too many pairing attempts \u{2014} wait and re-scan");
         return None;
     }
 
     if let Ok(mut nonces) = shared.used_nonces.lock()
-        && !nonces.insert(peer_nonce.to_string())
+        && !nonces.insert(peer_commit.to_ascii_lowercase())
     {
-        let _ = send_ws_json(
-            ws,
-            &OutboundWsMsg::Denied {
-                reason: "Pairing nonce replayed — refresh page and re-scan".into(),
-            },
-        );
+        deny(ws, "Pairing nonce replayed \u{2014} refresh page and re-scan");
         return None;
     }
 
-    let sas_code = derive_sas(&shared.spki_fp, &current_token, peer_nonce);
+    // Commit-then-reveal: the desktop picks its nonce only after the phone is
+    // bound to its own, so neither side can steer the 6 digits.
+    let server_nonce = generate_token();
+    if send_ws_json(
+        ws,
+        &OutboundWsMsg::Challenge {
+            server_nonce: server_nonce.clone(),
+        },
+    )
+    .is_err()
+    {
+        return None;
+    }
+    let Some(peer_nonce) = read_reveal(ws) else {
+        deny(ws, "Pairing reveal missing \u{2014} refresh page and re-scan");
+        return None;
+    };
+    if !commit_matches(peer_commit, &peer_nonce) {
+        deny(ws, "Pairing commitment mismatch \u{2014} refresh page and re-scan");
+        return None;
+    }
+
+    let sas_code = derive_sas(
+        &shared.spki_fp,
+        WEBAPP_CLIENT_FP,
+        &current_token,
+        &server_nonce,
+        &peer_nonce,
+    );
     let label = if device_name.trim().is_empty() {
         summarize_ua(user_agent)
     } else {
@@ -1171,22 +1371,12 @@ fn run_pairing_gate<S: Read + Write>(
     let (tx, rx) = mpsc::channel::<bool>();
     if let Ok(mut pending) = shared.pending_auth.lock() {
         if !pending.is_empty() {
-            let _ = send_ws_json(
-                ws,
-                &OutboundWsMsg::Denied {
-                    reason: "Another pairing request is awaiting desktop approval".into(),
-                },
-            );
+            deny(ws, "Another pairing request is awaiting desktop approval");
             return None;
         }
         pending.insert(req_id.clone(), tx);
     }
-    let _ = send_ws_json(
-        ws,
-        &OutboundWsMsg::AwaitingApproval {
-            sas: sas_code.clone(),
-        },
-    );
+    let _ = send_ws_json(ws, &OutboundWsMsg::AwaitingApproval);
     let _ = shared.ev_tx.send(ConnectEvent::AuthRequested {
         req_id: req_id.clone(),
         device_label: label.clone(),
@@ -1198,13 +1388,15 @@ fn run_pairing_gate<S: Read + Write>(
     if let Ok(mut pending) = shared.pending_auth.lock() {
         pending.remove(&req_id);
     }
+    if let Ok(mut th) = shared.pair_throttle.lock() {
+        if approved {
+            th.record_approved(remote_ip);
+        } else {
+            th.record_denied(remote_ip, Instant::now());
+        }
+    }
     if !approved {
-        let _ = send_ws_json(
-            ws,
-            &OutboundWsMsg::Denied {
-                reason: "Pairing denied on desktop".into(),
-            },
-        );
+        deny(ws, "Pairing denied on desktop");
         return None;
     }
 
@@ -1213,23 +1405,10 @@ fn run_pairing_gate<S: Read + Write>(
         .lock()
         .ok()
         .and_then(|mut t| t.pair_device(&label, user_agent).ok());
-    let Some((dev, raw_secret)) = paired else {
-        return None;
-    };
+    let (dev, raw_secret) = paired?;
 
     // Rotate the one-time QR pairing token after every successful authorization
-    let next_token = generate_token();
-    if let Ok(mut tok_guard) = shared.pair_token.lock() {
-        *tok_guard = next_token.clone();
-    }
-    if let Ok(mut nonces) = shared.used_nonces.lock() {
-        nonces.clear();
-    }
-    let next_url = format!(
-        "https://{}:{}/?pair={next_token}#fp={}",
-        shared.ip, shared.port, shared.spki_fp
-    );
-    let _ = shared.ev_tx.send(ConnectEvent::PairUrlRotated(next_url));
+    rotate_pair_token(shared);
 
     let _ = send_ws_json(
         ws,
@@ -1379,7 +1558,7 @@ fn handle_ws_message<S: Read + Write>(
         InboundWsMsg::Ping => {
             let _ = send_ws_json(ws, &OutboundWsMsg::Pong);
         }
-        InboundWsMsg::Hello { .. } => {}
+        InboundWsMsg::Hello { .. } | InboundWsMsg::Reveal { .. } => {}
     }
 }
 
@@ -1389,14 +1568,15 @@ fn handle_http_upload(
     filename_hdr: &str,
     shared: &Arc<SharedState>,
 ) {
-    if content_length == 0 || content_length > MAX_UPLOAD_BYTES {
-        let _ =
-            ssl.write_all(b"HTTP/1.1 413 Payload Too Large\r\nContent-Length: 9\r\n\r\nToo large");
+    let _ = fs::create_dir_all(&shared.downloads_dir);
+    if let Err(reason) = reserve_upload(shared, content_length, &shared.downloads_dir) {
+        write_413(&mut ssl, reason);
         return;
     }
     let safe_name = sanitize_filename(filename_hdr);
     let Ok((dest_path, mut out_file)) = create_unique_file(&shared.downloads_dir, &safe_name)
     else {
+        release_upload(shared, content_length);
         let _ = ssl.write_all(b"HTTP/1.1 500 Error\r\nContent-Length: 5\r\n\r\nError");
         return;
     };
@@ -1462,6 +1642,7 @@ fn handle_http_upload(
             tel.last_event = format!("Upload failed: {saved_name}");
             tel.seq += 1;
         }
+        release_upload(shared, content_length);
         let _ = fs::remove_file(&dest_path);
         let _ = ssl.write_all(b"HTTP/1.1 500 Error\r\nContent-Length: 5\r\n\r\nError");
     }
@@ -1515,48 +1696,41 @@ fn handle_sync_upload(
     rel_hdr: &str,
     shared: &Arc<SharedState>,
 ) {
-    if content_length > MAX_UPLOAD_BYTES {
-        let _ =
-            ssl.write_all(b"HTTP/1.1 413 Payload Too Large\r\nContent-Length: 9\r\n\r\nToo large");
-        return;
-    }
     let root = shared
         .sync_root
         .lock()
         .map(|g| g.clone())
         .unwrap_or_else(|_| load_sync_folder(&default_sync_config_path()));
     let _ = fs::create_dir_all(&root);
-    let Some(target) = safe_rel_path(&root, rel_hdr, false) else {
+    // An empty file is a valid sync item; the quota only counts real bytes.
+    if content_length > 0
+        && let Err(reason) = reserve_upload(shared, content_length, &root)
+    {
+        write_413(&mut ssl, reason);
+        return;
+    }
+    let resolved = safe_rel_path(&root, rel_hdr, false).and_then(|target| {
+        let parent = target.parent()?.to_path_buf();
+        fs::create_dir_all(&parent).ok()?;
+        // Re-check after creating parents: nothing on the path may be a link.
+        safe_rel_path(&root, rel_hdr, false)
+    });
+    let Some(target) = resolved else {
+        release_upload(shared, content_length);
         let _ =
             ssl.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 12\r\n\r\nInvalid path");
         return;
     };
-    if let Some(parent) = target.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    let Ok(mut out) = File::create(&target) else {
-        let _ = ssl.write_all(b"HTTP/1.1 500 Error\r\nContent-Length: 11\r\n\r\nWrite error");
-        return;
-    };
-    let mut buf = [0u8; 32_768];
-    let mut rem = content_length;
-    while rem > 0 {
-        let want = (rem as usize).min(buf.len());
-        match ssl.read(&mut buf[..want]) {
-            Ok(0) | Err(_) => {
-                let _ = fs::remove_file(&target);
-                let _ = ssl.write_all(b"HTTP/1.1 500 Error\r\nContent-Length: 5\r\n\r\nError");
-                return;
-            }
-            Ok(n) => {
-                if out.write_all(&buf[..n]).is_err() {
-                    let _ = fs::remove_file(&target);
-                    let _ = ssl.write_all(b"HTTP/1.1 500 Error\r\nContent-Length: 5\r\n\r\nError");
-                    return;
-                }
-                rem -= n as u64;
-            }
+    // Write beside the target and rename on success: a dropped connection never
+    // truncates or deletes the desktop's copy (audit C-004/G-009).
+    if let Err(e) = receive_into(&target, &mut ssl, content_length) {
+        release_upload(shared, content_length);
+        if let Ok(mut tel) = shared.telemetry.lock() {
+            tel.last_event = format!("Sync upload failed: {rel_hdr} ({e})");
+            tel.seq += 1;
         }
+        let _ = ssl.write_all(b"HTTP/1.1 500 Error\r\nContent-Length: 5\r\n\r\nError");
+        return;
     }
     if let Ok(mut tel) = shared.telemetry.lock() {
         tel.transfers += 1;
@@ -1564,6 +1738,96 @@ fn handle_sync_upload(
         tel.seq += 1;
     }
     let _ = ssl.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK");
+}
+
+fn write_413(ssl: &mut SslStream<TcpStream>, reason: &str) {
+    let resp = format!(
+        "HTTP/1.1 413 Payload Too Large\r\nContent-Length: {}\r\n\r\n{reason}",
+        reason.len()
+    );
+    let _ = ssl.write_all(resp.as_bytes());
+}
+
+/// Admit an upload against the per-upload cap, the session byte budget and the
+/// free space under `dir`, reserving its bytes until `release_upload`.
+fn reserve_upload(shared: &Arc<SharedState>, len: u64, dir: &Path) -> Result<(), &'static str> {
+    let Ok(mut used) = shared.uploaded_total.lock() else {
+        return Err("Busy");
+    };
+    upload_admission(
+        len,
+        MAX_UPLOAD_BYTES,
+        *used,
+        MAX_SESSION_UPLOAD_BYTES,
+        free_space_bytes(dir),
+    )?;
+    *used = used.saturating_add(len);
+    Ok(())
+}
+
+fn release_upload(shared: &Arc<SharedState>, len: u64) {
+    if let Ok(mut used) = shared.uploaded_total.lock() {
+        *used = used.saturating_sub(len);
+    }
+}
+
+fn handle_ticket_request(
+    mut ssl: SslStream<TcpStream>,
+    content_length: u64,
+    shared: &Arc<SharedState>,
+) {
+    if content_length == 0 || content_length > 8192 {
+        let _ = ssl.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 11\r\n\r\nBad payload");
+        return;
+    }
+    let mut body = vec![0u8; content_length as usize];
+    if ssl.read_exact(&mut body).is_err() {
+        return;
+    }
+    let Some(target) = parse_ticket_request(&String::from_utf8_lossy(&body)) else {
+        let _ = ssl.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 11\r\n\r\nBad payload");
+        return;
+    };
+    let ticket = generate_token();
+    let now = Instant::now();
+    if let Ok(mut tickets) = shared.tickets.lock() {
+        tickets.retain(|_, (_, exp)| *exp > now);
+        if tickets.len() >= MAX_TICKETS {
+            let _ = ssl.write_all(
+                b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 4\r\n\r\nBusy",
+            );
+            return;
+        }
+        tickets.insert(ticket.clone(), (target, now + TICKET_TTL));
+    }
+    let json = serde_json::json!({ "ticket": ticket }).to_string();
+    let hdr = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+         Cache-Control: no-store\r\nConnection: close\r\n\r\n",
+        json.len()
+    );
+    let _ = ssl.write_all(hdr.as_bytes());
+    let _ = ssl.write_all(json.as_bytes());
+}
+
+/// Downloads accept a one-time `?ticket=` (for plain links) or the device
+/// headers (for `fetch`). The long-lived secret is never read from the URL.
+fn ticket_or_header_auth(
+    shared: &Arc<SharedState>,
+    query: &str,
+    device_id_hdr: &str,
+    device_secret_hdr: &str,
+    want: &TicketTarget,
+) -> bool {
+    if verify_http_auth(shared, device_id_hdr, device_secret_hdr) {
+        return true;
+    }
+    let ticket = query_param(query, "ticket").unwrap_or_default();
+    shared
+        .tickets
+        .lock()
+        .map(|mut t| take_ticket(&mut t, &ticket, want, Instant::now()))
+        .unwrap_or(false)
 }
 
 fn handle_sync_download(mut ssl: SslStream<TcpStream>, rel: &str, shared: &Arc<SharedState>) {
@@ -1933,6 +2197,16 @@ fn refresh_peers_telemetry(shared: &Arc<SharedState>) {
     }
 }
 
+/// Remove the session marker and its directory, which exists only for it, so
+/// no empty `$XDG_RUNTIME_DIR/hayato-connect` survives the window (`remove_dir`
+/// leaves a non-empty directory alone). Probes use the pid in the marker.
+fn remove_runtime_marker(path: &Path) {
+    let _ = fs::remove_file(path);
+    if let Some(dir) = path.parent() {
+        let _ = fs::remove_dir(dir);
+    }
+}
+
 fn write_runtime_marker(ip: &str, port: u16, kde_port: u16) -> Option<PathBuf> {
     let base = std::env::var("XDG_RUNTIME_DIR")
         .ok()
@@ -2156,15 +2430,20 @@ fn render_connect_web_app(css: &ThemeCss, spki_fp: &str, pair_token: &str) -> St
          function safeHttp(u){{return typeof u==='string'&&/^https?:/.test(u.trim().toLowerCase())&&u.trim().toLowerCase().indexOf('http')===0&&(u.trim().slice(0,7).toLowerCase()==='http://'||u.trim().slice(0,8).toLowerCase()==='https://');}}\
          function addTextFeed(txt){{if(feed.querySelector('.hint'))feed.innerHTML='';const d=document.createElement('div');d.className='item';d.textContent=txt;feed.prepend(d);}}\
          function randHex(n){{const a=new Uint8Array(n);crypto.getRandomValues(a);return Array.from(a,b=>b.toString(16).padStart(2,'0')).join('');}}\
-         const peerNonce=randHex(12);\
+         const peerNonce=randHex(16);let serverNonce='';const CLIENT_FP='{client_fp}';\
+         async function sha256hex(t){{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');}}\
+         function authHdr(){{return {{'X-Device-Id':dev.id||'','X-Device-Secret':dev.secret||''}};}}\
+         async function ticketTo(body,path){{const r=await fetch('/api/ticket',{{method:'POST',headers:Object.assign({{'Content-Type':'application/json'}},authHdr()),body:JSON.stringify(body)}});if(!r.ok){{st.textContent='Download refused';return;}}const j=await r.json();location.href=path+(path.indexOf('?')<0?'?':'&')+'ticket='+encodeURIComponent(j.ticket);}}\
+         function dlBtn(label,cls,body,path){{const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=label;b.onclick=()=>ticketTo(body,path);return b;}}\
          let camStream=null,camTimer=null,camCtx=null,camProc=null,camFacing='environment',syncFiles={{}};\
-         async function localSas(){{if(!crypto.subtle)return '';const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(FP+'\\x00'+PAIR+'\\x00'+peerNonce));const n=new DataView(b).getUint32(0,false)%1000000;const s=String(n).padStart(6,'0');return s.slice(0,3)+'-'+s.slice(3);}}\
+         async function localSas(){{if(!crypto.subtle||!hashFp||!serverNonce)return '';const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('hayato-sas-v2\\x00'+hashFp+'\\x00'+CLIENT_FP+'\\x00'+PAIR+'\\x00'+serverNonce+'\\x00'+peerNonce));const n=new DataView(b).getUint32(0,false)%1000000;const s=String(n).padStart(6,'0');return s.slice(0,3)+'-'+s.slice(3);}}\
          if(hashFp&&hashFp!==FP){{st.textContent='FP mismatch';}}else{{\
          const wsUrl=(location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws';\
          const ws=new WebSocket(wsUrl);window._hws=ws;\
-         ws.onopen=()=>{{ws.send(JSON.stringify({{type:'hello',pair_token:PAIR,peer_nonce:peerNonce,device_id:dev.id||'',device_secret:dev.secret||'',device_name:document.getElementById('name').value||''}}));}};\
+         ws.onopen=async ()=>{{const commit=(PAIR&&crypto.subtle)?await sha256hex(peerNonce):'';ws.send(JSON.stringify({{type:'hello',pair_token:PAIR,peer_commit:commit,device_id:dev.id||'',device_secret:dev.secret||'',device_name:document.getElementById('name').value||''}}));}};\
          ws.onmessage=async (ev)=>{{const m=JSON.parse(ev.data);\
-           if(m.type==='awaiting_approval'){{const exp=await localSas();if(exp&&m.sas!==exp){{st.textContent='SAS mismatch';ws.close();return;}}st.textContent='Approve on PC';document.getElementById('sasbox').style.display='block';document.getElementById('sas').textContent=exp||m.sas;}}\
+           if(m.type==='challenge'){{serverNonce=m.server_nonce||'';ws.send(JSON.stringify({{type:'reveal',peer_nonce:peerNonce}}));}}\
+           else if(m.type==='awaiting_approval'){{const code=await localSas();if(!code){{st.textContent='Re-scan the QR code';ws.close();return;}}st.textContent='Approve on PC';document.getElementById('sasbox').style.display='block';document.getElementById('sas').textContent=code;}}\
            else if(m.type==='paired'){{document.getElementById('sasbox').style.display='none';if(m.device_secret){{dev={{id:m.device_id,secret:m.device_secret,name:m.name}};localStorage.setItem(STORE,JSON.stringify(dev));}}st.textContent='\u{25cf} '+m.name;}}\
            else if(m.type==='denied'){{st.textContent=m.reason||'Denied';}}\
            else if(m.type==='clipboard'){{document.getElementById('txt').value=m.text;if(navigator.clipboard)navigator.clipboard.writeText(m.text).catch(()=>{{}});addTextFeed('Clipboard synced from desktop');}}\
@@ -2173,8 +2452,8 @@ fn render_connect_web_app(css: &ThemeCss, spki_fp: &str, pair_token: &str) -> St
            else if(m.type==='cam_control'){{if(m.facing)camFacing=m.facing;const mc=document.getElementById('cammic');if(mc&&typeof m.mic==='boolean')mc.checked=m.mic;if(m.active&&!camStream)startCam();else if(!m.active&&camStream)stopCam();}}\
            else if(m.type==='sync_diff'){{handleSyncDiff(m);}}\
            else if(m.type==='link'){{if(!safeHttp(m.url))return;const a=document.createElement('a');a.href=m.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent=m.title||m.url;const d=document.createElement('div');d.className='item';d.appendChild(a);if(feed.querySelector('.hint'))feed.innerHTML='';feed.prepend(d);}}\
-           else if(m.type==='offer'){{if(m.kind==='file'){{const u='/api/download/'+encodeURIComponent(m.id)+'?device='+encodeURIComponent(dev.id||'')+'&secret='+encodeURIComponent(dev.secret||'');\
-             const a=document.createElement('a');a.href=u;a.className='btn btn-primary';a.textContent='Download '+m.title+' ('+m.size+')';const d=document.createElement('div');d.className='item';d.appendChild(a);if(feed.querySelector('.hint'))feed.innerHTML='';feed.prepend(d);}}else if(m.url&&safeHttp(m.url)){{const a=document.createElement('a');a.href=m.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent=m.title||m.url;const d=document.createElement('div');d.className='item';d.appendChild(a);if(feed.querySelector('.hint'))feed.innerHTML='';feed.prepend(d);}}else if(m.text){{document.getElementById('txt').value=m.text;addTextFeed('Text snippet ready above');}}}}\
+           else if(m.type==='offer'){{if(m.kind==='file'){{const u='/api/download/'+encodeURIComponent(m.id);\
+             const a=dlBtn('Download '+m.title+' ('+m.size+')','btn btn-primary',{{offer:m.id}},u);const d=document.createElement('div');d.className='item';d.appendChild(a);if(feed.querySelector('.hint'))feed.innerHTML='';feed.prepend(d);}}else if(m.url&&safeHttp(m.url)){{const a=document.createElement('a');a.href=m.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent=m.title||m.url;const d=document.createElement('div');d.className='item';d.appendChild(a);if(feed.querySelector('.hint'))feed.innerHTML='';feed.prepend(d);}}else if(m.text){{document.getElementById('txt').value=m.text;addTextFeed('Text snippet ready above');}}}}\
          }};\
          ws.onclose=()=>{{stopCam();st.textContent='Disconnected';}};}}\
          function uploadFiles(){{const inp=document.getElementById('uf');if(!inp.files.length||!dev.id)return;\
@@ -2189,7 +2468,7 @@ fn render_connect_web_app(css: &ThemeCss, spki_fp: &str, pair_token: &str) -> St
            window._hws.send(JSON.stringify({{type:'sync_manifest',files:manifest}}));}}\
          async function handleSyncDiff(d){{const sst=document.getElementById('sst');let pushed=0;\
            for(const rel of (d.pull||[])){{const f=syncFiles[rel];if(!f)continue;await fetch('/api/sync/upload',{{method:'POST',headers:{{'X-Rel-Path':rel,'X-Device-Id':dev.id,'X-Device-Secret':dev.secret}},body:f}});pushed++;}}\
-           for(const entry of (d.push||[])){{const u='/api/sync/download?rel='+encodeURIComponent(entry.rel_path)+'&device='+encodeURIComponent(dev.id||'')+'&secret='+encodeURIComponent(dev.secret||'');const a=document.createElement('a');a.href=u;a.className='btn';a.textContent='Pull: '+entry.rel_path;const item=document.createElement('div');item.className='item';item.appendChild(a);feed.prepend(item);}}\
+           for(const entry of (d.push||[])){{const u='/api/sync/download?rel='+encodeURIComponent(entry.rel_path);const a=dlBtn('Pull: '+entry.rel_path,'btn',{{sync:entry.rel_path}},u);const item=document.createElement('div');item.className='item';item.appendChild(a);feed.prepend(item);}}\
            sst.textContent='\u{2191}'+pushed+' \u{2193}'+((d.push||[]).length)+' ('+(d.up_to_date||0)+' ok)';}}\
          function mCmd(c){{if(window._hws)window._hws.send(JSON.stringify({{type:'media_cmd',cmd:c}}));}}\
          async function startCam(){{if(!navigator.mediaDevices||!window._hws)return;\
@@ -2220,7 +2499,8 @@ fn render_connect_web_app(css: &ThemeCss, spki_fp: &str, pair_token: &str) -> St
         cursor = css.cursor,
         gold = css.gold,
         ok = css.ok,
-        danger = css.danger
+        danger = css.danger,
+        client_fp = WEBAPP_CLIENT_FP
     )
 }
 
@@ -2238,6 +2518,63 @@ mod tests {
         assert!(!verify_http_auth(&_srv.shared, "dev-nope", "secret"));
     }
 
+    fn tls_ws(
+        srv: &ConnectServer,
+    ) -> tungstenite::WebSocket<openssl::ssl::SslStream<TcpStream>> {
+        let mut connector =
+            openssl::ssl::SslConnector::builder(openssl::ssl::SslMethod::tls()).unwrap();
+        connector.set_verify(openssl::ssl::SslVerifyMode::NONE);
+        let ssl_conn = connector.build();
+        let tcp = TcpStream::connect((srv.ip.as_str(), srv.port)).unwrap();
+        let tls = ssl_conn.connect("hayato.local", tcp).unwrap();
+        let ws_url = format!("wss://{}:{}/ws", srv.ip, srv.port);
+        tungstenite::client(ws_url, tls).unwrap().0
+    }
+
+    #[test]
+    fn ticket_requests_parse_and_tickets_are_single_use_and_scoped() {
+        assert_eq!(
+            parse_ticket_request(r#"{"offer":"abc123"}"#),
+            Some(TicketTarget::Offer("abc123".into()))
+        );
+        assert_eq!(
+            parse_ticket_request(r#"{"sync":"Notes/a.md"}"#),
+            Some(TicketTarget::Sync("Notes/a.md".into()))
+        );
+        assert_eq!(parse_ticket_request(r#"{"offer":""}"#), None);
+        assert_eq!(parse_ticket_request("not json"), None);
+        assert_eq!(parse_ticket_request(r#"{"secret":"x"}"#), None);
+
+        let now = Instant::now();
+        let mut map = HashMap::new();
+        map.insert(
+            "t1".to_string(),
+            (TicketTarget::Offer("o1".into()), now + TICKET_TTL),
+        );
+        map.insert(
+            "t2".to_string(),
+            (TicketTarget::Offer("o2".into()), now + TICKET_TTL),
+        );
+        // wrong target burns the ticket and fails
+        assert!(!take_ticket(&mut map, "t2", &TicketTarget::Offer("o1".into()), now));
+        assert!(!take_ticket(&mut map, "t2", &TicketTarget::Offer("o2".into()), now));
+        // right target works once
+        assert!(take_ticket(&mut map, "t1", &TicketTarget::Offer("o1".into()), now));
+        assert!(!take_ticket(&mut map, "t1", &TicketTarget::Offer("o1".into()), now));
+        // expired tickets are refused
+        map.insert("t3".to_string(), (TicketTarget::Sync("a".into()), now));
+        assert!(!take_ticket(&mut map, "t3", &TicketTarget::Sync("a".into()), now));
+        assert!(!take_ticket(&mut map, "", &TicketTarget::Sync("a".into()), now));
+    }
+
+    #[test]
+    fn query_param_reads_only_exact_keys() {
+        assert_eq!(query_param("rel=a&ticket=t1", "ticket").as_deref(), Some("t1"));
+        assert_eq!(query_param("xticket=t1", "ticket"), None);
+        assert_eq!(query_param("", "ticket"), None);
+        assert_eq!(percent_decode("Notes%2Fa%20b.md"), "Notes/a b.md");
+    }
+
     #[test]
     fn websocket_pairing_requires_explicit_approval_then_reuses_secret() {
         let dir = tempfile::tempdir().unwrap();
@@ -2246,46 +2583,64 @@ mod tests {
             .expect("start connect server");
         assert!(srv.pair_url.starts_with("https://"));
 
-        // Approve pending auth automatically from test driver once AuthRequested arrives
-        let mut connector =
-            openssl::ssl::SslConnector::builder(openssl::ssl::SslMethod::tls()).unwrap();
-        connector.set_verify(openssl::ssl::SslVerifyMode::NONE);
-        let ssl_conn = connector.build();
-        let tcp = TcpStream::connect(("127.0.0.1", srv.port)).unwrap();
-        let tls = ssl_conn.connect("hayato.local", tcp).unwrap();
-        let ws_url = format!("wss://127.0.0.1:{}/ws", srv.port);
-        let (mut ws, _) = tungstenite::client(ws_url, tls).unwrap();
-
+        let mut ws = tls_ws(&srv);
         let initial_token = srv.shared.pair_token.lock().unwrap().clone();
+        let peer_nonce = "peer-nonce-0123456789";
+        let commit = sha256_hex(peer_nonce.as_bytes());
+
+        // A hello without a commitment is refused outright.
+        let mut ws_bad = tls_ws(&srv);
+        let bad = serde_json::json!({
+            "type": "hello",
+            "pair_token": initial_token,
+            "device_name": "No Commit"
+        });
+        ws_bad.send(Message::Text(bad.to_string().into())).unwrap();
+        assert!(ws_bad.read().unwrap().to_string().contains("denied"));
+
         let hello = serde_json::json!({
             "type": "hello",
             "pair_token": initial_token,
-            "peer_nonce": "peer-nonce-1234",
+            "peer_commit": commit,
             "device_name": "Test Pixel"
         });
         ws.send(Message::Text(hello.to_string().into())).unwrap();
 
-        // Replaying the same peer_nonce immediately is rejected
-        let tcp_rep = TcpStream::connect(("127.0.0.1", srv.port)).unwrap();
-        let tls_rep = ssl_conn.connect("hayato.local", tcp_rep).unwrap();
-        let (mut ws_rep, _) =
-            tungstenite::client(format!("wss://127.0.0.1:{}/ws", srv.port), tls_rep).unwrap();
+        // First frame is the desktop's challenge nonce, sent after the commit.
+        let challenge: serde_json::Value =
+            serde_json::from_str(&ws.read().unwrap().to_string()).unwrap();
+        assert_eq!(challenge["type"], "challenge");
+        let server_nonce = challenge["server_nonce"].as_str().unwrap().to_string();
+        assert_eq!(server_nonce.len(), 32);
+
+        // Replaying the same commitment is rejected.
+        let mut ws_rep = tls_ws(&srv);
         ws_rep
             .send(Message::Text(hello.to_string().into()))
             .unwrap();
-        let rep_msg = ws_rep.read().unwrap().to_string();
-        assert!(rep_msg.contains("denied"));
+        assert!(ws_rep.read().unwrap().to_string().contains("denied"));
 
-        // First frame must be awaiting_approval with 6-digit SAS matching server
+        let reveal = serde_json::json!({ "type": "reveal", "peer_nonce": peer_nonce });
+        ws.send(Message::Text(reveal.to_string().into())).unwrap();
+
+        // awaiting_approval carries no code: the phone shows its own.
         let msg1 = ws.read().unwrap().to_string();
         assert!(msg1.contains("awaiting_approval"));
+        assert!(!msg1.contains("sas"));
 
+        let expected = derive_sas(
+            &srv.spki_fp,
+            WEBAPP_CLIENT_FP,
+            &initial_token,
+            &server_nonce,
+            peer_nonce,
+        );
         let req_id = loop {
             if let ConnectEvent::AuthRequested {
                 req_id, sas_code, ..
             } = rx.recv_timeout(Duration::from_secs(3)).unwrap()
             {
-                assert!(msg1.contains(&sas_code));
+                assert_eq!(sas_code, expected, "phone and desktop derive the same code");
                 break req_id;
             }
         };
@@ -2303,10 +2658,7 @@ mod tests {
         assert_ne!(rotated_token, initial_token);
 
         // Returning trusted client authenticates without prompting
-        let tcp2 = TcpStream::connect(("127.0.0.1", srv.port)).unwrap();
-        let tls2 = ssl_conn.connect("hayato.local", tcp2).unwrap();
-        let (mut ws2, _) =
-            tungstenite::client(format!("wss://127.0.0.1:{}/ws", srv.port), tls2).unwrap();
+        let mut ws2 = tls_ws(&srv);
         let re_hello = serde_json::json!({
             "type": "hello",
             "device_id": dev_id,
@@ -2337,5 +2689,47 @@ mod tests {
             }
         }
         assert!(saw_close);
+    }
+
+    #[test]
+    fn a_wrong_reveal_is_denied_and_no_prompt_is_raised() {
+        let dir = tempfile::tempdir().unwrap();
+        let trust = TrustStore::load_from(dir.path().join("devices.json"));
+        let (srv, rx) = ConnectServer::start(trust, Some(dir.path()), dir.path().to_path_buf())
+            .expect("start connect server");
+        let mut ws = tls_ws(&srv);
+        let token = srv.shared.pair_token.lock().unwrap().clone();
+        let hello = serde_json::json!({
+            "type": "hello",
+            "pair_token": token,
+            "peer_commit": sha256_hex(b"the-committed-nonce"),
+        });
+        ws.send(Message::Text(hello.to_string().into())).unwrap();
+        assert!(ws.read().unwrap().to_string().contains("challenge"));
+        let reveal = serde_json::json!({ "type": "reveal", "peer_nonce": "a-different-nonce!" });
+        ws.send(Message::Text(reveal.to_string().into())).unwrap();
+        assert!(ws.read().unwrap().to_string().contains("denied"));
+        while let Ok(ev) = rx.recv_timeout(Duration::from_millis(200)) {
+            assert!(!matches!(ev, ConnectEvent::AuthRequested { .. }));
+        }
+    }
+
+    #[test]
+    fn removing_the_runtime_marker_also_removes_its_empty_directory() {
+        let base = tempfile::tempdir().unwrap();
+        let dir = base.path().join("hayato-connect");
+        fs::create_dir(&dir).unwrap();
+        let marker = dir.join("session.json");
+        fs::write(&marker, "{}").unwrap();
+        remove_runtime_marker(&marker);
+        assert!(!dir.exists());
+
+        // A directory that still holds something else is left alone.
+        fs::create_dir(&dir).unwrap();
+        fs::write(&marker, "{}").unwrap();
+        fs::write(dir.join("other"), "x").unwrap();
+        remove_runtime_marker(&marker);
+        assert!(!marker.exists());
+        assert!(dir.exists());
     }
 }
