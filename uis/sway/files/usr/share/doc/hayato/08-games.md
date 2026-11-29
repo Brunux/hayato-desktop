@@ -63,7 +63,7 @@ Those are the defaults, and they fit a **DualShock 4** as well as an Xbox pad:
 row, which opens the same screen in its own window. The screen works with no
 pad connected — the action is chosen with ←/→ — so a preconfigured pad can be
 edited before it is paired. Changes go to `~/.config/hayato/pad.json` and
-`hayato gamepad` reads the file again within two seconds; no restart.
+`hayato gamepad` reads the file again as soon as it is saved; no restart.
 
 A **DualShock 4** pairs over Bluetooth: hold **PS + Share** until the light bar
 flashes, then choose **Wireless Controller** in **Settings → Network →

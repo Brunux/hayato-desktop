@@ -4333,6 +4333,33 @@ if have hayato-games; then
 		fi
 		if pgrep -f 'hayato gamepad' >/dev/null 2>&1; then
 			ok "the gamepad mapper is running"
+			# Idle cost (HI-001): with no pad connected the mapper blocks in
+			# poll(2) on /dev/input inotify and spawns nothing. The old loop
+			# slept 8 ms (125 wakeups/s) and ran swaymsg get_tree every second.
+			_gp_pad=no
+			for _gp_dev in /sys/class/input/event*/dev; do
+				[ -r "$_gp_dev" ] || continue
+				grep -qs '^E:ID_INPUT_JOYSTICK=1' "/run/udev/data/c$(cat "$_gp_dev")" && _gp_pad=yes
+			done
+			_gp_pid=$(pgrep -of 'hayato gamepad' 2>/dev/null || true)
+			if [ "$_gp_pad" = yes ]; then
+				skip "a pad is connected: the gamepad idle-cost probe needs none"
+			elif [ -n "$_gp_pid" ] && [ -r "/proc/$_gp_pid/status" ]; then
+				_gp_cs() { awk '/^voluntary_ctxt_switches/ { print $2 }' "/proc/$_gp_pid/status" 2>/dev/null; }
+				_gp_a=$(_gp_cs)
+				sleep 5
+				_gp_b=$(_gp_cs)
+				if [ -n "$_gp_a" ] && [ -n "$_gp_b" ]; then
+					_gp_d=$((_gp_b - _gp_a))
+					if [ "$_gp_d" -lt 25 ]; then
+						ok "the idle gamepad mapper woke $_gp_d times in 5 s (under 5/s with no pad)"
+					else
+						fail "the idle gamepad mapper woke $_gp_d times in 5 s with no pad (budget: under 25): it is polling"
+					fi
+				else
+					skip "the gamepad mapper exited during the idle-cost probe"
+				fi
+			fi
 		else
 			fail "hayato gamepad is not running: the framework menus cannot be navigated with a gamepad"
 		fi

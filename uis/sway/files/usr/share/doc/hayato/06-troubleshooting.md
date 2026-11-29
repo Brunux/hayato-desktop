@@ -945,7 +945,9 @@ where it fails.
 - **A DualShock 4 does not appear**: hold **PS + Share** until the light bar
   flashes (a steady bar means it is already connected to something, often a
   console — hold the pair buttons again), then choose **Wireless Controller**
-  in Settings → Network → Bluetooth. The mapper picks it up within two seconds.
+  in Settings → Network → Bluetooth. The mapper picks it up as soon as the
+  device node appears (it watches `/dev/input`, so it costs nothing while no
+  pad is connected).
   `bluetoothctl info <MAC>` shows the link once paired.
 - **A pad connects, lights up, then switches itself off**: that is the charge,
   not the pairing. The kernel publishes `ps-controller-battery-<address>`, the

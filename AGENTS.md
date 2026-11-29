@@ -239,7 +239,12 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
    The table lives in `crate::padmap`, not in the mapper: the Controller screen (`menu controller`,
    Settings → Input, and `Ctrl+O` in Games) edits it and writes
    `~/.config/hayato/pad.json`, and the mapper reloads the file when its mtime changes, so a remap
-   needs no restart and works with no pad connected. The defaults are the console layout and cover
+   needs no restart and works with no pad connected. **Idle with no pad costs nothing**: the
+   mapper blocks in `poll(2)` on the pad nodes plus one inotify fd (`/dev/input` for hotplug, the
+   `pad.json` directory for remaps), sets a timer only for a held stick's auto-repeat, and asks
+   sway for the focused window (`swaymsg -t get_tree`, cached 1 s) only when a pad event is about
+   to send a key — never on a timer. `check-desktop.sh` fails when the idle mapper makes 25 or
+   more voluntary context switches in 5 s with no joystick connected. The defaults are the console layout and cover
    a DualShock 4 (Cross confirm, Circle cancel), which pairs over Bluetooth (PS + Share) like any
    other pad (`bluetooth.rs` enables `pairable on` via an RAII guard, clears stale unbonded
    `Paired: yes`/`Trusted: yes` entries, and keeps `--agent NoInputNoOutput` active across

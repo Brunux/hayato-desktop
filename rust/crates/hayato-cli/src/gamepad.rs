@@ -13,9 +13,15 @@
 //!
 //! The button table is not in this file: it is [`crate::padmap`], the same one
 //! the Controller screen (`hayato menu controller`) edits and saves to
-//! `~/.config/hayato/pad.json`. This loop reloads that file when its mtime
-//! changes, so a remap takes effect within two seconds and never needs a
-//! restart.
+//! `~/.config/hayato/pad.json`. This loop reloads that file when inotify
+//! reports a write in its directory and the mtime changed, so a remap takes
+//! effect at once and never needs a restart.
+//!
+//! Idle costs nothing: the loop blocks in poll(2) on the pad nodes and one
+//! inotify descriptor (`/dev/input` for hotplug, the pad.json directory for
+//! remaps). The focused window is asked of sway only when a pad event wants
+//! to send a key, so with no pad connected nothing is spawned and the process
+//! does not wake (invariant 15).
 //!
 //! The Games library reads the pad itself (`hayato-games`), RetroArch and the
 //! HTML games keep their own input, and a plain `foot` shell or any other app is
@@ -25,6 +31,7 @@
 //! login (or a restarted sway) from starting a second mapper.
 
 use std::collections::BTreeSet;
+use std::os::fd::AsRawFd;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
@@ -63,71 +70,115 @@ pub fn run() -> i32 {
     let mut config_mtime = config_stamp();
     let mut pads: Vec<Pad> = Vec::new();
     let mut known: BTreeSet<PathBuf> = BTreeSet::new();
-    let mut last_scan = Instant::now() - Duration::from_secs(5);
-    let mut focused = String::new();
-    let mut last_focus = Instant::now() - Duration::from_secs(5);
+    let watch = Watch::open();
+    let mut rescan = true;
+    let mut last_fallback = Instant::now();
+    let mut focus = Focus::default();
     let mut stick = (0.0_f32, 0.0_f32);
     let mut direction = "";
     let mut next = Instant::now();
     let mut combo = (false, false);
 
     loop {
-        if last_focus.elapsed() >= Duration::from_secs(1) {
-            last_focus = Instant::now();
-            focused = focused_app().unwrap_or_default();
+        if rescan {
+            rescan = false;
+            scan(&mut pads, &mut known);
         }
 
-        if last_scan.elapsed() >= Duration::from_secs(2) {
-            last_scan = Instant::now();
-            let mtime = config_stamp();
-            if mtime != config_mtime {
-                config_mtime = mtime;
-                bindings = Bindings::load();
+        // The process sleeps in poll(2) until a pad sends an event, a node
+        // appears or goes in /dev/input, or pad.json changes. Only a held stick
+        // (the auto-repeat) or a missing inotify sets a timer.
+        let held = stick_direction(stick);
+        let now = Instant::now();
+        let repeat_at = if !direction.is_empty() {
+            Some(next)
+        } else if !held.is_empty() {
+            // The stick is held over a window that is not ours: look again
+            // in a second, as the old focus poll did.
+            Some(now + FOCUS_TTL)
+        } else {
+            None
+        };
+        let fallback = match &watch {
+            Some(watch) => watch.fallback(),
+            None => Some(FALLBACK_SCAN),
+        };
+        let fallback_at = fallback.map(|every| last_fallback + every);
+        let timeout = poll_timeout(now, [repeat_at, fallback_at]);
+
+        let mut fds: Vec<libc::pollfd> = pads
+            .iter()
+            .map(|pad| libc::pollfd {
+                fd: pad.device.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            })
+            .collect();
+        if let Some(watch) = &watch {
+            fds.push(libc::pollfd {
+                fd: watch.fd,
+                events: libc::POLLIN,
+                revents: 0,
+            });
+        }
+        // SAFETY: `fds` is a live, correctly sized array for the whole call.
+        let ready = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout) };
+        if ready < 0 {
+            if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+                std::thread::sleep(Duration::from_secs(1));
             }
-            let devices: Vec<(PathBuf, evdev::Device)> = evdev::enumerate().collect();
-            let present: BTreeSet<PathBuf> = devices.iter().map(|(path, _)| path.clone()).collect();
-            forget_gone(&mut known, &present);
-            pads.retain(|pad| present.contains(&pad.path));
-            for (path, device) in devices {
-                if !known.insert(path.clone()) {
-                    continue;
+            continue;
+        }
+
+        if let Some(watch) = &watch {
+            if fds.last().is_some_and(|fd| fd.revents != 0) {
+                let changes = watch.drain();
+                if changes.input {
+                    rescan = true;
                 }
-                let gamepad = device
-                    .supported_keys()
-                    .map(|keys| keys.contains(evdev::KeyCode::BTN_SOUTH))
-                    .unwrap_or(false);
-                if !gamepad {
-                    continue;
-                }
-                let mut x = (-32768, 32767);
-                let mut y = (-32768, 32767);
-                if let Ok(info) = device.get_absinfo() {
-                    for (axis, abs) in info {
-                        match axis {
-                            evdev::AbsoluteAxisCode::ABS_X => x = (abs.minimum(), abs.maximum()),
-                            evdev::AbsoluteAxisCode::ABS_Y => y = (abs.minimum(), abs.maximum()),
-                            _ => {}
-                        }
+                if changes.config {
+                    let mtime = config_stamp();
+                    if mtime != config_mtime {
+                        config_mtime = mtime;
+                        bindings = Bindings::load();
                     }
                 }
-                pads.push(Pad { path, device, x, y });
+            }
+        }
+        if let Some(every) = fallback {
+            if last_fallback.elapsed() >= every {
+                last_fallback = Instant::now();
+                let mtime = config_stamp();
+                if mtime != config_mtime {
+                    config_mtime = mtime;
+                    bindings = Bindings::load();
+                }
+                if watch.as_ref().is_none_or(|watch| watch.input_wd < 0) {
+                    rescan = true;
+                }
             }
         }
 
-        let active = focused.starts_with("hayato-");
         let mut dead: Vec<usize> = Vec::new();
         for (index, pad) in pads.iter_mut().enumerate() {
-            let Ok(events) = pad.device.fetch_events() else {
-                // The node is gone: forget the handle too, so the scan above
-                // opens it again when the pad comes back on the same number.
-                dead.push(index);
+            if fds.get(index).is_none_or(|fd| fd.revents == 0) {
                 continue;
+            }
+            let events = match pad.device.fetch_events() {
+                Ok(events) => events,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => continue,
+                Err(_) => {
+                    // The node is gone: forget the handle too, so the scan
+                    // opens it again when the pad comes back on the same number.
+                    dead.push(index);
+                    continue;
+                }
             };
             for event in events {
                 match event.destructure() {
                     evdev::EventSummary::Key(_, key, 1) => {
-                        if active {
-                            if let Some(action) = bindings.action_for(key) {
+                        if let Some(action) = bindings.action_for(key) {
+                            if focus.active() {
                                 send_action(action);
                             }
                         }
@@ -137,7 +188,7 @@ pub fn run() -> i32 {
                             _ => {}
                         }
                         if combo.0 && combo.1 {
-                            if active {
+                            if focus.active() {
                                 send_key("Escape");
                             }
                             combo = (false, false);
@@ -151,11 +202,15 @@ pub fn run() -> i32 {
                     evdev::EventSummary::AbsoluteAxis(_, axis, value) => match axis {
                         evdev::AbsoluteAxisCode::ABS_X => stick.0 = normalise(value, pad.x),
                         evdev::AbsoluteAxisCode::ABS_Y => stick.1 = normalise(value, pad.y),
-                        evdev::AbsoluteAxisCode::ABS_HAT0X if active && value != 0 => {
-                            send_key(if value < 0 { "Left" } else { "Right" });
+                        evdev::AbsoluteAxisCode::ABS_HAT0X if value != 0 => {
+                            if focus.active() {
+                                send_key(if value < 0 { "Left" } else { "Right" });
+                            }
                         }
-                        evdev::AbsoluteAxisCode::ABS_HAT0Y if active && value != 0 => {
-                            send_key(if value < 0 { "Up" } else { "Down" });
+                        evdev::AbsoluteAxisCode::ABS_HAT0Y if value != 0 => {
+                            if focus.active() {
+                                send_key(if value < 0 { "Up" } else { "Down" });
+                            }
                         }
                         _ => {}
                     },
@@ -169,35 +224,222 @@ pub fn run() -> i32 {
             known.remove(&pad.path);
         }
 
-        if active {
-            let now = Instant::now();
-            let dir = if stick.0 < -0.55 {
-                "Left"
-            } else if stick.0 > 0.55 {
-                "Right"
-            } else if stick.1 < -0.55 {
-                "Up"
-            } else if stick.1 > 0.55 {
-                "Down"
-            } else {
-                ""
-            };
-            if dir != direction {
+        let dir = stick_direction(stick);
+        let now = Instant::now();
+        if dir.is_empty() {
+            direction = "";
+        } else if dir != direction {
+            if focus.active() {
                 direction = dir;
                 next = now + Duration::from_millis(260);
-                if !dir.is_empty() {
-                    send_key(dir);
-                }
-            } else if !dir.is_empty() && now >= next {
+                send_key(dir);
+            } else {
+                direction = "";
+            }
+        } else if now >= next {
+            if focus.active() {
                 next = now + Duration::from_millis(170);
                 send_key(dir);
+            } else {
+                direction = "";
             }
-        } else {
-            direction = "";
         }
-
-        std::thread::sleep(Duration::from_millis(8));
     }
+}
+
+/// How long a focus answer is trusted: the same second the old timer used,
+/// but the question is only asked when a pad wants to send a key.
+const FOCUS_TTL: Duration = Duration::from_secs(1);
+/// The rescan and pad.json period when inotify is unavailable.
+const FALLBACK_SCAN: Duration = Duration::from_secs(2);
+/// The pad.json period when only its directory could not be watched.
+const FALLBACK_CONFIG: Duration = Duration::from_secs(5);
+
+/// The focused app id, asked of sway only when a pad event needs it.
+#[derive(Default)]
+struct Focus {
+    app: String,
+    at: Option<Instant>,
+}
+
+impl Focus {
+    /// Whether a `hayato-*` window has focus. With no pad there is no event,
+    /// so `swaymsg` is never spawned.
+    fn active(&mut self) -> bool {
+        if self.at.is_none_or(|at| at.elapsed() >= FOCUS_TTL) {
+            self.app = focused_app().unwrap_or_default();
+            self.at = Some(Instant::now());
+        }
+        self.app.starts_with("hayato-")
+    }
+}
+
+/// The stick's direction, past the dead zone.
+fn stick_direction(stick: (f32, f32)) -> &'static str {
+    if stick.0 < -0.55 {
+        "Left"
+    } else if stick.0 > 0.55 {
+        "Right"
+    } else if stick.1 < -0.55 {
+        "Up"
+    } else if stick.1 > 0.55 {
+        "Down"
+    } else {
+        ""
+    }
+}
+
+/// The poll(2) timeout in milliseconds until the earliest deadline, or `-1`
+/// (block) when there is none.
+fn poll_timeout<const N: usize>(now: Instant, deadlines: [Option<Instant>; N]) -> i32 {
+    let Some(earliest) = deadlines.into_iter().flatten().min() else {
+        return -1;
+    };
+    let left = earliest.saturating_duration_since(now);
+    // Round up so the wake lands on or after the deadline, never just before.
+    let millis = left.as_micros().div_ceil(1000);
+    millis.min(i32::MAX as u128) as i32
+}
+
+/// Opens every `/dev/input/event*` that is new and keeps the gamepads.
+fn scan(pads: &mut Vec<Pad>, known: &mut BTreeSet<PathBuf>) {
+    let devices: Vec<(PathBuf, evdev::Device)> = evdev::enumerate().collect();
+    let present: BTreeSet<PathBuf> = devices.iter().map(|(path, _)| path.clone()).collect();
+    forget_gone(known, &present);
+    pads.retain(|pad| present.contains(&pad.path));
+    for (path, device) in devices {
+        if !known.insert(path.clone()) {
+            continue;
+        }
+        let gamepad = device
+            .supported_keys()
+            .map(|keys| keys.contains(evdev::KeyCode::BTN_SOUTH))
+            .unwrap_or(false);
+        if !gamepad {
+            continue;
+        }
+        let mut x = (-32768, 32767);
+        let mut y = (-32768, 32767);
+        if let Ok(info) = device.get_absinfo() {
+            for (axis, abs) in info {
+                match axis {
+                    evdev::AbsoluteAxisCode::ABS_X => x = (abs.minimum(), abs.maximum()),
+                    evdev::AbsoluteAxisCode::ABS_Y => y = (abs.minimum(), abs.maximum()),
+                    _ => {}
+                }
+            }
+        }
+        pads.push(Pad { path, device, x, y });
+    }
+}
+
+/// Hotplug: udev creates the node, then sets its ACL (`IN_ATTRIB`), which is
+/// when the session user can open it.
+const INPUT_MASK: u32 = libc::IN_CREATE | libc::IN_DELETE | libc::IN_ATTRIB | libc::IN_MOVED_TO;
+/// A remap: written in place or renamed over `pad.json`.
+const CONFIG_WRITE: u32 = libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_CREATE;
+const CONFIG_MASK: u32 = CONFIG_WRITE | libc::IN_MOVED_FROM | libc::IN_DELETE;
+
+/// One inotify descriptor watching `/dev/input` (hotplug) and the directory
+/// that holds `pad.json` (remaps), so neither needs a timer.
+struct Watch {
+    fd: i32,
+    input_wd: i32,
+    config_wd: i32,
+}
+
+#[derive(Default, Debug, PartialEq, Eq)]
+struct Changes {
+    input: bool,
+    config: bool,
+}
+
+impl Watch {
+    fn open() -> Option<Self> {
+        // SAFETY: plain syscall with constant flags.
+        let fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
+        if fd < 0 {
+            return None;
+        }
+        let input_wd = add_watch(fd, std::path::Path::new("/dev/input"), INPUT_MASK);
+        let config_wd = match Bindings::path() {
+            Some(path) => watch_parent(fd, &path),
+            None => -1,
+        };
+        Some(Self {
+            fd,
+            input_wd,
+            config_wd,
+        })
+    }
+
+    /// The timer still needed for whatever could not be watched.
+    fn fallback(&self) -> Option<Duration> {
+        if self.input_wd < 0 {
+            Some(FALLBACK_SCAN)
+        } else if self.config_wd < 0 {
+            Some(FALLBACK_CONFIG)
+        } else {
+            None
+        }
+    }
+
+    fn drain(&self) -> Changes {
+        let mut changes = Changes::default();
+        let mut buf = [0u8; 4096];
+        loop {
+            // SAFETY: reads into the stack buffer, at most its length.
+            let read = unsafe { libc::read(self.fd, buf.as_mut_ptr().cast(), buf.len()) };
+            if read <= 0 {
+                break;
+            }
+            let seen = inotify_changes(&buf[..read as usize], self.input_wd, self.config_wd);
+            changes.input |= seen.input;
+            changes.config |= seen.config;
+        }
+        changes
+    }
+}
+
+/// Watches the directory that holds `path`: the file itself may not exist
+/// yet, and a rename over it replaces the inode a file watch would hold.
+fn watch_parent(fd: i32, path: &std::path::Path) -> i32 {
+    match path.parent() {
+        Some(dir) => add_watch(fd, dir, CONFIG_MASK),
+        None => -1,
+    }
+}
+
+fn add_watch(fd: i32, path: &std::path::Path, mask: u32) -> i32 {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return -1;
+    };
+    // SAFETY: `path` is a valid NUL-terminated string for the call.
+    unsafe { libc::inotify_add_watch(fd, path.as_ptr(), mask) }
+}
+
+/// Which watches a buffer of `struct inotify_event` records touched. A queue
+/// overflow (`wd == -1`) counts as both, so nothing is missed.
+fn inotify_changes(buf: &[u8], input_wd: i32, config_wd: i32) -> Changes {
+    const HEADER: usize = 16;
+    let mut changes = Changes::default();
+    let mut offset = 0;
+    while offset + HEADER <= buf.len() {
+        let word = |at: usize| [buf[at], buf[at + 1], buf[at + 2], buf[at + 3]];
+        let wd = i32::from_ne_bytes(word(offset));
+        let len = u32::from_ne_bytes(word(offset + 12)) as usize;
+        if wd == -1 {
+            changes.input = true;
+            changes.config = true;
+        } else if wd == input_wd {
+            changes.input = true;
+        } else if wd == config_wd {
+            changes.config = true;
+        }
+        offset += HEADER + len;
+    }
+    changes
 }
 
 /// What a table action becomes on the keyboard: a standard navigation key or an
@@ -325,5 +567,56 @@ mod tests {
             !known.insert(node),
             "a node still open must not be reopened"
         );
+    }
+
+    #[test]
+    fn idle_with_no_deadline_blocks_forever() {
+        let now = Instant::now();
+        assert_eq!(poll_timeout(now, [None, None]), -1);
+    }
+
+    #[test]
+    fn the_earliest_deadline_wins_and_rounds_up() {
+        let now = Instant::now();
+        let soon = now + Duration::from_micros(170_400);
+        let later = now + Duration::from_secs(2);
+        assert_eq!(poll_timeout(now, [Some(later), Some(soon)]), 171);
+        assert_eq!(poll_timeout(now, [Some(now), None]), 0);
+    }
+
+    #[test]
+    fn the_stick_dead_zone_matches_the_old_mapper() {
+        assert_eq!(stick_direction((0.0, 0.0)), "");
+        assert_eq!(stick_direction((-0.6, 0.0)), "Left");
+        assert_eq!(stick_direction((0.6, 0.9)), "Right");
+        assert_eq!(stick_direction((0.5, -0.6)), "Up");
+        assert_eq!(stick_direction((0.0, 0.56)), "Down");
+    }
+
+    fn changes(input: bool, config: bool) -> Changes {
+        Changes { input, config }
+    }
+
+    fn record(wd: i32, name: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&wd.to_ne_bytes());
+        out.extend_from_slice(&libc::IN_CREATE.to_ne_bytes());
+        out.extend_from_slice(&0u32.to_ne_bytes());
+        out.extend_from_slice(&(name.len() as u32).to_ne_bytes());
+        out.extend_from_slice(name);
+        out
+    }
+
+    #[test]
+    fn inotify_records_are_routed_by_watch() {
+        let mut buf = record(1, b"event12\0\0\0\0\0\0\0\0\0");
+        assert_eq!(inotify_changes(&buf, 1, 2), changes(true, false));
+        buf.extend(record(2, b"pad.json\0\0\0\0\0\0\0\0"));
+        assert_eq!(inotify_changes(&buf, 1, 2), changes(true, true));
+        assert_eq!(inotify_changes(&record(2, b""), 1, 2), changes(false, true));
+        // A queue overflow names no watch and must count as both.
+        assert_eq!(inotify_changes(&record(-1, b""), 1, 2), changes(true, true));
+        // A truncated tail is ignored, not read past.
+        assert_eq!(inotify_changes(&[0u8; 7], 1, 2), Changes::default());
     }
 }
