@@ -440,7 +440,7 @@ the way back, so the crosspoint returns to its power-on default (the left port)
 after it - while the kernel's Type-C stack only re-detects the partner. The
 connector still says `connected` with its EDID and sway still has the mode, so
 the picture goes to the empty port and the panel shows its no-signal pattern
-until the cable is replugged. `~/.config/bin/hayato-dp-resume` runs from the
+until the cable is replugged. `/usr/local/bin/hayato-dp-resume` runs from the
 idle chain's `after-resume` and does the two things that fix it: it writes the
 crosspoint for the port that has DisplayPort alt mode, then forces one modeset
 (1280x720 and back), because a crosspoint write alone changes nothing - the link
@@ -715,8 +715,12 @@ after dark and leaves it alone by day. **Settings → Display & Sound → Night
 light** offers **Off**, **Sunset** and **Warm now**, plus 3500/4000/4500 K
 warmth. The choice is written to `~/.config/hayato/night-light.conf`;
 `~/.config/bin/night-light` (`apply`, `login`, `start`, `stop`, `resume`,
-`status`, `config`) reads it, so the login line and the Settings row cannot
-disagree. The remembered mode is one line in
+`status`, `config`, `where`) reads it, so the login line and the Settings row
+cannot disagree. Sunset follows the sun where the machine's timezone is (the
+city coordinates in tzdata's `zone.tab`/`zone1970.tab`); to pin another place,
+add `lat=` and `lon=` (decimal degrees, for example `lat=40.4` `lon=-3.7`) to
+that file. When the timezone is unknown the schedule is fixed: warm from 19:00
+to 07:00. `night-light where` prints the place in use. The remembered mode is one line in
 `$XDG_RUNTIME_DIR/hayato-night-light`, so it dies with the session.
 
 Suspend and resume are the part that used to lose it: the panel comes back with

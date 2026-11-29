@@ -10,8 +10,8 @@ uis/sway/
     home/...             merged into /home/$USERNAME (owned by the user)
 ```
 
-`scripts/build-rootfs.sh` stages both into the chroot and
-`scripts/rootfs-setup.sh` installs them, rewriting `/home/brunux` to the
+`scripts/rootfs-setup.sh` installs them. The files carry no per-user path: `exec`
+lines use `$HOME`, `.desktop` Exec lines use `sh -c` with `$HOME`.
 configured `USERNAME` inside the text files.
 
 This desktop was ported from the maintainer's Nura (postmarketOS) session, so it
@@ -543,13 +543,13 @@ own it. The whole set is the *Shortcuts* page of the manual
 | panels | `Alt+Ctrl+A/B/W` → audio, Bluetooth, network (Omarchy: `Super+Ctrl+A/B/W`) | `24-keys.conf` |
 | system | `Alt+Escape` and `Alt+Ctrl+P` power menu (`hayato-power`), `Alt+Ctrl+L` lock, `Alt+Shift+Escape` lock+sleep, `Alt+Ctrl+Escape` sleep | `21-lock-screen.conf`, `22-sleep.conf`, `24-keys.conf` |
 | browser | `Alt+Shift+Return` opens `chromium` | `19-launcher.conf` |
-| windows | `Alt+Q` close, `Alt+T` float, `Alt+F` fullscreen, `Alt+grave` scratchpad, `Alt+R` resize | `config`, `24-keys.conf` |
-| views | `Alt+Ctrl+K` every binding, `Alt+Ctrl+X` dictation, `Alt+Ctrl+Shift+A` agents | `24-keys.conf` |
+| windows | `Alt+Q` close, `Alt+T` float, `Alt+F` fullscreen, `Alt+minus` scratchpad, `Alt+R` resize | `config`, `24-keys.conf` |
+| views | `Alt+/` every binding, `Alt+Ctrl+X` dictation, `Alt+Ctrl+Shift+A` agents | `24-keys.conf` |
 | files | `Alt+Ctrl+F` (`hayato-files`), `Alt+Ctrl+Shift+F` (favnyr, the window) | `24-keys.conf` |
 
 The three places where the letter differs are deviations with a reason, and each is written
 next to the binding: close is `Alt+Q` because `Alt+W` is sway's tabbed layout, the key view is
-`Alt+Ctrl+K` because `Alt+K` is vim focus up and `Alt+Shift+K` moves the window, and there is no "cycle layout" key because
+`Alt+/` because `Alt+K` is vim focus up and `Alt+Shift+K` moves the window, and there is no "cycle layout" key because
 sway's layouts are stacking/tabbed/split rather than Hyprland's dwindle/master/scrolling.
 The panel keys run the very scripts the bar's indicators run (`bar-audio`, `bar-bt`,
 `bar-net`), so a panel has one implementation and two ways to reach it. The power menu is the
@@ -588,7 +588,7 @@ JSON carries its `#`, because glamour reads a bare `839496` as a 256-colour inde
 `38;5;839496`, and the terminal then falls back to its own colours with no error - the page losing
 its palette, inline code included, while still "rendering".
 
-**Keybindings** (`Alt+Ctrl+K`, matching Omarchy's `Super+K`) is generated, not written: `hayato-keys`
+**Keybindings** (`Alt+/`, matching Omarchy's `Super+K`) is generated, not written: `hayato-keys`
 parses every `bindsym`/`bindcode`/`bindswitch`/`bindgesture` line from `/etc/sway/config`,
 `/etc/sway/config.d/*.conf` and `~/.config/sway/config`, expands the `set $var` definitions, and
 uses the comment above each binding as its description (the files are written that way). It is shown

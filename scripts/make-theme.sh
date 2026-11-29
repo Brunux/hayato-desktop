@@ -18,7 +18,7 @@ repo=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 slug=${1:-tokyo-night}
 # The install rewrites this to the configured user; the committed files carry
 # the default one, exactly like every other /home path in uis/sway/files.
-home=/home/brunux
+home='~'
 
 binary=${HAYATO_BIN:-}
 if [ -z "$binary" ]; then

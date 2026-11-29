@@ -47,7 +47,7 @@ copy, `chown -R root:root` **that** copy, and then copies its entries into `/`).
 Because Linux clears the setuid bit on every file a `chown` touches, that walk
 also leaves `sudo` and `su` present and unable to escalate - `check-system.sh`
 reports both, and the repair from the rescue card is
-`/home/brunux/restore-permissions.sh` rather than another recursive `chown`.
+`~/restore-permissions.sh` rather than another recursive `chown`.
 
 **ALSA-only programs** (aplay without `-D`, emulators, some Java games) need
 `pipewire-alsa`; without it they fail with *audio open error: No such file or
@@ -213,7 +213,7 @@ monitor* in `04-software.md`). In order:
   - `journalctl -t hayato-dp-resume` has one line saying so. If it did not, run
   the same sequence by hand, or replug the cable (the udev rule then runs):
   ```sh
-  ~/.config/bin/hayato-dp-resume
+  /usr/local/bin/hayato-dp-resume
   ```
 * The monitor is on the wrong side, or the side you chose is not there after a
   login: the arrangement lives in `~/.config/sway/config.d/40-display.conf`,

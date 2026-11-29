@@ -9,12 +9,13 @@
 # for the command line:
 #
 #   night-light apply    apply ~/.config/hayato/night-light.conf
-#   night-light login    follow the sunset at the maintainer's coordinates
+#   night-light login    follow the sunset where the timezone says the machine is
 #   night-light start    force the warm end (-T = -t)
 #   night-light stop     kill it and forget the mode
 #   night-light resume   restart the mode that login or start left running
 #   night-light status   "on schedule", "on warm", "off <mode>" or "off"
 #   night-light config   "mode=auto|warm|off warmth=<kelvin>"
+#   night-light where    "<lat> <lon> <source>" the schedule would use
 #
 # The mode is one line in $XDG_RUNTIME_DIR/hayato-night-light, so a session that
 # dies takes it with it and the next login decides again.  Nothing here is
@@ -23,7 +24,11 @@
 #
 # The user's choice lives in ~/.config/hayato/night-light.conf: `mode` is
 # auto (sunset), warm (always) or off, and `warmth` is the Kelvin value passed
-# to wlsunset. Settings writes that file and calls `apply`; `login` calls
+# to wlsunset. Optional `lat=` and `lon=` (decimal degrees) override the place;
+# without them the place comes from the configured timezone (tzdata's zone.tab
+# or zone1970.tab), and with neither a fixed 07:00-19:00 schedule is used, so
+# the light never follows somebody else's sunset. Settings writes that file and
+# calls `apply`; `login` calls
 # `apply` too, so the login line and the Settings row cannot disagree.
 #
 # The state is written after the client is started, so `status` can tell the
@@ -38,10 +43,81 @@ state="${XDG_RUNTIME_DIR:-/tmp}/hayato-night-light"
 conf="${XDG_CONFIG_HOME:-$HOME/.config}/hayato/night-light.conf"
 mode=auto
 warmth=4000
+lat=
+lon=
 
 die() {
 	printf 'night-light: %s\n' "$*" >&2
 	exit 1
+}
+
+# is_coord VALUE LIMIT: a plain decimal number whose magnitude is within LIMIT.
+is_coord() {
+	printf '%s' "$1" | grep -Eq '^-?[0-9]+(\.[0-9]+)?$' || return 1
+	awk -v v="$1" -v m="$2" 'BEGIN { exit !(v + 0 >= -m && v + 0 <= m) }'
+}
+
+# The timezone name: TZ, timedatectl, /etc/timezone, then the /etc/localtime link.
+timezone_name() {
+	_tz=${TZ:-}
+	_tz=${_tz#:}
+	if [ -z "$_tz" ] && command -v timedatectl >/dev/null 2>&1; then
+		_tz=$(timedatectl show -p Timezone --value 2>/dev/null || true)
+	fi
+	if [ -z "$_tz" ] && [ -r /etc/timezone ]; then
+		_tz=$(head -n 1 /etc/timezone 2>/dev/null || true)
+	fi
+	if [ -z "$_tz" ] && [ -L /etc/localtime ]; then
+		_tz=$(readlink /etc/localtime 2>/dev/null || true)
+		_tz=${_tz#*zoneinfo/}
+	fi
+	printf '%s\n' "$_tz"
+}
+
+# zone_coords NAME: "<lat> <lon>" in decimal degrees from zone.tab, then
+# zone1970.tab (which merges zones with the same clocks, so it lacks some names).
+# Columns: country, +DDMM(SS)+DDDMM(SS), zone name, comments.
+zone_coords() {
+	_dir=${HAYATO_ZONEINFO_DIR:-/usr/share/zoneinfo}
+	for _tab in "$_dir/zone.tab" "$_dir/zone1970.tab"; do
+		[ -r "$_tab" ] || continue
+		_found=$(awk -F'\t' -v z="$1" '
+			function conv(t, dd,   sign, d, deg, min, sec) {
+				sign = (substr(t, 1, 1) == "-") ? -1 : 1
+				d = substr(t, 2)
+				deg = substr(d, 1, dd) + 0
+				min = substr(d, dd + 1, 2) + 0
+				sec = (length(d) > dd + 2) ? substr(d, dd + 3, 2) + 0 : 0
+				return sign * (deg + min / 60 + sec / 3600)
+			}
+			$0 !~ /^#/ && $3 == z {
+				c = $2
+				n = match(substr(c, 2), /[+-]/)
+				if (n == 0) exit
+				printf "%.4f %.4f\n", conv(substr(c, 1, n), 2), conv(substr(c, n + 1), 3)
+				exit
+			}' "$_tab" 2>/dev/null || true)
+		if [ -n "$_found" ]; then
+			printf '%s\n' "$_found"
+			return 0
+		fi
+	done
+	return 1
+}
+
+# where: "<lat> <lon> <source>" (config, timezone) or "none none fixed".
+where() {
+	read_config
+	if [ -n "$lat" ] && [ -n "$lon" ]; then
+		printf '%s %s config\n' "$lat" "$lon"
+		return 0
+	fi
+	_name=$(timezone_name)
+	if [ -n "$_name" ] && _xy=$(zone_coords "$_name"); then
+		printf '%s timezone\n' "$_xy"
+		return 0
+	fi
+	printf 'none none fixed\n'
 }
 
 read_config() {
@@ -52,6 +128,12 @@ read_config() {
 			case $_value in
 			auto | warm | off) mode=$_value ;;
 			esac
+			;;
+		lat)
+			is_coord "$_value" 90 && lat=$_value
+			;;
+		lon)
+			is_coord "$_value" 180 && lon=$_value
 			;;
 		warmth)
 			case $_value in
@@ -79,7 +161,15 @@ stop_wlsunset() {
 start_wlsunset() { # schedule|warm [warmth]
 	_warmth=${2:-$warmth}
 	case $1 in
-	schedule) _args="-l 20.67 -L -103.35 -t $_warmth" ;;
+	schedule)
+		set -- $(where)
+		if [ "$1" = none ]; then
+			_args="-S 07:00 -s 19:00 -t $_warmth"
+		else
+			_args="-l $1 -L $2 -t $_warmth"
+		fi
+		set -- schedule
+		;;
 	warm) _args="-T $_warmth -t $_warmth" ;;
 	*) die "unknown mode '$1' (schedule or warm)" ;;
 	esac
@@ -166,8 +256,9 @@ config)
 	read_config
 	printf 'mode=%s warmth=%s\n' "$mode" "$warmth"
 	;;
+where) where ;;
 *)
-	echo "usage: night-light apply|login|start|stop|resume|status|config" >&2
+	echo "usage: night-light apply|login|start|stop|resume|status|config|where" >&2
 	exit 2
 	;;
 esac

@@ -2,7 +2,7 @@
 Type=Application
 Name=Suspend
 Comment=Suspend the machine (logind, with the helper's fallbacks)
-Exec=/home/brunux/.config/bin/sway-suspend
+Exec=sh -c 'exec "$HOME/.config/bin/sway-suspend"'
 Icon=system-suspend
 Terminal=false
 Categories=System;

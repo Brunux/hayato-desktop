@@ -804,6 +804,33 @@ if [ -n "$_nl_tmp" ] && [ -x "$HOME/.config/bin/night-light" ]; then
 	fi
 	rm -rf "$_nl_tmp"
 fi
+# The Sunset place comes from the timezone (zone.tab), `lat=`/`lon=` in the
+# conf override it, and an unknown zone falls back to a fixed schedule: never
+# one person's city.
+_nl_where_tmp=$(mktemp -d "${TMPDIR:-/tmp}/hayato-night-light-where.XXXXXX" 2>/dev/null || true)
+if [ -n "$_nl_where_tmp" ] && [ -x "$HOME/.config/bin/night-light" ]; then
+	mkdir -p "$_nl_where_tmp/hayato" "$_nl_where_tmp/zi"
+	printf 'XX\t+4024-00341\tTest/Place\n' >"$_nl_where_tmp/zi/zone.tab"
+	_nl_w_tz=$(TZ=Test/Place HAYATO_ZONEINFO_DIR="$_nl_where_tmp/zi" XDG_CONFIG_HOME="$_nl_where_tmp" \
+		"$HOME/.config/bin/night-light" where 2>/dev/null || true)
+	printf 'lat=10.5\nlon=-20\n' >"$_nl_where_tmp/hayato/night-light.conf"
+	_nl_w_conf=$(TZ=Test/Place HAYATO_ZONEINFO_DIR="$_nl_where_tmp/zi" XDG_CONFIG_HOME="$_nl_where_tmp" \
+		"$HOME/.config/bin/night-light" where 2>/dev/null || true)
+	rm -f "$_nl_where_tmp/hayato/night-light.conf"
+	_nl_w_none=$(TZ=Nowhere/Zone HAYATO_ZONEINFO_DIR="$_nl_where_tmp/zi" XDG_CONFIG_HOME="$_nl_where_tmp" \
+		"$HOME/.config/bin/night-light" where 2>/dev/null || true)
+	if [ "$_nl_w_tz" = '40.4000 -3.6833 timezone' ] &&
+		[ "$_nl_w_conf" = '10.5 -20 config' ] &&
+		[ "$_nl_w_none" = 'none none fixed' ]; then
+		ok "night-light places the sunset by timezone, lat/lon override, fixed-time fallback"
+	else
+		fail "night-light where is wrong (tz='$_nl_w_tz' conf='$_nl_w_conf' none='$_nl_w_none')"
+	fi
+	rm -rf "$_nl_where_tmp"
+fi
+grep -qs 'wlsunset .*-l 20\.67' "$HOME/.config/bin/night-light" 2>/dev/null &&
+	fail "night-light hard-codes Guadalajara coordinates again"
+
 # The mode/warmth file is what the Settings row writes and the login line
 # reads. `config` is the read-back, so a parser change cannot silently flip
 # sunset to warm or ignore the Kelvin value.
@@ -3433,8 +3460,9 @@ if grep -qs 'bindsym $mod+grave exec .*hayato-quake' /etc/sway/config.d/24-keys.
 else
 	fail "24-keys.conf lost Alt+grave -> hayato-quake: the console has no key"
 fi
-if grep -qs 'bindsym $mod+Ctrl+grave scratchpad show' /etc/sway/config.d/24-keys.conf 2>/dev/null; then
-	ok "Alt+Ctrl+grave still shows the scratchpad"
+if grep -qs 'bindsym $mod+minus scratchpad show' /etc/sway/config 2>/dev/null &&
+	grep -qs 'bindsym $mod+Shift+minus move scratchpad' /etc/sway/config 2>/dev/null; then
+	ok "Alt+minus and Alt+Shift+minus still reach the scratchpad"
 else
 	fail "the scratchpad lost its key when Alt+grave became the console"
 fi
@@ -4939,6 +4967,25 @@ else
 	skip "aplay is not installed (package alsa-utils)"
 fi
 
+
+# Shipped files carry no per-user path: `exec` lines use $HOME, .desktop Exec
+# lines go through `sh -c`, and the modifier is defined once.  Needs a checkout.
+if [ -n "${DESKTOP_REPO:-}" ] && [ -d "$DESKTOP_REPO/uis/sway/files" ]; then
+	_home_lit=$(grep -rIlE '/home/[a-z]' "$DESKTOP_REPO/uis/sway/files" 2>/dev/null |
+		grep -v '/usr/share/doc/hayato/' | head -n 5 | tr '\n' ' ' || true)
+	if [ -z "$_home_lit" ]; then
+		ok "no /home/<user> literal in the shipped session files"
+	else
+		fail "shipped files hard-code a home directory (use \$HOME or ~): $_home_lit"
+	fi
+	_mod_defs=$(grep -rhE '^[[:space:]]*set[[:space:]]+\$mod[[:space:]]' \
+		"$DESKTOP_REPO/uis/sway/files/etc/sway" "$DESKTOP_REPO/uis/sway/files/home/.config/sway" 2>/dev/null | wc -l)
+	if [ "$_mod_defs" = 1 ]; then
+		ok "the sway modifier is defined once"
+	else
+		fail "expected exactly one \`set \$mod\` in the shipped sway files, found $_mod_defs"
+	fi
+fi
 
 if [ "$_STANDALONE_DESKTOP" = 1 ]; then
 	printf '\n%s==> Summary%s  %d OK, %d WARN, %d FAIL\n' "$C_HEAD" "$C_OFF" "$PASS" "$WARN" "$FAIL"

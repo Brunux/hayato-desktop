@@ -431,7 +431,7 @@ that file as the contract; never add a second one.
 
 | Helper | State | Values |
 |---|---|---|
-| `night-light` | `$XDG_RUNTIME_DIR/hayato-night-light` + `~/.config/hayato/night-light.conf` | runtime `schedule`, `warm`; absent = off. Config `mode=auto\|warm\|off`, `warmth=2000..6500`. `apply` reads the config. |
+| `night-light` | `$XDG_RUNTIME_DIR/hayato-night-light` + `~/.config/hayato/night-light.conf` | runtime `schedule`, `warm`; absent = off. Config `mode=auto\|warm\|off`, `warmth=2000..6500`, optional `lat=`/`lon=`. Sunset place: config, else timezone via `zone.tab`/`zone1970.tab`, else fixed 07:00-19:00 (`where` prints it). `apply` reads the config. |
 | `hayato-idle` | `~/.config/hayato/idle.conf` | `screen_off`, `lock`, `dpms` in seconds; `0` = never. `start`/`restart` replaces the system swayidle chain. |
 | `touchpad` | `~/.config/sway/config.d/36-touchpad.conf` | `tap`, `natural_scroll`, `dwt`, `pointer_accel`; Settings applies the same values with `swaymsg input`. |
 | `workspaces` | `~/.config/sway/config.d/35-workspaces.conf` | `workspace N output NAME` for 1–10; Settings applies the same commands with `swaymsg workspace N output NAME`. Absent = Sway's focused-monitor default. |
@@ -554,3 +554,11 @@ Every user-facing change ships with:
 - **Waybar `custom/sysmon` & static `H_` (`hayato sysmon --bar`)**: Stateless one-shot telemetry renders on `custom/sysmon` (`\uf4bc`, `dim` at rest, `accent` on hover, `.warn`/`.critical` colours at `>= 90%`/`95%` pressure) beside `clock` in `modules-center` (`[LMB]` `btop`, `[RMB]` `ncdu ~`), keeping `$XDG_RUNTIME_DIR/hayato/sysmon.stat` deltas non-blocking; `custom/brand` (`H`, reading colour) and `custom/brand-dot` (`_`, accent) stay static with the `HAYATO // DECK` quick-reference tooltip (`[LMB]` menu, `[RMB]` terminal).
 - **Waybar `custom/cassette` progress hairline (`hayato-cassette --bar`)**: Single pill showing `\u{f001}` (`♫ <track>`, `accent`) when playing and `\u{00b7}` (`· <track>`, `dim`) when paused, emitting quantized 5% `p0..p100` classes styled as a `2 px` bottom `linear-gradient` hairline (`accent` playing, `dim` paused) with `[LMB]` play/pause, `[RMB]` toggle, `[SCR]` next/prev.
 - **`.github/workflows/rust.yml`** runs both `cargo test --workspace --all-targets` and the Python suite.
+
+## Shipped-path & key-list rules
+- Shipped files under `uis/sway/files` never name a user home: Sway/swayidle `exec` lines use
+  `$HOME` (run through `sh`), `.desktop` `Exec=` uses `sh -c 'exec "$HOME/.config/bin/X" ...'`
+  (`Exec` expands neither `~` nor `$HOME`), theme-rendered files use `~`. `check-desktop.sh`
+  fails on any `/home/<user>` literal outside `usr/share/doc/hayato/`.
+- `set $mod` exists once, in `config.d/00-logo-key.conf`. Key lists in the welcome card and
+  README must match `24-keys.conf` (keys view is `Alt+/`; scratchpad is `Alt+minus`).

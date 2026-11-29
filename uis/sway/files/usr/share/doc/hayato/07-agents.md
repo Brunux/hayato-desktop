@@ -34,9 +34,10 @@ session and the terminal its scrollback. It is `hayato-quake`, also the
 **Agent console** row in the Agents menu. The console always starts a session of
 its own - OpenCode's TUI would otherwise reopen the last one and mirror another
 window - so closing the window ends that session and the next `Alt+grave`
-starts a new one. The old scratchpad shortcuts moved to
-**Alt+Ctrl+grave** (show) and **Alt+Shift+grave** (send the focused window
-there), so a drop-down console and a scratchpad bag can be open at once.
+starts a new one. The scratchpad bag keeps its own keys,
+**Alt+minus** (show or hide the next window) and **Alt+Shift+minus** (send the
+focused window there), so a drop-down console and a scratchpad bag can be open
+at once.
 
 | Row | Does |
 |---|---|
