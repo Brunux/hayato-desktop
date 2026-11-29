@@ -2,7 +2,7 @@
 Type=Application
 Name=Screenshot (area)
 Comment=Select an area with slurp and save it with grim, into Pictures/Screenshots/<today>/
-Exec=sh -c 'exec "$HOME/.config/bin/screenshot" save area'
+Exec=screenshot save area
 Icon=applets-screenshooter
 Terminal=false
 Categories=Graphics;

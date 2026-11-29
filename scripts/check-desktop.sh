@@ -4969,7 +4969,8 @@ fi
 
 
 # Shipped files carry no per-user path: `exec` lines use $HOME, .desktop Exec
-# lines go through `sh -c`, and the modifier is defined once.  Needs a checkout.
+# lines name the helper bare (~/.config/bin is on the session PATH), and the
+# modifier is defined once.  Needs a checkout.
 if [ -n "${DESKTOP_REPO:-}" ] && [ -d "$DESKTOP_REPO/uis/sway/files" ]; then
 	_home_lit=$(grep -rIlE '/home/[a-z]' "$DESKTOP_REPO/uis/sway/files" 2>/dev/null |
 		grep -v '/usr/share/doc/hayato/' | head -n 5 | tr '\n' ' ' || true)
@@ -4985,6 +4986,25 @@ if [ -n "${DESKTOP_REPO:-}" ] && [ -d "$DESKTOP_REPO/uis/sway/files" ]; then
 	else
 		fail "expected exactly one \`set \$mod\` in the shipped sway files, found $_mod_defs"
 	fi
+fi
+
+# The installed launcher entries follow the Desktop Entry spec, so gio and
+# xdg-open start them as well as Hayato's own launcher does.
+if have desktop-file-validate; then
+	_bad_entries=""
+	for _entry in /usr/share/applications/org.hayato.*.desktop; do
+		[ -e "$_entry" ] || continue
+		if desktop-file-validate "$_entry" 2>&1 | grep -q 'error:'; then
+			_bad_entries="$_bad_entries ${_entry##*/}"
+		fi
+	done
+	if [ -z "$_bad_entries" ]; then
+		ok "every Hayato .desktop entry passes desktop-file-validate"
+	else
+		fail "launcher entries break the Desktop Entry spec (gio/xdg-open will refuse them):$_bad_entries"
+	fi
+else
+	skip "desktop-file-validate is not installed (desktop-file-utils)"
 fi
 
 if [ "$_STANDALONE_DESKTOP" = 1 ]; then

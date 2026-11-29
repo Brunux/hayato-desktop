@@ -557,8 +557,11 @@ Every user-facing change ships with:
 
 ## Shipped-path & key-list rules
 - Shipped files under `uis/sway/files` never name a user home: Sway/swayidle `exec` lines use
-  `$HOME` (run through `sh`), `.desktop` `Exec=` uses `sh -c 'exec "$HOME/.config/bin/X" ...'`
-  (`Exec` expands neither `~` nor `$HOME`), theme-rendered files use `~`. `check-desktop.sh`
+  `$HOME` (run through `sh`), `.desktop` `Exec=` names the helper bare (`Exec=hayato-about`,
+  `Exec=hayato-view %U`): `Exec` expands neither `~` nor `$HOME` and the spec forbids single
+  quotes, while `~/.config/bin` is on every session `PATH` (`profile.d/90-cli-tools.sh`), so a bare
+  name works in Hayato's launcher and in gio/xdg-open alike; every entry passes
+  `desktop-file-validate`. Theme-rendered files use `~`. `check-desktop.sh`
   fails on any `/home/<user>` literal outside `usr/share/doc/hayato/`.
 - `set $mod` exists once, in `config.d/00-logo-key.conf`. Key lists in the welcome card and
   README must match `24-keys.conf` (keys view is `Alt+/`; scratchpad is `Alt+minus`).
