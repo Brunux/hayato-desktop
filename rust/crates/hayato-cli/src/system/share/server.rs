@@ -12,9 +12,10 @@
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -23,6 +24,14 @@ use super::SharePayload;
 pub const DEFAULT_TTL: Duration = Duration::from_secs(300);
 const MAX_UPLOAD_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_CLIP_BYTES: u64 = 1024 * 1024;
+/// Total bytes one Share session accepts from phones before it answers 413.
+pub(crate) const MAX_SESSION_UPLOAD_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+/// Free space an upload must leave behind on the receiving filesystem.
+pub(crate) const MIN_FREE_RESERVE_BYTES: u64 = 256 * 1024 * 1024;
+/// Concurrent request handlers per LAN server (Share and Connect each).
+pub(crate) const MAX_CONCURRENT_CONNS: usize = 32;
+/// The whole request head must arrive within this window (slowloris guard).
+pub(crate) const HEADER_DEADLINE: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Debug)]
 pub struct TransferTelemetry {
@@ -34,6 +43,8 @@ pub struct TransferTelemetry {
     pub last_event: String,
     pub expires_at: Instant,
     pub expired: bool,
+    /// Bytes accepted (or reserved by an upload in flight) this session.
+    pub uploaded_total: u64,
 }
 
 impl Default for TransferTelemetry {
@@ -47,6 +58,7 @@ impl Default for TransferTelemetry {
             last_event: "Waiting for a device on the same Wi-Fi\u{2026}".to_string(),
             expires_at: Instant::now() + DEFAULT_TTL,
             expired: false,
+            uploaded_total: 0,
         }
     }
 }
@@ -97,8 +109,9 @@ impl Drop for ShareServer {
 impl ShareServer {
     pub fn start(payload: &SharePayload, receive_dir: PathBuf) -> Result<Self, String> {
         let (kind, ephemeral_path) = prepare_serve_kind(payload, receive_dir)?;
+        let ip = detect_lan_ip();
         let listener =
-            TcpListener::bind("0.0.0.0:0").map_err(|e| format!("Could not bind LAN port: {e}"))?;
+            bind_lan_listener(&ip).map_err(|e| format!("Could not bind LAN port: {e}"))?;
         listener
             .set_nonblocking(true)
             .map_err(|e| format!("Could not configure listener: {e}"))?;
@@ -106,7 +119,6 @@ impl ShareServer {
             .local_addr()
             .map_err(|e| format!("Could not read local port: {e}"))?
             .port();
-        let ip = detect_lan_ip();
         let token = generate_token();
         let url = format!("http://{ip}:{port}/{token}/");
 
@@ -119,6 +131,7 @@ impl ShareServer {
         let kind_bg = kind.clone();
         let token_bg = token.clone();
         let recv_dir = default_downloads_dir();
+        let active_conns = Arc::new(AtomicUsize::new(0));
 
         std::thread::spawn(move || {
             while !stop_bg.load(Ordering::Relaxed) {
@@ -145,12 +158,19 @@ impl ShareServer {
                 match listener.accept() {
                     Ok((stream, _)) => {
                         let _ = stream.set_nonblocking(false);
+                        let Some(slot) = ConnSlot::try_acquire(&active_conns, MAX_CONCURRENT_CONNS)
+                        else {
+                            // Over the cap: drop the socket instead of pinning a thread.
+                            drop(stream);
+                            continue;
+                        };
                         let tok = token_bg.clone();
                         let k = kind_bg.clone();
                         let tel = Arc::clone(&tel_bg);
                         let css = theme_css.clone();
                         let rdir = recv_dir.clone();
                         std::thread::spawn(move || {
+                            let _slot = slot;
                             handle_client(stream, &tok, &k, &rdir, &css, &tel);
                         });
                     }
@@ -194,6 +214,85 @@ pub fn default_downloads_dir() -> PathBuf {
         let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
         PathBuf::from(home).join("Downloads")
     })
+}
+
+/// Counts one live request handler; the count drops when the slot is dropped.
+pub(crate) struct ConnSlot(Arc<AtomicUsize>);
+
+impl ConnSlot {
+    pub(crate) fn try_acquire(counter: &Arc<AtomicUsize>, max: usize) -> Option<Self> {
+        let prev = counter.fetch_add(1, Ordering::SeqCst);
+        if prev >= max {
+            counter.fetch_sub(1, Ordering::SeqCst);
+            return None;
+        }
+        Some(Self(Arc::clone(counter)))
+    }
+}
+
+impl Drop for ConnSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Bind an ephemeral port on the detected LAN address only, so the server does
+/// not also answer on VPN, hotspot or container interfaces. Falls back to all
+/// interfaces only when that address cannot be bound.
+pub(crate) fn bind_lan_listener(ip: &str) -> std::io::Result<TcpListener> {
+    match TcpListener::bind((ip, 0)) {
+        Ok(l) => Ok(l),
+        Err(_) => TcpListener::bind("0.0.0.0:0"),
+    }
+}
+
+/// Bytes available to an unprivileged user on the filesystem holding `dir`.
+pub(crate) fn free_space_bytes(dir: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let c_path = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: `c_path` is a valid NUL-terminated string and `st` is a valid out pointer.
+    let rc = unsafe { libc::statvfs(c_path.as_ptr(), &mut st) };
+    if rc != 0 {
+        return None;
+    }
+    Some((st.f_bavail as u64).saturating_mul(st.f_frsize as u64))
+}
+
+/// Decide whether an upload of `len` bytes may start. `used` is what this
+/// session already accepted, `free` the bytes free on the target filesystem
+/// (`None` when unknown, which does not block the upload).
+pub(crate) fn upload_admission(
+    len: u64,
+    max_single: u64,
+    used: u64,
+    budget: u64,
+    free: Option<u64>,
+) -> Result<(), &'static str> {
+    if len == 0 || len > max_single {
+        return Err("Too large");
+    }
+    if used.saturating_add(len) > budget {
+        return Err("Session quota reached");
+    }
+    if let Some(free) = free
+        && free < len.saturating_add(MIN_FREE_RESERVE_BYTES)
+    {
+        return Err("Not enough free space");
+    }
+    Ok(())
+}
+
+/// Accept only `http://` and `https://` links with no control characters.
+pub fn is_safe_http_url(raw: &str) -> bool {
+    let t = raw.trim();
+    let lower = t.to_ascii_lowercase();
+    let rest = lower
+        .strip_prefix("http://")
+        .or_else(|| lower.strip_prefix("https://"));
+    rest.is_some_and(|host| !host.is_empty())
+        && t.len() <= 4096
+        && !t.chars().any(|c| c.is_control() || c.is_whitespace())
 }
 
 /// Detect the primary LAN IPv4 address without sending any network packets.
@@ -291,13 +390,15 @@ pub fn human_size(bytes: u64) -> String {
 }
 
 /// Atomically create a non-colliding file in `dest_dir`, appending `-1`, `-2`, …
-/// if `safe_name` already exists.
+/// if `safe_name` already exists. Received files are private (`0600`); the
+/// person can relax the mode afterwards.
 pub fn create_unique_file(dest_dir: &Path, safe_name: &str) -> std::io::Result<(PathBuf, File)> {
     let _ = std::fs::create_dir_all(dest_dir);
     let candidate = dest_dir.join(safe_name);
     if let Ok(f) = OpenOptions::new()
         .write(true)
         .create_new(true)
+        .mode(0o600)
         .open(&candidate)
     {
         return Ok((candidate, f));
@@ -313,7 +414,12 @@ pub fn create_unique_file(dest_dir: &Path, safe_name: &str) -> std::io::Result<(
         .unwrap_or_default();
     for i in 1..=9999 {
         let path = dest_dir.join(format!("{stem}-{i}{ext}"));
-        if let Ok(f) = OpenOptions::new().write(true).create_new(true).open(&path) {
+        if let Ok(f) = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+        {
             return Ok((path, f));
         }
     }
@@ -365,8 +471,10 @@ fn create_zip_bundle(paths: &[PathBuf]) -> Result<(PathBuf, String, u64), String
     ));
     let _ = std::fs::remove_file(&zip_path);
 
+    // `-y` stores a symlink as a link instead of following it into ~/.ssh or
+    // ~/.config; `--` ends option parsing so a file named `-x…` stays a path.
     let mut cmd = Command::new("zip");
-    cmd.arg("-r").arg("-q").arg(&zip_path);
+    cmd.arg("-r").arg("-q").arg("-y").arg(&zip_path).arg("--");
     for p in paths {
         cmd.arg(p);
     }
@@ -479,10 +587,20 @@ pub(crate) fn prepare_serve_kind(
             },
             None,
         )),
-        SharePayload::Url { url, title, .. } => Ok((
+        // Every source (CLI `--url`, a manifest, Connect offers) passes here, so
+        // the scheme check lives here: anything but http(s) is served as text,
+        // never placed in an href (`javascript:`/`data:` stay inert).
+        SharePayload::Url { url, title, .. } if is_safe_http_url(url) => Ok((
             ServeKind::Url {
-                url: url.clone(),
-                title: title.clone().unwrap_or_else(|| url.clone()),
+                url: url.trim().to_string(),
+                title: title.clone().unwrap_or_else(|| url.trim().to_string()),
+            },
+            None,
+        )),
+        SharePayload::Url { url, title, .. } => Ok((
+            ServeKind::Text {
+                content: url.clone(),
+                label: title.clone().unwrap_or_else(|| "Shared Text".to_string()),
             },
             None,
         )),
@@ -798,7 +916,11 @@ fn handle_client(
     let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
     let mut header_buf = Vec::with_capacity(4096);
     let mut byte = [0u8; 1];
+    let head_started = Instant::now();
     while header_buf.len() < 16_384 {
+        if head_started.elapsed() > HEADER_DEADLINE {
+            return;
+        }
         match stream.read(&mut byte) {
             Ok(0) | Err(_) => return,
             Ok(_) => {
@@ -931,15 +1053,40 @@ fn handle_client(
             }
         },
         ("POST", "/upload") => {
-            if content_length == 0 || content_length > MAX_UPLOAD_BYTES {
-                let _ = stream.write_all(
-                    b"HTTP/1.1 413 Payload Too Large\r\nContent-Length: 9\r\n\r\nToo large",
-                );
-                return;
-            }
             let dest_dir = match kind {
                 ServeKind::Receive { dest_dir } => dest_dir.as_path(),
                 _ => default_recv_dir,
+            };
+            let _ = std::fs::create_dir_all(dest_dir);
+            // Reserve the bytes up front so parallel uploads cannot overshoot.
+            let admitted = telemetry
+                .lock()
+                .map(|mut t| {
+                    let verdict = upload_admission(
+                        content_length,
+                        MAX_UPLOAD_BYTES,
+                        t.uploaded_total,
+                        MAX_SESSION_UPLOAD_BYTES,
+                        free_space_bytes(dest_dir),
+                    );
+                    if verdict.is_ok() {
+                        t.uploaded_total = t.uploaded_total.saturating_add(content_length);
+                    }
+                    verdict
+                })
+                .unwrap_or(Err("Busy"));
+            if let Err(reason) = admitted {
+                let resp = format!(
+                    "HTTP/1.1 413 Payload Too Large\r\nContent-Length: {}\r\n\r\n{reason}",
+                    reason.len()
+                );
+                let _ = stream.write_all(resp.as_bytes());
+                return;
+            }
+            let release = |t: &Arc<Mutex<TransferTelemetry>>| {
+                if let Ok(mut t) = t.lock() {
+                    t.uploaded_total = t.uploaded_total.saturating_sub(content_length);
+                }
             };
             let safe_name = sanitize_filename(&filename_hdr);
             if let Ok((dest_path, mut out_file)) = create_unique_file(dest_dir, &safe_name) {
@@ -992,11 +1139,13 @@ fn handle_client(
                         t.seq += 1;
                     }
                 } else {
+                    release(telemetry);
                     let _ = std::fs::remove_file(&dest_path);
                     let _ =
                         stream.write_all(b"HTTP/1.1 500 Error\r\nContent-Length: 5\r\n\r\nError");
                 }
             } else {
+                release(telemetry);
                 let _ = stream.write_all(b"HTTP/1.1 500 Error\r\nContent-Length: 5\r\n\r\nError");
             }
         }
@@ -1084,6 +1233,100 @@ mod tests {
         let (p2, _) = create_unique_file(&dir, "note.txt").unwrap();
         assert_eq!(p1.file_name().unwrap(), "note.txt");
         assert_eq!(p2.file_name().unwrap(), "note-1.txt");
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&p1).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "received files are private");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn upload_admission_caps_size_quota_and_free_space() {
+        let mib = 1024 * 1024;
+        assert_eq!(
+            upload_admission(0, 10 * mib, 0, 20 * mib, None),
+            Err("Too large")
+        );
+        assert_eq!(
+            upload_admission(11 * mib, 10 * mib, 0, 20 * mib, None),
+            Err("Too large")
+        );
+        assert!(upload_admission(10 * mib, 10 * mib, 0, 20 * mib, None).is_ok());
+        assert_eq!(
+            upload_admission(10 * mib, 10 * mib, 15 * mib, 20 * mib, None),
+            Err("Session quota reached")
+        );
+        assert_eq!(
+            upload_admission(mib, 10 * mib, 0, 20 * mib, Some(MIN_FREE_RESERVE_BYTES)),
+            Err("Not enough free space")
+        );
+        assert!(
+            upload_admission(
+                mib,
+                10 * mib,
+                0,
+                20 * mib,
+                Some(MIN_FREE_RESERVE_BYTES + mib)
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn conn_slot_caps_concurrent_handlers_and_releases_on_drop() {
+        let counter = Arc::new(AtomicUsize::new(0));
+        let a = ConnSlot::try_acquire(&counter, 2).unwrap();
+        let _b = ConnSlot::try_acquire(&counter, 2).unwrap();
+        assert!(ConnSlot::try_acquire(&counter, 2).is_none());
+        drop(a);
+        assert!(ConnSlot::try_acquire(&counter, 2).is_some());
+        assert_eq!(counter.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn url_payloads_must_be_http_or_https_from_every_source() {
+        assert!(is_safe_http_url("https://example.org/a?b=c"));
+        assert!(is_safe_http_url("HTTP://example.org"));
+        assert!(!is_safe_http_url("javascript:alert(1)"));
+        assert!(!is_safe_http_url("data:text/html,<script>"));
+        assert!(!is_safe_http_url("https://exa mple.org"));
+        assert!(!is_safe_http_url("https://"));
+        let bad = SharePayload::Url {
+            url: "javascript:alert(1)".into(),
+            title: None,
+            source: super::super::ShareSource::Cli,
+        };
+        let (kind, _) = prepare_serve_kind(&bad, std::env::temp_dir()).unwrap();
+        assert!(matches!(kind, ServeKind::Text { .. }));
+        let good = SharePayload::Url {
+            url: " https://example.org ".into(),
+            title: None,
+            source: super::super::ShareSource::Cli,
+        };
+        let (kind, _) = prepare_serve_kind(&good, std::env::temp_dir()).unwrap();
+        assert!(matches!(kind, ServeKind::Url { ref url, .. } if url == "https://example.org"));
+    }
+
+    #[test]
+    fn zip_bundle_stores_symlinks_as_links_and_treats_dash_names_as_paths() {
+        if Command::new("zip").arg("-v").output().is_err() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let outside = dir.path().join("outside-secret");
+        std::fs::write(&outside, "do-not-bundle").unwrap();
+        let folder = dir.path().join("proj");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("a.txt"), "a").unwrap();
+        std::os::unix::fs::symlink(&outside, folder.join("link")).unwrap();
+        let dash = dir.path().join("-x");
+        std::fs::write(&dash, "dash").unwrap();
+        let (zip_path, _, _) = create_zip_bundle(&[folder, dash]).unwrap();
+        let bytes = std::fs::read(&zip_path).unwrap();
+        let _ = std::fs::remove_file(&zip_path);
+        let hay = String::from_utf8_lossy(&bytes);
+        assert!(
+            !hay.contains("do-not-bundle"),
+            "link target content was archived"
+        );
     }
 }

@@ -41,8 +41,8 @@ bindsym --no-repeat --release Super_L exec $launcher
 #   * Search first, Alt still down when Search comes up: keyd forwarded
 #     Super_L, and the release binding below matches the modifiers held at the
 #     release. Released without Alt, it falls through to the launcher above.
-bindsym --no-repeat F20 exec /home/brunux/.config/bin/hayato-files --search
-bindsym --no-repeat --release Super_L+Mod1 exec /home/brunux/.config/bin/hayato-files --search
+bindsym --no-repeat F20 exec $HOME/.config/bin/hayato-files --search
+bindsym --no-repeat --release Super_L+Mod1 exec $HOME/.config/bin/hayato-files --search
 
 # Search+Shift is the same key held with Shift: the *terminal* file search
 # (~/.config/bin/hayato-find), fd streamed into fzf with a preview pane. The
@@ -57,4 +57,4 @@ bindsym --no-repeat --release Super_L+Mod1 exec /home/brunux/.config/bin/hayato-
 # It is bound on release for the same reason as the line above - the top row
 # doubles as F1-F10 while Search is held (keyd), and it is `--no-repeat` because
 # holding the key has nothing to repeat.
-bindsym --no-repeat --release Super_L+Shift exec /home/brunux/.config/bin/hayato-find
+bindsym --no-repeat --release Super_L+Shift exec $HOME/.config/bin/hayato-find

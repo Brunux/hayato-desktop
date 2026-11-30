@@ -377,7 +377,9 @@ own output handling (`90-hayato-dp-mux.rules` sets the crosspoint, and
 once and exits): a first-time monitor pops a quiet card offering **Arrange…**
 (opening **Display Quick Setup** with `1`–`4` presets and workspace split) or
 one-click **Mirror**, while previously configured monitors silently apply your
-saved `40-display.conf` layout and resume wakes stay quiet. The new connector
+saved `40-display.conf` layout and resume wakes stay quiet. The card lives in
+your session, not in the plug handler, so a second monitor plugged while the
+first card is still waiting gets its own card. The new connector
 gets a workspace and windows go there with `Alt+Shift+<arrow>`; unplugging
 takes its workspaces back to the internal panel. The chip drives one
 DisplayPort stream, so two monitors are one monitor followed by the other, not
@@ -440,7 +442,7 @@ the way back, so the crosspoint returns to its power-on default (the left port)
 after it - while the kernel's Type-C stack only re-detects the partner. The
 connector still says `connected` with its EDID and sway still has the mode, so
 the picture goes to the empty port and the panel shows its no-signal pattern
-until the cable is replugged. `~/.config/bin/hayato-dp-resume` runs from the
+until the cable is replugged. `/usr/local/bin/hayato-dp-resume` runs from the
 idle chain's `after-resume` and does the two things that fix it: it writes the
 crosspoint for the port that has DisplayPort alt mode, then forces one modeset
 (1280x720 and back), because a crosspoint write alone changes nothing - the link
@@ -535,6 +537,12 @@ internal slot waits as a **Mount** row instead.
   boots and rescues from, and `mmcblk1` is where the rescue card lives. A card in
   that slot is a **Mount** row in Places, one click - also the honest amount of
   ceremony for a card you may be about to repartition.
+* **Not while the screen is locked.** A stick plugged into a locked machine waits
+  as a **Mount** row in Places: nobody at the screen asked for it, and mounting
+  runs the kernel's filesystem code on whatever the stick holds. The helper's
+  unit runs sandboxed (no network, no new privileges, a read-only `/usr` and
+  `/etc`), and the drive's label is cleaned of control characters before it
+  reaches the card.
 * **Settings → Auto-mount USB drives** turns it off: one line, `enabled=no`, in
   `~/.config/hayato/automount.conf`, and a missing file means on. With it off a
   stick waits as a **Mount** row, which is what an image without this feature
@@ -713,10 +721,16 @@ asks for after a fresh card.
 The session starts `wlsunset` at login: in **Sunset** mode it warms the screen
 after dark and leaves it alone by day. **Settings → Display & Sound → Night
 light** offers **Off**, **Sunset** and **Warm now**, plus 3500/4000/4500 K
-warmth. The choice is written to `~/.config/hayato/night-light.conf`;
+warmth. The choice is written to `~/.config/hayato/night-light.conf`
+(Settings rewrites only the `mode` and `warmth` lines and keeps every other
+line, such as a `lat=`/`lon=` location or your own comments);
 `~/.config/bin/night-light` (`apply`, `login`, `start`, `stop`, `resume`,
-`status`, `config`) reads it, so the login line and the Settings row cannot
-disagree. The remembered mode is one line in
+`status`, `config`, `where`) reads it, so the login line and the Settings row
+cannot disagree. Sunset follows the sun where the machine's timezone is (the
+city coordinates in tzdata's `zone.tab`/`zone1970.tab`); to pin another place,
+add `lat=` and `lon=` (decimal degrees, for example `lat=40.4` `lon=-3.7`) to
+that file. When the timezone is unknown the schedule is fixed: warm from 19:00
+to 07:00. `night-light where` prints the place in use. The remembered mode is one line in
 `$XDG_RUNTIME_DIR/hayato-night-light`, so it dies with the session.
 
 Suspend and resume are the part that used to lose it: the panel comes back with
@@ -780,7 +794,7 @@ fallback in `/etc/greetd/config.toml`, add `--tty` to
 Defaults for the boot greeter live in `/etc/hayato/greeter.toml` and can be
 configured interactively from **Settings → Login screen (Greeter)**, the root
 menu (`Greeter settings`), `hayato menu greeter`, or `hayato greeter settings`:
-the action buttons (`Preview`, `Reset defaults`, `Done`) sit at the top above
+the action buttons (`Preview` `Ctrl+P`, `Reset defaults` `Ctrl+U` with a confirm, `Done` `Esc`) sit at the top above
 the defaults summary and five core settings (`Follow user theme`, `Default theme`,
 `User pills`, `Clock format`, and `Power buttons`). The lock screen
 (`swaylock`) uses the theme's colours for its indicator ring and the theme's

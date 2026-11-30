@@ -18,7 +18,7 @@ use openssl::ssl::{SslAcceptor, SslMethod};
 use openssl::x509::extension::{BasicConstraints, KeyUsage, SubjectAlternativeName};
 use openssl::x509::{X509, X509Builder, X509NameBuilder};
 
-use crate::system::share::server::generate_token;
+use crate::system::share::server::{constant_time_eq, generate_token};
 
 pub struct ConnectIdentity {
     pub cert: X509,
@@ -119,13 +119,48 @@ pub fn spki_fingerprint_b64url(cert: &X509) -> Result<String, String> {
     Ok(b64url_no_pad(&hash))
 }
 
-/// Derive a deterministic 6-digit Short Authentication String (`XXX-YYY`)
-/// bound to the server certificate fingerprint, session nonce, and phone nonce.
-pub fn derive_sas(cert_fp: &str, session_nonce: &str, peer_nonce: &str) -> String {
-    let input = format!("{cert_fp}\0{session_nonce}\0{peer_nonce}");
+/// Channel identity the desktop records for a browser peer. A web page cannot
+/// present or read a TLS certificate, so the browser side of the SAS is the
+/// desktop fingerprint it got from the QR fragment, never one the page supplies.
+pub const WEBAPP_CLIENT_FP: &str = "webapp:no-client-cert";
+
+/// Derive the 6-digit Short Authentication String (`XXX-YYY`) for one pairing.
+///
+/// Each side computes it from what it observes itself: the desktop from its own
+/// certificate fingerprint, the phone from the `#fp=` fragment it scanned (the
+/// QR, not the served page). `server_nonce` is chosen by the desktop only after
+/// the phone committed to `peer_nonce` (`commit_matches`), so a relay that runs
+/// two pairings cannot grind nonces until both legs show the same code. The
+/// desktop never sends the code to the peer.
+pub fn derive_sas(
+    server_fp: &str,
+    client_fp: &str,
+    session: &str,
+    server_nonce: &str,
+    peer_nonce: &str,
+) -> String {
+    let input =
+        format!("hayato-sas-v2\0{server_fp}\0{client_fp}\0{session}\0{server_nonce}\0{peer_nonce}");
     let digest = sha256(input.as_bytes());
     let num = u32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]]) % 1_000_000;
     format!("{:03}-{:03}", num / 1000, num % 1000)
+}
+
+/// Minimum length of a revealed pairing nonce (64 bits of hex).
+pub const MIN_PEER_NONCE_LEN: usize = 16;
+
+/// A pairing commitment is the lowercase SHA-256 hex of the nonce revealed later.
+pub fn is_commitment(commit: &str) -> bool {
+    commit.len() == 64 && commit.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Whether `peer_nonce` opens `commit` (constant-time compare).
+pub fn commit_matches(commit: &str, peer_nonce: &str) -> bool {
+    if !is_commitment(commit) || peer_nonce.len() < MIN_PEER_NONCE_LEN || peer_nonce.len() > 256 {
+        return false;
+    }
+    let got = sha256_hex(peer_nonce.as_bytes());
+    constant_time_eq(got.as_bytes(), commit.to_ascii_lowercase().as_bytes())
 }
 
 /// Compute SHA-256 hex digest (used for clipboard echo prevention and secrets).
@@ -269,13 +304,79 @@ mod tests {
     }
 
     #[test]
-    fn derive_sas_is_deterministic_and_sensitive() {
-        let a = derive_sas("fp1", "sessA", "peer1");
-        let b = derive_sas("fp1", "sessA", "peer1");
-        let c = derive_sas("fp1", "sessA", "peer2");
-        assert_eq!(a, b);
-        assert_ne!(a, c);
-        assert_eq!(a.len(), 7);
-        assert_eq!(&a[3..4], "-");
+    fn derive_sas_is_deterministic_and_sensitive_to_every_input() {
+        let base = derive_sas("fpS", "fpC", "tok", "sn", "pn");
+        assert_eq!(base, derive_sas("fpS", "fpC", "tok", "sn", "pn"));
+        assert_eq!(base.len(), 7);
+        assert_eq!(&base[3..4], "-");
+        assert!(base.chars().filter(|c| c.is_ascii_digit()).count() == 6);
+        // Each input changes the code (over a handful of variants, to avoid a
+        // 1-in-a-million collision making the test flaky).
+        let differs = |f: &dyn Fn(usize) -> String| (0..4).any(|i| f(i) != base);
+        assert!(differs(&|i| derive_sas(
+            &format!("fpS{i}"),
+            "fpC",
+            "tok",
+            "sn",
+            "pn"
+        )));
+        assert!(differs(&|i| derive_sas(
+            "fpS",
+            &format!("fpC{i}"),
+            "tok",
+            "sn",
+            "pn"
+        )));
+        assert!(differs(&|i| derive_sas(
+            "fpS",
+            "fpC",
+            &format!("tok{i}"),
+            "sn",
+            "pn"
+        )));
+        assert!(differs(&|i| derive_sas(
+            "fpS",
+            "fpC",
+            "tok",
+            &format!("sn{i}"),
+            "pn"
+        )));
+        assert!(differs(&|i| derive_sas(
+            "fpS",
+            "fpC",
+            "tok",
+            "sn",
+            &format!("pn{i}")
+        )));
+        // Field boundaries are unambiguous: moving a byte across fields changes it.
+        assert_ne!(
+            derive_sas("ab", "c", "t", "s", "p"),
+            derive_sas("a", "bc", "t", "s", "p")
+        );
+    }
+
+    #[test]
+    fn derive_sas_matches_the_web_app_formula() {
+        // The page computes SHA-256 over the same NUL-joined string (server.rs
+        // `localSas`); pin the layout so a change on one side fails here.
+        let input = "hayato-sas-v2\0F\0webapp:no-client-cert\0T\0S\0P";
+        let d = sha256(input.as_bytes());
+        let n = u32::from_be_bytes([d[0], d[1], d[2], d[3]]) % 1_000_000;
+        let expect = format!("{:03}-{:03}", n / 1000, n % 1000);
+        assert_eq!(derive_sas("F", WEBAPP_CLIENT_FP, "T", "S", "P"), expect);
+    }
+
+    #[test]
+    fn pairing_commitment_opens_only_with_its_nonce() {
+        let nonce = "0123456789abcdef0123";
+        let commit = sha256_hex(nonce.as_bytes());
+        assert!(is_commitment(&commit));
+        assert!(commit_matches(&commit, nonce));
+        assert!(commit_matches(&commit.to_ascii_uppercase(), nonce));
+        assert!(!commit_matches(&commit, "0123456789abcdef0124"));
+        assert!(!commit_matches(&commit, "short"));
+        assert!(!commit_matches("not-a-commitment", nonce));
+        assert!(!commit_matches("", nonce));
+        assert!(!is_commitment(&"g".repeat(64)));
     }
 }

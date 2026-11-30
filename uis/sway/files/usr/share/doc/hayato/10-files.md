@@ -37,7 +37,7 @@ Hayato surface (`hayato theme set` re-themes it in place over SIGUSR1).
 | `Ctrl+Z` | undo the last rename, move, trash, copy or folder creation |
 | `F2` | rename |
 | `Delete` | move to Trash (`Shift+Delete` deletes for good) |
-| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | copy / cut / paste files |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | copy / cut / paste files (the GTK clipboard convention: the one window where `Ctrl+C` copies) |
 | `Ctrl+H` | show hidden files |
 | `Ctrl+A` | select all |
 | `Ctrl+T` / `Ctrl+W` | new tab / close tab (`Ctrl+Tab` / `Ctrl+PgUp` / `Ctrl+PgDn` cycle) |
@@ -47,8 +47,9 @@ Hayato surface (`hayato theme set` re-themes it in place over SIGUSR1).
 | `Ctrl+R` / `F5` | reload (folders also refresh themselves) |
 | `Ctrl+Shift+N` | new folder |
 | `Ctrl+Shift+T` | terminal in this folder |
-| `Ctrl+Shift+C` | copy the path(s) |
+| `Ctrl+Y` / `Ctrl+Shift+C` | copy the path(s) |
 | `Ctrl+Shift+S` | share the selection through Hayato Share |
+| `Esc` | clear a visible filter, then the selection (it does not close the window) |
 | `Ctrl+Q` | close the window |
 
 Middle-click opens a folder in a new tab; right-click anywhere for the context
@@ -122,3 +123,11 @@ without letting go - the Finder's spring-loading.
 The window remembers the grid or list view, the sort field and order, the hidden
 files setting, the compact sidebar, and the window size in
 `~/.config/hayato/filer-state.json`. Delete that file to go back to the defaults.
+Every Hayato settings file is replaced in one step (written beside, flushed to
+disk, then renamed), so a battery that dies mid-save leaves the old file whole. A
+file that cannot be read (a hand edit with a typo) is moved aside as
+`<name>.bad` - `filer-state.json.bad`, `pad.json.bad`, `config.json.bad` - and the
+defaults are used, so the next save never erases what you wrote; fix the copy and
+move it back. A move to another drive (a USB stick) is flushed to the stick
+before the original is deleted, keeps the files' modified times, and stops with
+a message at a FIFO, socket or device node instead of hanging.

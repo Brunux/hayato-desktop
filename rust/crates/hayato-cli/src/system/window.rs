@@ -79,7 +79,7 @@ impl WindowScreen {
             header: Header::new("Hayato").subtitle("Windows"),
             keybar: vec![
                 KeyHint::new("Enter", "focus"),
-                KeyHint::new("Ctrl+D", "close"),
+                KeyHint::new("^D", "close"),
                 KeyHint::new("type", "filter"),
                 KeyHint::new("\u{2191}\u{2193}", "move"),
                 KeyHint::new("Esc", "close"),

@@ -316,6 +316,17 @@ impl Desk {
         if self.var("WAYLAND_DISPLAY").is_none() {
             return Err("no desktop to capture: WAYLAND_DISPLAY is unset".to_string());
         }
+        // view_open refuses a credential file; a screenshot of one the person
+        // has open would read it anyway (G-015). Best effort: a tree that
+        // cannot be read does not block the capture.
+        if let Some(title) = self.focused_title()
+            && title_names_a_secret(&title)
+        {
+            return Err(
+                "the focused window shows a credential file; no screenshot is taken while it is in front"
+                    .to_string(),
+            );
+        }
         let Some(dir) = self.shots.clone() else {
             return Err(
                 "no $XDG_RUNTIME_DIR: a screenshot would have to go somewhere less private, so none is taken"
@@ -361,6 +372,32 @@ impl Desk {
         })
     }
 
+    /// The focused window's title, when sway answers.
+    fn focused_title(&self) -> Option<String> {
+        let socket = sway_socket(&self.vars);
+        let env: Vec<(&str, &str)> = socket
+            .as_deref()
+            .map(|s| vec![("SWAYSOCK", s)])
+            .unwrap_or_default();
+        let tree = capture_env(
+            "swaymsg",
+            &["-t", "get_tree", "-r"],
+            Duration::from_secs(5),
+            &env,
+        )
+        .ok()?;
+        if !tree.ok() {
+            return None;
+        }
+        let root: Value = serde_json::from_str(&tree.stdout).ok()?;
+        let mut windows = Vec::new();
+        collect_windows(&root, None, false, &mut windows);
+        windows
+            .into_iter()
+            .find(|w| w["focused"].as_bool() == Some(true))
+            .and_then(|w| w["title"].as_str().map(str::to_string))
+    }
+
     fn windows(&self) -> Result<Reply, String> {
         let socket = sway_socket(&self.vars);
         let env: Vec<(&str, &str)> = socket
@@ -383,7 +420,7 @@ impl Desk {
             .map_err(|e| format!("swaymsg answered something that is not JSON: {e}"))?;
         let mut windows = Vec::new();
         collect_windows(&root, None, false, &mut windows);
-        Ok(Reply::data(json!({"windows": windows})))
+        Ok(Reply::untrusted(json!({"windows": windows})))
     }
 
     fn theme_current(&self) -> Result<Reply, String> {
@@ -481,7 +518,7 @@ impl Desk {
             Duration::from_secs(3),
         )?;
         if !paste.ok() {
-            return Ok(Reply::data(
+            return Ok(Reply::untrusted(
                 json!({"text": null, "note": "the clipboard holds no text"}),
             ));
         }
@@ -495,7 +532,9 @@ impl Desk {
             }
             text.truncate(cut);
         }
-        Ok(Reply::data(json!({"text": text, "truncated": truncated})))
+        Ok(Reply::untrusted(
+            json!({"text": text, "truncated": truncated}),
+        ))
     }
 
     fn task_list(&self) -> Reply {
@@ -534,7 +573,7 @@ impl Desk {
             .collect();
         tasks.sort_by_key(|task| std::cmp::Reverse(task.0));
         let tasks: Vec<Value> = tasks.into_iter().take(20).map(|(_, t)| t).collect();
-        Reply::data(json!({"tasks": tasks}))
+        Reply::untrusted(json!({"tasks": tasks}))
     }
 
     fn menu_open(&self, args: &Map<String, Value>) -> Result<Reply, String> {
@@ -672,12 +711,7 @@ impl Desk {
         let path = expanded
             .canonicalize()
             .map_err(|e| format!("`{asked}` cannot be opened: {e}"))?;
-        if path.components().any(|c| {
-            matches!(
-                c.as_os_str().to_str(),
-                Some(".ssh" | ".gnupg" | "shadow" | "gshadow")
-            )
-        }) {
+        if is_secret_path(&path, &self.home) {
             return Err(format!(
                 "refusing to open sensitive credential path `{asked}`"
             ));
@@ -1142,6 +1176,98 @@ fn disk(mount: &str) -> Option<Value> {
 
 /// Walk sway's tree: a node with a `pid` is a window (a view); the workspace
 /// above it names where it is.
+/// Directory names that hold credentials wherever they appear.
+const SECRET_DIRS: &[&str] = &[
+    ".ssh",
+    ".gnupg",
+    ".password-store",
+    ".pki",
+    ".aws",
+    ".kube",
+    ".docker",
+    ".mozilla",
+    "keyrings",
+];
+
+/// Paths under `$HOME` that hold tokens, keys or browser profiles (G-015).
+const SECRET_HOME_PREFIXES: &[&str] = &[
+    ".config/hayato/connect",
+    ".local/share/hayato",
+    ".config/opencode",
+    ".local/share/opencode",
+    ".config/chromium",
+    ".config/google-chrome",
+    ".config/hayato/cassette/spotify.json",
+    ".config/gh",
+];
+
+/// File names that are credentials wherever they appear.
+const SECRET_NAMES: &[&str] = &[
+    "shadow",
+    "gshadow",
+    "sudoers",
+    "auth.json",
+    "identity.key",
+    ".netrc",
+    ".git-credentials",
+    "id_rsa",
+    "id_ecdsa",
+    "id_ed25519",
+];
+
+/// Whether `view_open` refuses this (canonical) path: a denylist wide enough
+/// to cover the tokens Hayato itself stores, the agent's own auth and the
+/// browser profiles.
+fn is_secret_path(path: &Path, home: &Path) -> bool {
+    let named = path.components().any(|c| {
+        c.as_os_str()
+            .to_str()
+            .is_some_and(|part| SECRET_DIRS.contains(&part) || SECRET_NAMES.contains(&part))
+    });
+    if named {
+        return true;
+    }
+    let homes = [home.to_path_buf(), home.canonicalize().unwrap_or_default()];
+    homes
+        .iter()
+        .filter(|h| !h.as_os_str().is_empty())
+        .any(|home| {
+            path.strip_prefix(home).is_ok_and(|rest| {
+                SECRET_HOME_PREFIXES
+                    .iter()
+                    .any(|prefix| rest.starts_with(prefix))
+            })
+        })
+}
+
+/// Fragments of a window title that mean a credential file is in front (an
+/// editor or a viewer shows the path or the name in its title). Substrings
+/// with a path separator or an extension, so an ordinary word ("shadow") in a
+/// web page title does not block a screenshot.
+const SECRET_TITLE_FRAGMENTS: &[&str] = &[
+    "/.ssh/",
+    ".ssh/",
+    "/.gnupg/",
+    ".password-store/",
+    "/etc/shadow",
+    "/etc/gshadow",
+    "auth.json",
+    "identity.key",
+    "spotify.json",
+    "id_rsa",
+    "id_ecdsa",
+    "id_ed25519",
+    ".netrc",
+    ".git-credentials",
+];
+
+fn title_names_a_secret(title: &str) -> bool {
+    SECRET_TITLE_FRAGMENTS
+        .iter()
+        .chain(SECRET_HOME_PREFIXES.iter())
+        .any(|fragment| title.contains(fragment))
+}
+
 fn collect_windows(node: &Value, workspace: Option<&str>, floating: bool, out: &mut Vec<Value>) {
     let kind = node.get("type").and_then(Value::as_str).unwrap_or("");
     let workspace = if kind == "workspace" {
@@ -1187,6 +1313,46 @@ fn collect_windows(node: &Value, workspace: Option<&str>, floating: bool, out: &
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_view_denylist_covers_hayato_and_agent_secrets() {
+        let home = Path::new("/home/u");
+        for secret in [
+            "/home/u/.ssh/id_ed25519",
+            "/home/u/.gnupg/pubring.kbx",
+            "/etc/shadow",
+            "/home/u/.local/share/opencode/auth.json",
+            "/home/u/.config/opencode/opencode.json",
+            "/home/u/.local/share/hayato/connect/identity.key",
+            "/home/u/.config/hayato/connect/devices.json",
+            "/home/u/.config/hayato/cassette/spotify.json",
+            "/home/u/.mozilla/firefox/x.default/logins.json",
+            "/home/u/.config/chromium/Default/Login Data",
+            "/home/u/.netrc",
+        ] {
+            assert!(is_secret_path(Path::new(secret), home), "{secret}");
+        }
+        for fine in [
+            "/home/u/Documents/notes.md",
+            "/home/u/Pictures/Wallpapers/a.png",
+            "/home/u/.config/hayato/appearance.conf",
+        ] {
+            assert!(!is_secret_path(Path::new(fine), home), "{fine}");
+        }
+    }
+
+    #[test]
+    fn a_focused_credential_file_blocks_the_screenshot_title_check() {
+        assert!(title_names_a_secret("nvim ~/.ssh/id_ed25519"));
+        assert!(title_names_a_secret(
+            "bat /home/u/.local/share/opencode/auth.json"
+        ));
+        assert!(title_names_a_secret(
+            "hayato-view .config/hayato/connect/devices.json"
+        ));
+        assert!(!title_names_a_secret("~/Work"));
+        assert!(!title_names_a_secret("Shadow of the Colossus - Chromium"));
+    }
 
     #[test]
     fn ansi_is_stripped_from_a_report() {

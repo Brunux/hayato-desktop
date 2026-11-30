@@ -8,11 +8,11 @@
 
 ### Variables
 #
-# Logo key. Use Mod1 for Alt.
-set $mod Mod4
-# This Chromebook has no dedicated logo key, so Alt is the modifier and the
-# Search key (Super_L) opens the launcher. The drop-in below sets $mod Mod1;
-# it is included early so every binding further down uses Alt.
+# The modifier is defined exactly once, in config.d/00-logo-key.conf (Mod1 = Alt:
+# this Chromebook has no dedicated logo key, and the Search key (Super_L) opens
+# the launcher). It is included here, before the first `$mod` binding; the
+# config.d glob at the end reads it again, which only repeats the same value.
+# Never add another `set $mod` anywhere (check-desktop.sh fails on it).
 include /etc/sway/config.d/00-logo-key.conf
 
 # Home row direction keys, like vim
@@ -247,7 +247,7 @@ mode "resize" {
 # warm, which is also what the switch forces when it is turned on by hand.
 # night-light owns the command line: the Settings switch and the after-resume
 # hook ask it instead of keeping a second copy of the coordinates.
-exec /home/brunux/.config/bin/night-light login
+exec $HOME/.config/bin/night-light login
 
 # Polkit authentication agent so apps requesting elevation prompt cleanly.
 exec sh -c 'command -v lxpolkit >/dev/null 2>&1 && exec lxpolkit'

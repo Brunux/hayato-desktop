@@ -17,7 +17,8 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 
-use super::{out, spawn_detached_argv, sudo};
+use super::privileged::{PrivRequest, gated};
+use super::{out, spawn_detached_argv};
 
 /// What the menu needs before it offers anything.
 pub const NEEDED: &[&str] = &["timedatectl"];
@@ -74,7 +75,7 @@ impl TzScreen {
             banner,
             keybar: vec![
                 KeyHint::new("Enter", "set timezone"),
-                KeyHint::new("Ctrl+N", "toggle NTP"),
+                KeyHint::new("^N", "toggle NTP"),
                 KeyHint::new("type", "filter"),
                 KeyHint::new("Esc", "close"),
             ],
@@ -329,7 +330,13 @@ pub fn menu(
         match key.as_str() {
             k if k.starts_with("set:") => {
                 let zone = &k[4..];
-                if let Err(e) = sudo(&["timedatectl", "set-timezone", zone]) {
+                let req = PrivRequest::new(
+                    "Time zone",
+                    format!("Set the time zone to {zone}"),
+                    "The time zone is a system setting, shared by every user.",
+                )
+                .run(format!("timedatectl set-timezone {zone}"));
+                if let Err(e) = gated(&req, &["timedatectl", "set-timezone", zone]) {
                     status_note = Some(format!("Could not set {zone}: {e}"));
                     continue;
                 }
@@ -344,7 +351,13 @@ pub fn menu(
             "ntp:on" | "ntp:off" => {
                 let want = if key == "ntp:on" { "true" } else { "false" };
                 let label = if key == "ntp:on" { "on" } else { "off" };
-                match sudo(&["timedatectl", "set-ntp", want]) {
+                let req = PrivRequest::new(
+                    "Time zone",
+                    format!("Turn network time {label}"),
+                    "The system clock is shared by every user.",
+                )
+                .run(format!("timedatectl set-ntp {want}"));
+                match gated(&req, &["timedatectl", "set-ntp", want]) {
                     Ok(_) => status_note = Some(format!("Network time (NTP) is now {label}")),
                     Err(e) => status_note = Some(format!("Could not change network time: {e}")),
                 }

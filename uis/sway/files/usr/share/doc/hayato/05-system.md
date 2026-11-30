@@ -173,7 +173,7 @@ hardware brightness controls) to prevent software audio distortion.
 `hayato-notify` logs notifications into structured JSONL at
 `$XDG_STATE_HOME/hayato/notify/history.jsonl`. **Alt+Ctrl+N** opens the history
 viewer (`hayato menu notify`): Enter copies a notification to the clipboard,
-"Restore the last one" re-issues the most recent toast, and Do Not Disturb toggles
+"Restore the last one" (`Ctrl+Z`) re-issues the most recent toast, and Do Not Disturb toggles
 quiet mode without suppressing critical system alerts. Secrets never appear in
 notification bodies: tokens and passwords go directly to the clipboard.
 
@@ -217,12 +217,23 @@ card that installs the eMMC is the same system that can rebuild its own kernel
 partition - over ssh if that is the only way in.
 
 That also means the machine answers a login prompt on whatever network it joins.
-The build's default credentials are **`brunux` / `debian`** with passwordless
-`sudo`; change the password on the first day:
+The live image's default credentials are **`brunux` / `debian`**, and only the
+live image has passwordless `sudo` (`/etc/sudoers.d/90-hayato-live`). An
+installed system asks for your password: the installer removes that drop-in and
+sets the password you chose (it refuses `debian`). Change the live password on
+the first day, from Settings > Change password or with:
 
 ```sh
 passwd
 ```
+
+While the account may still have the default password, the live image carries
+`/etc/hayato/default-password`, an empty marker file. Settings > Remote login
+reads it and, before **Enable & start ssh.service**, asks *Enable SSH with the
+default password?* with **Cancel** selected. The installer removes the marker
+when it sets your password, and so does Settings > Change password. A password
+set with `passwd` in a terminal leaves it, so the warning stays until you run
+`sudo rm /etc/hayato/default-password`. Nothing reads `/etc/shadow`.
 
 `check-system.sh` prints the fact (`---- remote login is enabled (ssh, …)`) so the
 state is never a surprise, and to turn it off:
@@ -231,6 +242,48 @@ state is never a surprise, and to turn it off:
 sudo systemctl disable --now ssh
 ```
 
+
+## Administrator password
+
+The live image needs no password for `sudo`. An installed system does, and
+Hayato asks for it in one place: the **Admin password** card.
+
+* **What asks.** Every change to the whole system: installing, updating or
+  removing software (Software, Packages, a `.deb` from Files), formatting a
+  disk, the auxiliary swap, the firewall, remote login, the time zone, network
+  time, the language, the computer's name, DNS for a system connection, the
+  battery charge limit, the login-screen settings, Free space's APT cache and
+  journal, a system backup, reading a saved Wi-Fi or VPN secret, and Change
+  password. Suspend, hibernate, reboot and power off never ask: logind lets the
+  active session do them.
+* **The card.** It replaces the window's contents and says what will run
+  (`Runs  apt-get install --no-install-recommends vlc`) and why. Type your own
+  login password and press **Enter**; **Esc** cancels and nothing is changed;
+  **Tab** reaches the **Cancel** and **Continue** buttons (both are large
+  enough to tap in tablet mode). The password shows as dots only.
+* **Why once per window.** Hayato never hands your password to the command. It
+  gives it once to `sudo -v`, which remembers it for this terminal for about
+  15 minutes; the command then runs with `sudo -n`. A new window is a new
+  terminal, so it asks once again. A step that outlives the cache fails with a
+  message instead of waiting for a prompt nobody can see.
+* **Three tries.** After a wrong password the card says how many tries are
+  left. After three it stops (*Three wrong passwords. Nothing was changed.*) and
+  **r** starts over.
+* **`needs admin`.** Values read in the background never ask. When one cannot
+  be read without the password, it says so beside the value (for example
+  `Firewall  unknown · needs admin`), and the developer report writes
+  `skipped: needs admin` for the full journal and `dmesg`.
+* **Not allowed.** An account outside the `sudo` group gets *Your account
+  cannot make system changes*: the owner can add it with
+  `sudo adduser <name> sudo`.
+* **Locked out.** After repeated wrong passwords PAM may lock the account for a
+  few minutes (*This account is locked…*). Wait, or reset the counter from a
+  root shell (for example a TTY logged in as another admin):
+  `faillock --user <name> --reset`.
+* **Without a window.** `hayato` commands run in a plain terminal let `sudo`
+  ask there. With no terminal at all (a script, the agent's MCP host) they stop
+  with `hayato: … needs administrator rights. Run it in a terminal, or: sudo
+  hayato …`.
 
 ## Time zone
 
@@ -255,7 +308,7 @@ The `--status` subcommand returns the current servers and ignore-auto-dns state.
 
 The native **VPN** client (`hayato menu vpn`, Settings → *Network → VPN*, or the command palette) manages **WireGuard** (`.conf`) and **OpenVPN** (`.ovpn`) tunnels directly through NetworkManager without spawning `nmtui`:
 
-* **Create & Edit (`n` / `e`)**: single-screen multi-field form with inline `[WireGuard | OpenVPN]` protocol switching, live config preview & validation, instant WireGuard keypair generation (`Ctrl+G`) with copyable derived Public Key (`Ctrl+Y`), secret reveal (`Ctrl+R`), and optional OpenVPN CA file browsing via **Files** (`Ctrl+O`).
+* **Create & Edit (`n` / `e`)**: single-screen multi-field form with inline `[WireGuard | OpenVPN]` protocol switching, live config preview & validation, instant WireGuard keypair generation (`Ctrl+G`) with copyable derived Public Key (`Ctrl+Y`), secret reveal (`Ctrl+T`), and optional OpenVPN CA file browsing via **Files** (`Ctrl+O`).
 * **Smart Clipboard Paste (`v` or `Ctrl+V`)**: parses a WireGuard `.conf` or OpenVPN `.ovpn` directly from your clipboard into the form for instant review and save (`Ctrl+S`).
 * **Import (`i`)**: opens Hayato's native **Files** browser (with live config preview) to pick any `.conf` (WireGuard) or `.ovpn` (OpenVPN) file from disk.
 * **Connect / Disconnect (`Enter` or `c`)**: brings the tunnel up or down and shows its live IPv4 address and `↑` / `↓` transfer counters from `/sys/class/net/<dev>/statistics/`.
@@ -344,8 +397,15 @@ them:
   accepts input; switching modes restarts the server rather than editing a flag.
 * **Nothing runs until the row is used**, and nothing stays after **Stop
   sharing**. There is no unit and no autostart: `wayvnc` is one process started
-  by the menu, and the bar's icon is a state file being read (one `sh` every ten
-  seconds), not a daemon.
+  by the menu, and the bar's icon is a state file being read, not a daemon: a
+  start or stop signals the bar at once, and a safety re-read runs every thirty
+  seconds.
+* **The bar is quiet when idle.** Its indicators are refreshed by the window
+  that changed them, so the polls behind them are slow safety nets (30 s for
+  VNC, VPN, Connect, drives and Bluetooth; 5 s for the recording dot, Cassette
+  and the system monitor). The updates indicator asks apt only when the package
+  lists change, and the first count after login waits about thirty seconds so
+  the desktop appears first.
 * **A session that ends takes the state with it** (it lives in
   `$XDG_RUNTIME_DIR/hayato-vnc`), so a logout cannot leave a stale "on".
 * **Port 5900 is the only port.** If something else already listens there, the
@@ -364,9 +424,10 @@ different on purpose:
   which is why it always works. The same key runs `~/.config/bin/sway-lock`, so
   the screen is locked a fraction of a second before the machine sleeps.
 * `sway-suspend` (Alt+Shift+Escape locks first, Alt+Ctrl+Escape suspends
-  directly) goes through `loginctl suspend`, a D-Bus method guarded by polkit. It
-  has a fallback chain and logs to `~/.cache/sway-suspend.log`, so if the session
-  is in a state logind does not consider active, it still works.
+  directly) goes through `loginctl suspend`, a D-Bus method guarded by polkit
+  that logind allows for the active session. It never uses `sudo` (a key has
+  nowhere to ask for a password) and logs to `~/.cache/sway-suspend.log`: when
+  the session is in a state logind does not consider active, that file says so.
 
 `sway-lock` is the lock every path goes through, including the 300 s idle timer:
 it stops the idle screen first, waits (up to 4 s before a suspend) for
@@ -442,15 +503,20 @@ sudo hayato installer apply --clone --confirm           # headless live-clone in
 
 For Google Hayato emergency recovery or shell debugging, `/usr/libexec/hayato/install-emmc.sh`
 remains preserved intact as a manual fallback. `hayato-installer` resolves to `/usr/bin/hayato`,
-keeping all key bindings, the root menu (*Install Hayato*), and `org.hayato.install.desktop`.
+keeping all key bindings, the command palette row (*Install Hayato*, `hayato menu palette`), and `org.hayato.install.desktop`.
 
 ### The 6 Wizard Steps
 
 1. **Welcome & Pre-Flight**:
    Reads `/etc/hayato/deviceinfo` without sourcing a shell (`depthcharge`, `uefi`, or `extlinux`),
    detects Devicetree or DMI SMBIOS hardware identity, evaluates target storage candidates, and
-   verifies required tools per boot type. Evaluates the **strict safety invariant**: running from
-   any partition on the target disk fails closed and prevents overwriting active storage.
+   verifies required tools per boot type. Evaluates the **strict safety invariant**: the disks
+   under `/`, `/boot`, `/boot/efi` and the depthcharge kernel partition are found from
+   `/proc/self/mountinfo` device numbers through sysfs (partitions, device-mapper, md RAID, loop
+   backing files, overlay lower layers), so `/dev/root`, `/dev/mapper/...` and `by-uuid` roots
+   are recognised. The installer refuses a target on any of those disks, a partition or virtual
+   device as the target, and any run where the running root cannot be resolved (it fails closed).
+   The same check runs again in the root worker, for `--target`, `DEVICE_BLOCK` and `--clone`.
 2. **Localization, Timezone & Keyboard**:
    Searchable IANA timezone picker, system locale selector (`locale-gen` + `/etc/default/locale`),
    and keyboard layout selector (`/etc/default/keyboard` + `~/.config/sway/config.d/90-keyboard-layout.conf`)
@@ -458,7 +524,10 @@ keeping all key bindings, the root menu (*Install Hayato*), and `org.hayato.inst
 3. **User Account & Host Identity**:
    Full name, POSIX username, masked password confirmation (passed over stdin pipe to `chpasswd`,
    never via argv or temp files), hostname, and SSH host-key regeneration toggle. When renaming
-   the live account, desktop session configs and `.desktop` paths migrate automatically.
+   the live account, desktop session configs and `.desktop` paths migrate automatically (symlinks
+   are not followed). A username another account or group already owns (`daemon`, `sudo`, ...)
+   is refused on this step, before anything is copied. The password cannot be `debian`, and the
+   installed system uses password-required `sudo`.
 4. **Target Storage & Partition Review (Gated Confirmation)**:
    Displays the boot-specific GPT layout (`pmOS_kernel`/`pmOS_boot`/`pmOS_root` for `depthcharge`,
    `hayato_efi`/`hayato_root` for `uefi`, `hayato_boot`/`hayato_root` for `extlinux`), switches
@@ -472,8 +541,8 @@ keeping all key bindings, the root menu (*Install Hayato*), and `org.hayato.inst
 6. **Completion**:
    Writes `/etc/hayato/installation` last, verifies root ext4 cleanly with `e2fsck -f -n`,
    displays boot instructions tailored to Depthcharge, UEFI (`systemd-boot`), or `extlinux`, and
-   offers `[ Reboot System Now ]` (running the detached session reboot chain with `sudo -n systemctl reboot`
-   fallback) or `[ Stay in Live Session ]`.
+   offers `[ Reboot System Now ]` (a detached `systemctl reboot`, which logind allows for the
+   active session, with no sudo) or `[ Stay in Live Session ]`.
 
 ## Kernel Updates & In-Place `.deb` Upgrades
 

@@ -581,7 +581,10 @@ fn opencode_answers_inline_and_leaves_nothing_behind() {
         shown.contains("You asked: what is $HOME; rm -rf ~"),
         "the question arrived as one argument, unexpanded: {shown}"
     );
-    assert!(shown.contains("[c]"), "a copy action is offered: {shown}");
+    assert!(
+        shown.contains("[c/^Y]"),
+        "a copy action is offered: {shown}"
+    );
 
     let helpers = home.helpers();
     assert_eq!(helpers.len(), 2, "the fake started its two helpers");
@@ -731,6 +734,55 @@ fn a_window_that_dies_takes_the_question_with_it() {
         hayato_cli::ask::marked("HAYATO_ASK=ask-viewer-test").is_empty(),
         "a process still carries the question's mark"
     );
+}
+
+/// `check-desktop.sh` asks whether a row is reachable from the menu (root or
+/// palette). This pins every row key and command it greps to the real tables,
+/// so a reorganisation that moves or drops a row fails here, in CI, and not as
+/// a FAIL on a healthy image (HI-010).
+#[test]
+fn every_row_check_desktop_greps_is_in_the_root_menu_or_the_palette() {
+    use hayato_cli::menu::{entries, runs};
+    let context = Context::default();
+    let mut rows: Vec<(String, String, String)> = Vec::new();
+    for surface in [Surface::Root, Surface::Palette] {
+        for entry in entries(surface, &context) {
+            rows.push((
+                entry.key.clone(),
+                entry.label.to_string(),
+                runs(entry.action),
+            ));
+        }
+    }
+    let script = fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../scripts/check-desktop.sh"),
+    )
+    .unwrap();
+    // The bar-menu key list: `for _menu_key in a b \ c ...; do`.
+    let start = script.find("for _menu_key in ").expect("the key loop");
+    let list = &script[start + "for _menu_key in ".len()..];
+    let list = &list[..list.find("; do").unwrap()];
+    let keys: Vec<&str> = list
+        .split_whitespace()
+        .filter(|word| *word != "\\")
+        .collect();
+    assert!(keys.len() > 30, "{keys:?}");
+    let missing: Vec<&&str> = keys
+        .iter()
+        .filter(|key| !rows.iter().any(|(k, _, _)| k == *key))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "check-desktop.sh greps rows the menu no longer has: {missing:?}"
+    );
+    // The commands and labels the single-row probes ask for.
+    for program in ["hayato-installer", "hayato-vnc", "hayato-camera"] {
+        assert!(
+            rows.iter().any(|(_, _, run)| run == program),
+            "no menu row runs {program}"
+        );
+    }
+    assert!(rows.iter().any(|(_, label, _)| label == "Install Hayato"));
 }
 
 #[test]

@@ -155,6 +155,20 @@ cat >"$PKG/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 set -e
 
+# A per-user step that fails is not fatal to the package, but it is recorded
+# (HI-015): `|| true` alone left a missing ~/Games with no trace of why.
+postinst_log() {
+	install -d -m 0755 /var/log/hayato 2>/dev/null || return 0
+	printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >>/var/log/hayato/postinst.log 2>/dev/null || true
+}
+as_user_logged() {
+	_what=$1
+	shift
+	if ! _out=$(su -s /bin/sh "$_user" -c "$@" 2>&1); then
+		postinst_log "$_user: $_what failed: $(printf '%s' "$_out" | tail -n 3 | tr '\n' ' ')"
+	fi
+}
+
 if [ -f /usr/share/hayato/etc/sway/config ]; then
 	install -d -m 0755 /etc/sway
 	install -m 0644 /usr/share/hayato/etc/sway/config /etc/sway/config
@@ -276,16 +290,25 @@ if [ -n "$_user" ] && [ -d "$_home" ] && [ -d /usr/share/hayato/skel ]; then
 		install -d -m 0755 -o "$_user" -g "$_user" "$_home/$_d"
 	done
 	if [ -x /usr/bin/hayato-games ]; then
-		su -s /bin/sh "$_user" -c 'HOME="$1" /usr/bin/hayato-games --ensure-layout' -- "$_home" >/dev/null 2>&1 || true
+		as_user_logged "hayato-games --ensure-layout" \
+			'HOME="$1" /usr/bin/hayato-games --ensure-layout' -- "$_home"
 	fi
 	if [ -x /usr/bin/hayato ] && [ -f "$_home/.local/state/hayato/theme" ]; then
 		_slug="$(tr -d ' \t\r\n' <"$_home/.local/state/hayato/theme" 2>/dev/null || true)"
 		case "$_slug" in
 			'' | *[!a-z0-9-]*) ;;
 			*)
-				su -s /bin/sh "$_user" -c 'HOME="$1" /usr/bin/hayato theme set "$2" --headless --force' -- "$_home" "$_slug" >/dev/null 2>&1 || true
+				as_user_logged "theme set $_slug" \
+					'HOME="$1" /usr/bin/hayato theme set "$2" --headless --force' -- "$_home" "$_slug"
 				;;
 		esac
+	elif [ -x /usr/bin/hayato ]; then
+		# A fresh home has no active theme, so `hayato theme diff` (the
+		# hand-edit witness) has nothing to compare (HI-014). Record the image
+		# default without --force: a surface the person already edited stays
+		# theirs and the step is logged instead.
+		as_user_logged "theme set tokyo-night" \
+			'HOME="$1" /usr/bin/hayato theme set tokyo-night --headless' -- "$_home"
 	fi
 fi
 exit 0

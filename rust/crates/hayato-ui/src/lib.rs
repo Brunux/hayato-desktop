@@ -34,16 +34,21 @@ pub mod design;
 pub mod glyphs;
 #[cfg(feature = "pictures")]
 pub mod pictures;
+pub mod privilege;
+pub mod reap;
 pub mod recording;
+pub mod runtime;
 pub mod task;
 pub mod widgets;
 
 pub use app::{
-    App, BodyCtx, EmptyScreen, FailureScreen, MOTION_MS, Outcome, Screen, request_window_size,
+    App, BodyCtx, EmptyScreen, FailureScreen, MOTION_MS, Outcome, Screen, request_full_redraw,
+    request_window_size,
 };
 pub use card::{Card, Icon, Kind, Timeout, Urgency};
 pub use design::{Border, ColorRole, Density, Design, GLYPHS, Space, TextStyle};
 pub use glyphs::Glyph;
+pub use privilege::{Access, Denial, PrivGate, PrivPhase, PrivRequest, Secret, Verdict};
 pub use task::{Step, StepState, Task, TaskState, TaskView};
 pub use widgets::{
     ActionItem, ActionNotice, ActionRunner, ActionStrip, ActionStripEvent, BRAILLE_SPINNER,

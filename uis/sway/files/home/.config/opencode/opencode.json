@@ -7,5 +7,9 @@
         "command": ["hayato", "mcp"]
       }
     }
-  }
+  },
+  "permissions": [
+    { "action": "external_directory", "resource": "*", "effect": "ask" },
+    { "action": "shell", "resource": "sudo *", "effect": "ask" }
+  ]
 }

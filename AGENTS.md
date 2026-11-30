@@ -12,6 +12,16 @@ Rootfs assembly, bootloaders, image creation, and eMMC installers belong in `hay
 - **Always pin builds/tests on 8-core ARM64 hosts (MT8192)**: use
   `taskset -c 4-7 cargo <build|clippy|test> --manifest-path rust/Cargo.toml -j 4` so efficiency cores
   0-3 stay responsive for Wayland. (Do **not** hardcode `taskset` in CI scripts running on 4 cores.)
+- **Never drop a `Child` in a long-lived process** (Cassette, `hayato-notify`, Filer, the
+  gamepad mapper): Rust does not reap it, so `let _ = cmd.spawn();` leaves a `<defunct>` entry
+  per call. Use `hayato_ui::reap::spawn_reaped` (or `hayato_music_core::spawn_reaped` /
+  `hayato-filer`'s `tools::spawn_reaped`, which do the same where `hayato-ui` is not a
+  dependency); `hayato_ui::reap`'s unit test proves the child leaves `/proc`.
+- **A Wayland client destroys what it creates** (`hayato-notify`): dropping a `wayland-client`
+  proxy sends no request, so a `wl_shm_pool` or `wl_region` made per frame stays alive in sway
+  (one `/tmp/#N (deleted)` fd and mapping each) until the client exits. Call `pool.destroy()`
+  after `create_buffer` and `region.destroy()` after `set_input_region`; `check-desktop.sh` warns
+  when sway holds 200 or more such fds.
 - Workspace crates under `rust/crates/`:
   - `hayato-cli`: `hayato` multi-call binary (`argv[0]` symlink dispatch + subcommands), `hayato greeter`
     (pure-Rust `greetd` Unix socket client + Sway/inline fallback).
@@ -30,6 +40,11 @@ Rootfs assembly, bootloaders, image creation, and eMMC installers belong in `hay
   - `hayato-cassette`: terminal-native Cyberdeck music player (`hayato-cassette`, symlink `hayato-music`,
     `Alt+M` Sway scratchpad toggle via direct `$SWAYSOCK` `i3-ipc`, Waybar `custom/cassette` pill, `SIGUSR1`
     live theme reload, `Design::ramp` zero-alloc beat-pulse/spectrum LUTs, and `hayato_ui::pictures` Sixel art).
+    The embedded Spotify Connect receiver opens **no LAN listener** (Zeroconf mDNS + TCP) until the
+    person picks This Device or librespot credentials already exist, and drops it on log out
+    (`connect::discovery_after`, unit-tested). `Esc` hides to the scratchpad and the process lives
+    until `q`, so the key bar, the in-window status line and the `custom/cassette` tooltip all say
+    `q` quits.
   - `spike-sixel`: Sixel image preview probe.
 
 ## Enforced Architecture & Design-System Invariants
@@ -52,12 +67,35 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
    `ratatui::Frame` or `&mut Frame` inside `hayato-cli/src/` fails `tests/frame.rs`.
 3. **Zero allocations per steady-state frame**: `hayato-ui/tests/no_alloc.rs` asserts `0` frame
    allocations when redrawing cached rows. Pre-format widget state on events/state changes, not per tick.
-4. **No resident daemons except `cliphist`, `workstyle` and `hayato gamepad`**: Never add polling
+4. **The resident set is this table, and nothing joins it without a row**: never add polling
    daemons or background units in `uis/sway/`. Tool discovery runs async in-window on open; progress
    lives in `TaskView` or in-window `ActionRunner` banners (`hayato-notify` is strictly for headless
-   events). `hayato gamepad` is the one input helper: it reads `/dev/input` and injects
-   arrows/Enter/Escape into the focused `hayato-*` window, because a USB or Bluetooth pad must
-   navigate every framework menu, not only the Games library; its pid lock keeps it single.
+   events). RSS is measured on google-asurada (audit 2026-11-28); the budget is the ceiling a
+   change may not cross without updating the row. Started by the sway config (`exec`), so a reload
+   does not duplicate them:
+
+   | Process | RSS (budget) | Why it is resident |
+   |---|---|---|
+   | `sway` | 137-218 MB (250 MB) | the compositor; RssShmem is client buffers |
+   | `waybar` | 104 MB (128 MB) | the statusline (invariant 21: signal-driven, no module under 5 s but busy) |
+   | `hayato-notify` | 44 MB (64 MB) | the notification daemon (`org.freedesktop.Notifications`); idle in `poll(2)` |
+   | `lxpolkit` | 34 MB (48 MB) | the polkit agent: an `pkexec`/udisks prompt needs a live agent |
+   | `swaybg` | 17 MB (32 MB) | draws the wallpaper |
+   | `hayato gamepad` | 6 MB (8 MB) | the one input helper (invariant 15): blocks in `poll(2)` + inotify, zero wakeups with no pad |
+   | `workstyle` | 5 MB (8 MB) | workspace names from window icons |
+   | `swayidle` | 3 MB (4 MB) | the idle/lock chain |
+   | `wl-paste --watch cliphist store` | 1.5 MB (4 MB) | clipboard history, only while `clipboard.conf` enables it |
+   | `wlsunset` | 2 MB (4 MB) | night light, only while a schedule is on |
+
+   On demand, then idle out (systemd user units, allowlisted in `check-desktop.sh`): PipeWire,
+   WirePlumber, the xdg portals, gvfs while Filer is open, dconf, gpg-agent/keyboxd, and
+   `gnome-keyring-daemon.service` — **one** keyring: `/usr/local/share/dbus-1/services/
+   org.freedesktop.secrets.service` routes Secret Service activation through that unit
+   (`SystemdService=`), which `check-desktop.sh` asserts. A window that the person hides keeps its
+   process: Cassette in the scratchpad lives until `q` and opens no LAN listener without the This
+   Device opt-in. `hayato gamepad` reads `/dev/input` and injects arrows/Enter/Escape into the
+   focused `hayato-*` window, because a USB or Bluetooth pad must navigate every framework menu,
+   not only the Games library; its pid lock keeps it single.
 5. **Dual density & dual-pane split contract**: `Screen::key` and `Screen::hit` receive
    `&Design` (`$XDG_RUNTIME_DIR/hayato-tablet`) rather than caching hit boxes across normal vs
    tablet row spacing. Dual-pane screens split horizontally at
@@ -83,7 +121,8 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
    `reduced_motion`), and inputs inside `ColorRole::Surface` cards use `ColorRole::Bg` to preserve
    palette contrast across themes where the two are close (they were identical in Solarized Dark,
    which is why the rule exists) and across light themes.
-   Widgets never draw the raw `Dim`: `TextStyle::Dim` is `ColorRole::Muted` (4.5:1 on `Bg`), a
+   Widgets never draw the raw `Dim` (`hayato-ui/tests/colours.rs` fails on `ColorRole::Dim`
+   anywhere outside `design.rs`): `TextStyle::Dim` is `ColorRole::Muted` (4.5:1 on `Bg`), a
    card's border is `ColorRole::Border` (3:1), a selected row uses `SelectionText`/`SelectionDim`
    (4.5:1 on `Selection`), and the three status roles `Ok`/`Warn`/`Danger` are lifted to 4.5:1 on
    `Bg` because a status is text (“Done”, “Stopped”, an error summary); a tinted fill stays the
@@ -112,19 +151,44 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
     128-bit `/dev/urandom` token, constant-time comparison, active-theme CSS injection, HTML escaping,
     Multi-file/folder ZIP streaming, two-way phone upload/clipboard push, and 5-min auto-expiry, alongside
     zero-daemon on-demand LocalSend v2 UDP multicast (`224.0.0.167:53317`) peer discovery.
+    **LAN input bounds (shared with Connect)**: servers bind the detected LAN address (`bind_lan_listener`),
+    cap live handlers (`ConnSlot`, `MAX_CONCURRENT_CONNS`), drop a request head slower than
+    `HEADER_DEADLINE`, and admit uploads through `upload_admission` (per-file cap, per-session budget,
+    `statvfs` free-space reserve). Received files are created `0600`. A URL payload from any source
+    passes `is_safe_http_url` in `prepare_serve_kind` or is served as text, never as an href. ZIP
+    bundles use `zip -r -y --`. Share stays plain HTTP by design (the bearer token is the boundary,
+    5-min TTL); do not add a credential-bearing feature to it without TLS. LocalSend `https` pushes
+    pin the peer's certificate to its announced fingerprint (`--pinnedpubkey`), and **no credential
+    or session token is ever placed in a child process's argv** (`curl -K -` on stdin; same rule for
+    `hayato-music-core` Spotify calls, whose token file is written 0600 + rename and whose OAuth
+    callback ignores requests without the random `state`).
 10c. **Hayato Connect (`hayato connect` / `hayato-connect`)**: `system/connect/` extends Hayato Share/Drop
     into an opt-in, zero-daemon encrypted (`openssl` ECDSA P-256 TLS 1.3 + `tungstenite` WSS, plus an
     optional pure-Rust KDE Connect v7/v8 UDP `1716` + TLS adapter in `kdeconnect.rs`) workspace that
     lives and dies with its TUI window (`AlertWatcher`, TLS/WSS + KDE loops, `CamSink` viewfinder/`v4l2`,
-    and clipboard polling tear down on `Drop`). Pairing binds URL-fragment `#fp=` pinning + WebCrypto
-    SHA-256 6-digit SAS verification (`crypto::derive_sas`), one-time QR `pair_token` rotation, nonce
-    replay guard, or KDE Connect RSA-2048 mutual cert pinning via `AuthorizePeer` confirmation before saving
-    device tokens (`0600`, `trust.rs`). Built-in backup Web App mirrors Hayato landing page (`site/`)
+    and clipboard polling tear down on `Drop`). Web pairing is commit-then-reveal:
+    `hello{pair_token, peer_commit}` -> `challenge{server_nonce}` -> `reveal{peer_nonce}`
+    (`crypto::commit_matches`), then each side computes the 6-digit SAS itself (`crypto::derive_sas`
+    over server fp, client fp, token and both nonces). **The SAS is computed only from material the
+    page cannot choose** (the phone uses the QR `#fp=`, never the served `FP`) and the desktop never
+    sends its code to the peer. A browser cannot read its TLS certificate, so the QR token stays the
+    security boundary: it rotates after each pairing and every 10 min (`PAIR_TOKEN_TTL`), and prompts
+    back off per address (`trust::PairThrottle`). KDE Connect pairs by RSA-2048 mutual cert pinning
+    (verification key over both cert fps) via `AuthorizePeer`. **A self-asserted KDE `deviceId` is
+    never authority**: `pair:false` unpairs only from the pinned cert (`peer_may_unpair`), and a
+    session slot held by a trusted cert is not taken or removed by another connection
+    (`may_take_session`, per-connection serial). Device tokens are `0600` (`trust.rs`); the device
+    secret travels in headers only, and download links carry a one-time 60 s ticket
+    (`POST /api/ticket`). Per-device `DeviceCapabilities` are stored but not yet enforced (G-003). Built-in backup Web App mirrors Hayato landing page (`site/`)
     terminal-card aesthetic & multi-theme switcher while KDE Connect handles background notifications/battery/ring/Share Sheet.
     Clipboard sync hashes payloads (`last_clip_hash`) and skips `x-kde-passwordManagerHint`/binary MIME;
     `Remote` provides `playerctl`/`wpctl` MPRIS2 media control + phone `getUserMedia` camera & 24 kHz PCM mic (`hayato_phone_mic` PipeWire sink) streaming;
     `Alerts` relays session notifications via `system::say` (pausing during recording); `Transfer` validates on-demand
-    folder sync paths strictly inside `sync_root` via `sync::safe_rel_path`. `org.hayato.connect.desktop` registers the launcher entry and Waybar `custom/connect` (`hayato connect --bar`) collapses cleanly when idle.
+    folder sync paths strictly inside `sync_root` via `sync::safe_rel_path`, which refuses any
+    symlink component, and **received files are committed by rename** (`sync::receive_into`: `O_EXCL`
+    0600 temp beside the target, fsync, rename; a failure removes only the temp). Dropping the server
+    removes `session.json` and its then-empty `$XDG_RUNTIME_DIR/hayato-connect`; probes read the pid
+    in the marker, never the directory's existence. `org.hayato.connect.desktop` registers the launcher entry and Waybar `custom/connect` (`hayato connect --bar`) collapses cleanly when idle.
 11. **A modal replaces the body; it never floats over a live list**: a `Confirm` or a
    `centered` card is drawn on its own screen (like the Ask strip and the kill screen), or the
    screen first clears the card area. At 80×24 a 56-wide card cuts list rows in half
@@ -142,7 +206,8 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
    `system/media.rs` (`PlaybackState`), `hayato-ui/src/widgets.rs` (`RunnerState`),
    `system/dictate.rs` (`DictationPhase`), `installer/worker.rs` (`WorkerPhase`),
    `installer/ui.rs` (`LocFocus` / `UserFocus` / `DiskFocus`),
-   `system/setup/mod.rs` (`SetupPhase`), `system/vpn.rs` (`VpnPhase`), and
+   `system/setup/mod.rs` (`SetupPhase`), `system/vpn.rs` (`VpnPhase`),
+   `hayato-ui/src/privilege.rs` (`PrivPhase`), and
    `greeter/screen.rs` (`UserChoice` / `AuthPrompt`). Screens expose the phase
    through `Screen::phase()`; `HAYATO_DEBUG_STATE=1` appends transitions to
    `$XDG_STATE_HOME/hayato/state.log` (never stderr, which would paint over the
@@ -223,8 +288,8 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
    `08-games.md`, which stays the long reference.
    The shelf is a master-detail surface: the rail is the platform, the shelf (or the dense list)
    is the game, the hero is the selected one. `Ctrl+O` opens the four options — sort, layout, covers,
-   hide missing cores — stored in `State::options` so they survive the next game; `Ctrl+R` opens the
-   game's folder in Files. The manual is markdown rendered by **glow** through the shared
+   hide missing cores — stored in `State::options` so they survive the next game; `Ctrl+G` opens the
+   game's folder in Files, `Ctrl+B` toggles the favourite and `Ctrl+R` refreshes (rescans). The manual is markdown rendered by **glow** through the shared
    `system::manual` module (Learn uses the same renderer and ANSI parser), so its tables are real
    tables; it re-renders at the window width. The cartridge and the hero's monogram are generated
    from the title (`system/games/art.rs`), never an asset, so a library with no covers still looks
@@ -233,13 +298,18 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
    evdev and injects arrows, Enter and Escape with `wtype` into the focused `hayato-*` window
    (the root menu, Settings, Files, the Games TUI). The library is one of those windows; its tabs
    are Left/Right and its list Up/Down. Its own surfaces get three buttons — X options (`Ctrl+O`),
-   Y manual (`Ctrl+M`), L1 the folder in Files (`Ctrl+R`) — injected by `gamepad` as dedicated
+   Y manual (`Ctrl+M`), L1 the folder in Files (`Ctrl+G`) — injected by `gamepad` as dedicated
    **F21 / F22 / F23** function keysyms via `crate::padmap::Action::pad_keysym()`, never bare letters
    (which type into filters) and never `Alt+<letter>` (since `Alt` is Sway's `$mod`).
    The table lives in `crate::padmap`, not in the mapper: the Controller screen (`menu controller`,
    Settings → Input, and `Ctrl+O` in Games) edits it and writes
    `~/.config/hayato/pad.json`, and the mapper reloads the file when its mtime changes, so a remap
-   needs no restart and works with no pad connected. The defaults are the console layout and cover
+   needs no restart and works with no pad connected. **Idle with no pad costs nothing**: the
+   mapper blocks in `poll(2)` on the pad nodes plus one inotify fd (`/dev/input` for hotplug, the
+   `pad.json` directory for remaps), sets a timer only for a held stick's auto-repeat, and asks
+   sway for the focused window (`swaymsg -t get_tree`, cached 1 s) only when a pad event is about
+   to send a key — never on a timer. `check-desktop.sh` fails when the idle mapper makes 25 or
+   more voluntary context switches in 5 s with no joystick connected. The defaults are the console layout and cover
    a DualShock 4 (Cross confirm, Circle cancel), which pairs over Bluetooth (PS + Share) like any
    other pad (`bluetooth.rs` enables `pairable on` via an RAII guard, clears stale unbonded
    `Paired: yes`/`Trusted: yes` entries, and keeps `--agent NoInputNoOutput` active across
@@ -286,8 +356,8 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
    the result at 80×24 and 152×45.
 
 19. **A dead end offers the next step**: a finished task draws its outcome as a card in the
-   outcome's colour (green Done, red Failed, amber Stopped), and a failure offers `c` (copy the
-   error) beside `l` (focus the log). The log pane carries a scrollbar and `↑↓`/`End` in the key
+   outcome's colour (green Done, red Failed, amber Stopped), and a failure offers `c`/`Ctrl+Y` (copy
+   the error, hinted `c/^Y`) beside `l` (focus the log). The log pane carries a scrollbar and `↑↓`/`End` in the key
    bar. A search whose tool is missing (`fd`, `ripgrep`) offers `Ctrl+I`, which opens
    `hayato menu pkg --search <package>` in a new window; the key bar drops the hints that cannot
    work (`open`, `copy path`) while the tool is missing. `tests/files.rs` proves the hand-off and
@@ -332,11 +402,20 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
    surrogate pair with the codepoint named in the comment; the Rust scripts write `\u{f00b2}`
    directly. The tooltip is the word. The cup is the one switch with a single glyph, so it
    states its two sides in colour instead - `dim` while the screen may sleep, `accent` while
-   it is held awake - and its tooltip says the same in words. A module that
-   polls (`custom/bluetooth` every 30 s, `custom/vnc` every 10 s, the built-in `network` every
-   10 s) is signalled by the window that changed it - `pkill -RTMIN+8 waybar`, the `signal: 8`
-   in `config.jsonc` - so a toggle made in Hayato reaches the bar at once instead of on the next
-   tick; a change made outside Hayato waits for the poll. Offline,
+   it is held awake - and its tooltip says the same in words. Every `custom/*`
+   module is signalled by the window that changed it - `pkill -RTMIN+8 waybar`, the `signal: 8`
+   in `config.jsonc` - so a toggle made in Hayato reaches the bar at once and the `interval` is
+   only a safety net for a change made outside Hayato. **No module spawns a process more often
+   than every 5 s unless it animates by re-running**: the state-file modules poll at 30 s
+   (`custom/vnc`, `custom/vpn`, `custom/connect`, `custom/drives`, `custom/bluetooth`), the
+   live ones at 5-10 s (`custom/rec`, whose pulse is CSS; `custom/cassette`, whose hairline moves
+   in 5 % steps; `custom/sysmon`; `custom/keyboard-layout`), and `custom/busy` is the one 1 s
+   exception because its braille spinner frame is the animation. The built-in `network` (3 s)
+   and `backlight` (5 s) spawn nothing. Because one signal re-runs every signalled module,
+   an expensive one caches: `bar-updates` counts with `apt list --upgradable` only when
+   `/var/lib/apt/lists` or the dpkg status is newer than its cache, and the first count of a
+   session is deferred off the login burst (`check-desktop.sh` proves the cached run spawns no
+   apt). Offline,
    muted, a pending update and a served screen all stay in `text`; they say what they are with
    the glyph and the tooltip, never with a hue and never with a word - the right end is glyphs
    only, and the name lives in the tooltip. **The bar prints no number**: the battery's charge,
@@ -374,6 +453,11 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
     `mcp.servers.<name>`, with `disabled` rather than `enabled` - and the shipped file and
     `check-desktop.sh` move together. The release sanitizer strips `service.json` and `auth.json`
     from that directory, never the directory, so the registration reaches the image.
+    The same file sets `NO_AT_BRIDGE=1` and `GTK_A11Y=none` **only while
+    `/usr/libexec/at-spi-bus-launcher` is absent** (at-spi2-core is not shipped), and
+    `config.d/49-no-a11y-bus.conf` imports the pair into the systemd user manager so the
+    D-Bus-activated portals see it; installing at-spi2-core for a screen reader restores the
+    bridge at the next login. `check-desktop.sh` asserts both sides.
  24. **The Files window is one surface with one state file per concern**: `hayato-filer` is the GTK4
     browser (`Alt+Shift+F`), the windowed companion of the `hayato menu files` TUI; the two
     share neither code nor state. Its UI choices (view mode, sort field and order, hidden files,
@@ -414,6 +498,68 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
       ignoring S3 wake via `$XDG_RUNTIME_DIR/hayato/dp-resume.stamp` (written in `23-hayato-screensaver.conf`)
       and remembering monitors in `$XDG_STATE_HOME/hayato/known-monitors.json`.
 
+26. **Every persisted store uses temp + fsync + rename and `#[serde(default)]`**:
+    user state and config go through `hayato_theme::store::write_atomic` (sibling
+    `<name>.new`, `sync_all`, rename, directory sync); the two crates without that
+    dependency (`hayato-music-core`, `hayato-games-core`) carry the same three steps
+    inline. A struct read from disk is `#[serde(default)]` (an enum field that may
+    gain variants deserializes leniently, `pad.json` is read entry by entry), and a
+    file that does not parse is moved to `<name>.bad` (`store::keep_unparseable`, or
+    `store::may_overwrite` before a write) - parse failure never leads to an
+    overwrite. A writer that owns only some keys of a shared file
+    (`night-light.conf`: `mode`/`warmth`; `lat=`/`lon=` are the helper's) is a
+    read-modify-write that keeps every other line.
+27. **Runtime state never falls back to `/tmp`**: `hayato_ui::runtime::runtime_dir()`
+    treats an empty `XDG_RUNTIME_DIR` as unset and falls back to `/run/user/<uid>`
+    or `~/.cache/hayato/run` (0700). The greeter's runtime dir is created 0700 and
+    refused when it is a symlink or someone else's (`greeter::ensure_private_dir`).
+28. **MCP tiers are UX gates, not a sandbox**: the agent's own shell runs as the
+    user, so `hayato-mcp` read/act/propose limits what *the desktop's* tools do, not
+    what the agent can do. Text that comes from outside the conversation (clipboard,
+    window titles, task results) answers through `Reply::untrusted` (an
+    `[untrusted content ...]` first line plus `"provenance": "untrusted"`);
+    `view_open` refuses credential paths (`is_secret_path`: keys, the agent's auth,
+    Connect identity/devices, browser profiles) and `desktop_screenshot` refuses
+    while the focused title names one. Widen the lists, never narrow them.
+    The shipped `opencode.json` carries OpenCode V2's `permissions` ruleset
+    (`action`/`resource`/`effect`, effect `allow|deny|ask`, schema at
+    `opencode.ai/config.json`): `external_directory` and `shell` `sudo *` are `ask`, so
+    leaving the workspace or asking for root needs the person's yes. The two rules never
+    overlap, so their order does not matter; keep it that way when adding one.
+29. **A check probes the installed product, not the repo checkout or an old menu
+    layout**: `check-desktop.sh` reads `/etc`, `/usr/local/sbin` and `/usr/lib*`
+    first and the checkout only as a fallback; menu probes read the root menu
+    *and* `hayato menu palette --rows` (`menu_runs`/`menu_label` over
+    `ALL_MENU_ROWS`), and `tests/menu.rs`
+    (`every_row_check_desktop_greps_is_in_the_root_menu_or_the_palette`) pins the
+    keys the script greps. Every probe's `mktemp -d` lands under one trap-removed
+    parent (`_HC_TMP`); never add a bare `/tmp/...` path. Package postinst steps that
+    run per user log failures to `/var/log/hayato/postinst.log` instead of `|| true`
+    alone.
+30. **Root oneshots started by udev are sandboxed and return at once**:
+    `hayato-automount@.service` and `hayato-display-hotplug.service` carry
+    `NoNewPrivileges`, `PrivateNetwork`, `ProtectSystem=full` and the kernel/cgroup
+    protections (`check-desktop.sh` probes three of them). Anything that waits for
+    the person (the first-monitor card) runs in the session through
+    `swaymsg exec`, with its text passed in a runtime file, never through `sh -c`.
+    Automount skips a stick while logind's `LockedHint` is set and sanitizes the
+    label before a card.
+31. **Root goes through one gate.** Installed systems need a password for sudo; the live image
+    does not. Suspend, hibernate, reboot and poweroff use logind (`systemctl`/`loginctl`), never
+    sudo. Every other root action calls `system::privileged`: `probe()` (`sudo -n true`, never
+    prompts), then the shared `PrivGate` card (`hayato-ui/src/privilege.rs`, one `PrivPhase`)
+    that replaces the body, which primes sudo's timestamp with `sudo -S -p '' -v`. The command
+    itself then runs unchanged as `sudo -n` (`run_cached`, `gated`, or a Task from
+    `start_task`). Call `ensure` on the UI thread before the action, never inside an
+    `ActionRunner` closure; the card runs its own `App` on the same tty and the host repaints
+    (`request_full_redraw`). The password lives in a zeroed `Secret`, travels only over that one
+    stdin pipe (`env_clear` + `PATH` + `LC_ALL=C`), and is never in argv, env, logs,
+    `state.log` or frecency; a masked `Input` prints `Input(***)`. Probes and background polls
+    never prompt; they show `needs admin`. Headless runs let the terminal's own `sudo` ask, or
+    refuse with the `hayato: … needs administrator rights` sentence. `tests/privileged.rs`
+    (fake `sudo` records argv/env/stdin; every `"sudo"` argv word is followed by `"-n"`) and
+    `check-desktop.sh` § Admin rights enforce this.
+
 ## Developer Profile Export
 - `hayato-profile export --include-home` streams the whole home through tar. The single
   `home_excludes` list in `bin/hayato-profile` is used by both the `du` size estimate and the
@@ -431,7 +577,7 @@ that file as the contract; never add a second one.
 
 | Helper | State | Values |
 |---|---|---|
-| `night-light` | `$XDG_RUNTIME_DIR/hayato-night-light` + `~/.config/hayato/night-light.conf` | runtime `schedule`, `warm`; absent = off. Config `mode=auto\|warm\|off`, `warmth=2000..6500`. `apply` reads the config. |
+| `night-light` | `$XDG_RUNTIME_DIR/hayato-night-light` + `~/.config/hayato/night-light.conf` | runtime `schedule`, `warm`; absent = off. Config `mode=auto\|warm\|off`, `warmth=2000..6500`, optional `lat=`/`lon=`. Sunset place: config, else timezone via `zone.tab`/`zone1970.tab`, else fixed 07:00-19:00 (`where` prints it). `apply` reads the config. |
 | `hayato-idle` | `~/.config/hayato/idle.conf` | `screen_off`, `lock`, `dpms` in seconds; `0` = never. `start`/`restart` replaces the system swayidle chain. |
 | `touchpad` | `~/.config/sway/config.d/36-touchpad.conf` | `tap`, `natural_scroll`, `dwt`, `pointer_accel`; Settings applies the same values with `swaymsg input`. |
 | `workspaces` | `~/.config/sway/config.d/35-workspaces.conf` | `workspace N output NAME` for 1–10; Settings applies the same commands with `swaymsg workspace N output NAME`. Absent = Sway's focused-monitor default. |
@@ -490,7 +636,29 @@ Add a probe when a new state is introduced.
   ignoring `Device`-scoped stylus batteries), enforces `check_machine_safety` before writes in both TUI
   pre-flight and headless `apply`, spawns detached root work via `sudo -n setsid systemd-inhibit ... apply --stdin --state-dir /run/hayato-install`
   with secrets passed solely over stdin, enforces the `first_write` cancel gate, writes `/etc/hayato/installation`
-  last, and triggers `[ Reboot System Now ]` on completion via `menu::run_session(SessionAction::Reboot)` (detached `setsid` `systemctl reboot` with `sudo -n systemctl reboot` fallback, never a child tied to the exiting `foot` PTY). `core/scripts/install-emmc.sh` stays intact only as a Hayato manual/debug fallback.
+  last, and triggers `[ Reboot System Now ]` on completion via `menu::run_session(SessionAction::Reboot)` (detached `setsid` `systemctl reboot`, which logind allows for the active session, never a child tied to the exiting `foot` PTY). `core/scripts/install-emmc.sh` stays intact only as a Hayato manual/debug fallback.
+- **Installer safety checks fail closed.** `preflight::running_disks` resolves `/`, `/boot`,
+  `/boot/efi` and `kern_guid` from `/proc/self/mountinfo` `major:minor` through
+  `/sys/dev/block` and `slaves/` (dm, md, loop `backing_file`, overlay lower layers) to physical
+  disks; the target resolves to a whole disk the same way. An unresolvable root, a partition or
+  virtual target, or an empty running set is a refusal, never `Ok`. Never compare device path
+  strings. Every write path (TUI, `--target`, `DEVICE_BLOCK`, the `/dev/mmcblk0` fallback,
+  `--clone`, the worker) calls `check_machine_safety`. Pure tests use a fake sysfs tree.
+- **The privileged worker never trusts the UI's validation**: `run_real_install` runs
+  `InstallConfig::validate_for_worker` (locale/keymap charsets, timezone, full name, `/dev/`
+  target), `validate_worker_password` (a Fresh install needs a password that is not `debian`) and
+  `check_username_available_on_host` (no name owned by another account or group) before the first
+  write. Cleanup unmounts are non-lazy on the success path and fail the install; lazy `-l` is only
+  the `Drop` fallback, and its failures are reported.
+- **Sudo and default-password contract (R5, owner decision)**: passwordless sudo exists only on
+  the live image, as core's `/etc/sudoers.d/90-hayato-live`. The installer never writes a sudoers
+  rule; `identity::drop_live_sudoers` removes that drop-in and any legacy drop-in whose only rule
+  is `%sudo ALL=(ALL) NOPASSWD:ALL`, in Fresh and Clone mode. `/etc/hayato/default-password`
+  (`system::ssh::DEFAULT_PASSWORD_MARKER`, empty, root-owned, shipped by the live image) means
+  "the account may still have the default password": the installer removes it from the target when
+  it sets the password, Settings > Change password removes it, and the SSH screen shows a
+  Cancel-first `Confirm` (`SshMode::ConfirmDefaultPassword`) before enabling ssh while it exists.
+  Nothing reads `/etc/shadow`.
 - When desktop binaries invoke `hayato-core` system scripts (`install-boot.sh`, `backup-system.sh`),
   resolve `/usr/libexec/hayato/<script>` first, then `$HAYATO_CORE_DIR/scripts/`, then umbrella/sibling fallbacks.
 - The installer's `rsync` excludes `/var/cache/*` but includes `/var/cache/fontconfig/**` first
@@ -535,6 +703,24 @@ Add a probe when a new state is introduced.
    - **`Ctrl+C`**: universal process/window cancel & close — NEVER bind `Ctrl+C` to Copy!
    - **`Ctrl+Y`**: universal "yank / copy to clipboard" (`about`, `qr`, `emoji`, `find`, `clip`, `grep`).
    - **`Ctrl+S`**: universal Share Sheet trigger on browse/history/capture screens (or explicit Save inside modal editors/forms); **`Del`**: delete item; **`Tab`**: row actions menu.
+   - **Verb table** (one key per verb): `Ctrl+R` refresh/rescan only (never restore, reset, reveal
+     or a folder: Notifications restore is `Ctrl+Z`, Greeter settings reset `Ctrl+U`, the VPN
+     secret reveal `Ctrl+T`, the Games folder `Ctrl+G`); `Ctrl+Q` quit only, in the windows that
+     have one (Wi-Fi Share QR is `Ctrl+S`, Connect's pairing QR `Ctrl+K`); `Ctrl+F` find only; a
+     copy is `Ctrl+Y`, with a bare `c` allowed as the alias on non-filter detail views (hinted
+     `c/^Y`) and `Enter` only on pickers whose purpose is copying (clip, emoji, colour, keys). The
+     GTK Filer's `Ctrl+C` = copy files is the one documented exception (GTK clipboard convention);
+     `Ctrl+Y` copies the path there. A chord freed by a re-key stays unbound for one release.
+   - **Hint notation**: key bars and action strips write `^X`; prose (status lines, manuals,
+     placeholders) writes `Ctrl+X`.
+   - **No bar-only function**: what a Waybar click does is also a menu or palette row
+     (`sysmon` opens `btop`, `layout-next` runs `bar-key next`); `menu/mod.rs` tests both.
+   - **Filer `Esc`**: clear a visible filter, then the selection; a multi-tab file manager does not
+     close on `Esc` (`Ctrl+Q`/`Ctrl+W` do).
+   - `hayato-cli/tests/keys.rs` reads every literal `KeyHint`/`ActionItem` and fails on `Ctrl+C`
+     hinted for anything but cancel, a copy off `Ctrl+Y`, `Ctrl+R`/`Ctrl+Q`/`Ctrl+S`/`Ctrl+Y` with
+     another verb, `Ctrl+X` notation in a key bar, a hinted `^X` with no `Char('x')` handler in its
+     module, and an ALL CAPS or `BRAND // SURFACE` card title.
 5. **Master-detail navigation contract (`hayato menu settings`, etc.)**:
    - Two-pane master-detail layouts use spatial `Left`/`Right` (`Tab`/`BackTab`) to cross between section rail and active item list without closing the window, keep cursor navigation (`Up`/`Down`/`Ctrl+P`/`Ctrl+N`) functional in both panes, support `[` / `]` and `Ctrl+1..N` section jumping, preserve section/item/filter/focus cursor state across spawned sub-panels (`SettingsResume`), and switch to grouped cross-section filtering when typing a search query.
 
@@ -554,3 +740,14 @@ Every user-facing change ships with:
 - **Waybar `custom/sysmon` & static `H_` (`hayato sysmon --bar`)**: Stateless one-shot telemetry renders on `custom/sysmon` (`\uf4bc`, `dim` at rest, `accent` on hover, `.warn`/`.critical` colours at `>= 90%`/`95%` pressure) beside `clock` in `modules-center` (`[LMB]` `btop`, `[RMB]` `ncdu ~`), keeping `$XDG_RUNTIME_DIR/hayato/sysmon.stat` deltas non-blocking; `custom/brand` (`H`, reading colour) and `custom/brand-dot` (`_`, accent) stay static with the `HAYATO // DECK` quick-reference tooltip (`[LMB]` menu, `[RMB]` terminal).
 - **Waybar `custom/cassette` progress hairline (`hayato-cassette --bar`)**: Single pill showing `\u{f001}` (`♫ <track>`, `accent`) when playing and `\u{00b7}` (`· <track>`, `dim`) when paused, emitting quantized 5% `p0..p100` classes styled as a `2 px` bottom `linear-gradient` hairline (`accent` playing, `dim` paused) with `[LMB]` play/pause, `[RMB]` toggle, `[SCR]` next/prev.
 - **`.github/workflows/rust.yml`** runs both `cargo test --workspace --all-targets` and the Python suite.
+
+## Shipped-path & key-list rules
+- Shipped files under `uis/sway/files` never name a user home: Sway/swayidle `exec` lines use
+  `$HOME` (run through `sh`), `.desktop` `Exec=` names the helper bare (`Exec=hayato-about`,
+  `Exec=hayato-view %U`): `Exec` expands neither `~` nor `$HOME` and the spec forbids single
+  quotes, while `~/.config/bin` is on every session `PATH` (`profile.d/90-cli-tools.sh`), so a bare
+  name works in Hayato's launcher and in gio/xdg-open alike; every entry passes
+  `desktop-file-validate`. Theme-rendered files use `~`. `check-desktop.sh`
+  fails on any `/home/<user>` literal outside `usr/share/doc/hayato/`.
+- `set $mod` exists once, in `config.d/00-logo-key.conf`. Key lists in the welcome card and
+  README must match `24-keys.conf` (keys view is `Alt+/`; scratchpad is `Alt+minus`).

@@ -3,10 +3,15 @@
 //! - Joins UDP multicast `224.0.0.167:53317` *only* while `ShareScreen` is open.
 //! - Announces Hayato once so nearby iOS/Android/macOS/Linux LocalSend devices
 //!   reply with their own multicast JSON announcement.
-//! - Pushes files or text via `curl -sk` using LocalSend v2 HTTP/HTTPS endpoints
+//! - Pushes files or text via `curl` using LocalSend v2 HTTP/HTTPS endpoints
 //!   (`/api/localsend/v2/prepare-upload` + `/upload`), requiring zero new crates.
+//! - For an `https` peer the certificate must hash to the `fingerprint` it
+//!   announced; curl then pins that public key (`--pinnedpubkey`), so the bytes
+//!   go to the device that announced itself, not to whoever answers on its IP.
+//!   The upload token travels in a `curl -K -` config on stdin, never in argv.
 
-use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
+use std::io::Write;
+use std::net::{Ipv4Addr, SocketAddrV4, TcpStream, ToSocketAddrs, UdpSocket};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -224,6 +229,94 @@ pub fn push_to_peer(peer: &LocalSendPeer, payload: &SharePayload) -> Result<Stri
     result
 }
 
+/// Lowercase hex SHA-256 of a certificate's DER (LocalSend's `fingerprint`).
+fn cert_fingerprint_hex(cert: &openssl::x509::X509Ref) -> Result<String, String> {
+    let der = cert
+        .to_der()
+        .map_err(|e| format!("encode peer cert: {e}"))?;
+    Ok(openssl::sha::sha256(&der)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
+}
+
+/// Check `cert` against the announced fingerprint and return curl's
+/// `--pinnedpubkey` value (`sha256//<base64 SPKI hash>`) for it.
+fn pin_for_announced(cert: &openssl::x509::X509Ref, announced: &str) -> Result<String, String> {
+    let got = cert_fingerprint_hex(cert)?;
+    let want = announced.trim().to_ascii_lowercase();
+    if want.is_empty() || !super::server::constant_time_eq(got.as_bytes(), want.as_bytes()) {
+        return Err("certificate does not match the announced fingerprint".to_string());
+    }
+    let spki = cert
+        .public_key()
+        .and_then(|k| k.public_key_to_der())
+        .map_err(|e| format!("read peer public key: {e}"))?;
+    Ok(format!(
+        "sha256//{}",
+        openssl::base64::encode_block(&openssl::sha::sha256(&spki))
+    ))
+}
+
+/// Fetch an https peer's certificate and pin it to its announcement.
+fn peer_pubkey_pin(peer: &LocalSendPeer) -> Result<String, String> {
+    use openssl::ssl::{SslConnector, SslMethod, SslVerifyMode};
+    let addr = (peer.ip.as_str(), peer.port)
+        .to_socket_addrs()
+        .map_err(|e| format!("resolve {}: {e}", peer.ip))?
+        .next()
+        .ok_or_else(|| format!("no address for {}", peer.ip))?;
+    let tcp = TcpStream::connect_timeout(&addr, Duration::from_secs(5))
+        .map_err(|e| format!("connect {}: {e}", peer.alias))?;
+    let _ = tcp.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = tcp.set_write_timeout(Some(Duration::from_secs(5)));
+    let mut builder = SslConnector::builder(SslMethod::tls()).map_err(|e| e.to_string())?;
+    // LocalSend certificates are self-signed; identity is the fingerprint.
+    builder.set_verify(SslVerifyMode::NONE);
+    let mut cfg = builder.build().configure().map_err(|e| e.to_string())?;
+    cfg.set_verify_hostname(false);
+    cfg.set_use_server_name_indication(false);
+    let ssl = cfg
+        .connect("localsend", tcp)
+        .map_err(|e| format!("TLS to {}: {e}", peer.alias))?;
+    let cert = ssl
+        .ssl()
+        .peer_certificate()
+        .ok_or_else(|| format!("{} sent no certificate", peer.alias))?;
+    pin_for_announced(&cert, &peer.fingerprint).map_err(|e| format!("{}: {e}", peer.alias))
+}
+
+/// Quote one `curl -K` config value (no newlines; `\` and `"` escaped).
+fn curl_config_value(raw: &str) -> Result<String, String> {
+    if raw.contains('\n') || raw.contains('\r') {
+        return Err("value contains a newline".to_string());
+    }
+    Ok(format!(
+        "\"{}\"",
+        raw.replace('\\', "\\\\").replace('"', "\\\"")
+    ))
+}
+
+/// Run curl with `args` plus a `-K -` config (URL, pins) written to stdin.
+fn run_curl(args: &[&str], config: &str) -> Result<std::process::Output, String> {
+    let mut child = Command::new("curl")
+        .args(args)
+        .args(["-K", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("curl failed: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(config.as_bytes())
+            .map_err(|e| format!("curl config: {e}"))?;
+    }
+    child
+        .wait_with_output()
+        .map_err(|e| format!("curl failed: {e}"))
+}
+
 fn push_file_v2(
     peer: &LocalSendPeer,
     path: &Path,
@@ -255,9 +348,18 @@ fn push_file_v2(
     })
     .to_string();
 
+    // https: verify the announced fingerprint, then make curl pin that key.
+    // (`-k` only skips CA validation; curl still enforces --pinnedpubkey.)
+    let mut pin_cfg = String::new();
+    if peer.protocol == "https" {
+        let pin = peer_pubkey_pin(peer)?;
+        pin_cfg = format!("pinnedpubkey = {}\n", curl_config_value(&pin)?);
+    }
+
     let prep_url = format!("{base}/api/localsend/v2/prepare-upload");
-    let prep = Command::new("curl")
-        .args([
+    let prep_cfg = format!("{pin_cfg}url = {}\n", curl_config_value(&prep_url)?);
+    let prep = run_curl(
+        &[
             "-sk",
             "--max-time",
             "25",
@@ -269,11 +371,9 @@ fn push_file_v2(
             "Content-Type: application/json",
             "-d",
             &prepare_body,
-            &prep_url,
-        ])
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("curl failed: {e}"))?;
+        ],
+        &prep_cfg,
+    )?;
 
     let raw = String::from_utf8_lossy(&prep.stdout);
     let (body, code) = raw.rsplit_once('\n').unwrap_or(("", "000"));
@@ -300,8 +400,9 @@ fn push_file_v2(
     let upload_url = format!(
         "{base}/api/localsend/v2/upload?sessionId={session_id}&fileId=file1&token={file_token}"
     );
-    let up = Command::new("curl")
-        .args([
+    let up_cfg = format!("{pin_cfg}url = {}\n", curl_config_value(&upload_url)?);
+    let up = run_curl(
+        &[
             "-sk",
             "--max-time",
             "120",
@@ -313,11 +414,10 @@ fn push_file_v2(
             "POST",
             "--data-binary",
             &format!("@{}", path.display()),
-            &upload_url,
-        ])
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("Upload failed: {e}"))?;
+        ],
+        &up_cfg,
+    )
+    .map_err(|e| format!("Upload failed: {e}"))?;
     let up_code = String::from_utf8_lossy(&up.stdout).trim().to_string();
     if up_code == "200" {
         Ok(format!("Sent {file_name} to {}", peer.alias))
@@ -339,5 +439,28 @@ mod tests {
         assert_eq!(peer.port, 53317);
         assert_eq!(peer.protocol, "https");
         assert!(parse_announcement(json, "192.168.1.50", "abc123").is_none());
+    }
+
+    #[test]
+    fn https_peer_must_present_the_announced_certificate() {
+        let dir = tempfile::tempdir().unwrap();
+        let ident =
+            crate::system::connect::crypto::ConnectIdentity::load_or_create(dir.path(), "10.0.0.9")
+                .unwrap();
+        let fp = cert_fingerprint_hex(&ident.cert).unwrap();
+        assert_eq!(fp.len(), 64);
+        let pin = pin_for_announced(&ident.cert, &fp.to_ascii_uppercase()).unwrap();
+        assert!(pin.starts_with("sha256//"));
+        assert!(pin_for_announced(&ident.cert, &"0".repeat(64)).is_err());
+        assert!(pin_for_announced(&ident.cert, "").is_err());
+    }
+
+    #[test]
+    fn curl_config_values_are_quoted_and_reject_newlines() {
+        assert_eq!(
+            curl_config_value("https://h/x?a=\"b\"").unwrap(),
+            "\"https://h/x?a=\\\"b\\\"\""
+        );
+        assert!(curl_config_value("a\nb").is_err());
     }
 }

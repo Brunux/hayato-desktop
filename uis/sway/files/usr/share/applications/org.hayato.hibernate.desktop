@@ -2,7 +2,7 @@
 Type=Application
 Name=Hibernate
 Comment=Suspend to disk, when a swap with resume= is available
-Exec=/home/brunux/.config/bin/sway-hibernate
+Exec=sway-hibernate
 Icon=system-suspend-hibernate
 Terminal=false
 Categories=System;

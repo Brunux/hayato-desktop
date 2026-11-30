@@ -497,8 +497,8 @@ impl PlacesScreen {
                 .status("Folders, disks, mounts & storage tools"),
             keybar: vec![
                 KeyHint::new("Enter", "open / mount"),
-                KeyHint::new("Ctrl+E", "eject drive"),
-                KeyHint::new("Ctrl+T", "terminal here"),
+                KeyHint::new("^E", "eject drive"),
+                KeyHint::new("^T", "terminal here"),
                 KeyHint::new("type", "filter"),
                 KeyHint::new("Esc", "close"),
             ],
@@ -804,9 +804,9 @@ impl EjectScreen {
             header: Header::new("Hayato").subtitle("Eject Drives"),
             keybar: vec![
                 KeyHint::new("Enter", "safely eject"),
-                KeyHint::new("Ctrl+E", "eject all"),
-                KeyHint::new("Ctrl+O", "open folder"),
-                KeyHint::new("Ctrl+R", "refresh"),
+                KeyHint::new("^E", "eject all"),
+                KeyHint::new("^O", "open folder"),
+                KeyHint::new("^R", "refresh"),
                 KeyHint::new("type", "filter"),
                 KeyHint::new("Esc", "close"),
             ],

@@ -31,6 +31,7 @@ use ratatui::style::{Modifier, Style};
 use super::disk::{self, Disk, Facts};
 use super::fstab;
 use super::pick::{Picker, Question, row};
+use super::privileged::{self, PrivRequest};
 use super::step::{self, Failed, Step};
 use super::{missing, out};
 
@@ -370,7 +371,7 @@ fn ensure_resume_none() {
     {
         return;
     }
-    let _ = crate::system::sudo(&[
+    let _ = crate::system::privileged::run_cached(&[
         "sh",
         "-c",
         "mkdir -p /etc/initramfs-tools/conf.d && printf 'RESUME=none\\n' >/etc/initramfs-tools/conf.d/resume",
@@ -436,7 +437,7 @@ fn questions(found: &[Disk]) -> Vec<Question> {
     vec![
         Question::choose(
             "Which disk?",
-            "Enter picks how much swap · only removable disks with nothing mounted are listed",
+            "Enter picks how much swap · only removable drives with nothing mounted are listed",
             rows,
             keys,
         ),
@@ -771,6 +772,19 @@ pub fn menu(
             return Ok(code);
         }
 
+        let req = PrivRequest::new(
+            "Auxiliary swap",
+            "Turn off auxiliary swap",
+            "Swap and /etc/fstab are system settings.",
+        )
+        .runs(vec![
+            "rewrite /etc/fstab without the swap line".to_string(),
+            "swapoff".to_string(),
+            "systemctl daemon-reload".to_string(),
+        ]);
+        if !privileged::ensure_flow(&req)? {
+            return Ok(1);
+        }
         let stripped = fstab::strip(&fstab_text);
         fstab::replace(&stripped).map_err(|f| crate::Failure::new("Auxiliary swap", f))?;
         ensure_resume_none();
@@ -877,6 +891,19 @@ fn adopt(
     part: &str,
     fstab_text: &str,
 ) -> Result<i32, crate::Failure> {
+    let req = PrivRequest::new(
+        "Auxiliary swap",
+        format!("Use {part} as auxiliary swap"),
+        "Swap and /etc/fstab are system settings.",
+    )
+    .runs(vec![
+        "add the swap line to /etc/fstab".to_string(),
+        format!("swaplabel -L {} {part}", fstab::LABEL),
+        format!("swapon -p 10 {part}"),
+    ]);
+    if !privileged::ensure_flow(&req)? {
+        return Ok(1);
+    }
     ensure_resume_none();
     fstab::replace(&fstab::with_swap(fstab_text))
         .map_err(|f| crate::Failure::new("Auxiliary swap", f))?;
@@ -921,10 +948,10 @@ fn create(
         let mut empty_picker = Picker::new(
             "Auxiliary swap",
             vec![Question::choose(
-                "No removable disks available",
+                "No removable drives available",
                 disk::NOTHING,
                 vec![row(
-                    "Rescan removable disks",
+                    "Rescan removable drives",
                     "plug in an unmounted USB stick or SD card and press Enter",
                     Glyph::Sync,
                 )],
@@ -1015,6 +1042,21 @@ fn create(
     let end = extent(size_choice, total_mib);
     let part = fstab::partition(&dev);
 
+    let req = PrivRequest::new(
+        "Auxiliary swap",
+        format!("Configure auxiliary swap on {dev}"),
+        "Erasing a card and adding swap change the system for every user.",
+    )
+    .runs(vec![
+        format!("parted -s {dev} mktable gpt"),
+        format!("parted -s {dev} mkpart swap linux-swap 1MiB {end}"),
+        format!("mkswap -L {} {part}", fstab::LABEL),
+        "systemctl daemon-reload".to_string(),
+        format!("swapon -p 10 {part}"),
+    ]);
+    if !privileged::ensure_flow(&req)? {
+        return Ok(1);
+    }
     let new_fstab = fstab::with_swap(fstab_text);
     ensure_resume_none();
     fstab::replace(&new_fstab).map_err(|f| crate::Failure::new("Auxiliary swap", f))?;

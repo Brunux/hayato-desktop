@@ -160,8 +160,8 @@ impl SetupSnapshot {
         let (enc, fstype) = probe_root_fs();
         s.root_encrypted = enc;
         s.root_fstype = fstype;
-        s.ufw_active = run_out("sudo", &["-n", "ufw", "status"])
-            .is_some_and(|out| out.contains("Status: active"));
+        // ufw.conf first, `sudo -n` only as the never-prompting fallback.
+        s.ufw_active = crate::system::settings::firewall_enabled().unwrap_or(false);
         s.ssh_enabled =
             run_out("systemctl", &["is-enabled", "ssh"]).is_some_and(|out| out.trim() == "enabled");
         let home = home_dir();

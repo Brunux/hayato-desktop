@@ -35,7 +35,7 @@ Essential keys:
   Alt+Return        open a foot terminal
   Alt+Q             close the focused window
   Alt+Escape        power menu: lock, suspend, log out, reboot, shut down
-  Alt+Ctrl+K        every key binding, generated live from Sway
+  Alt+/             every key binding, generated live from Sway
 
 Studios & tools:
   Hayato Lens       Alt+I -- local Circle-to-Search (OCR, QR, URLs)

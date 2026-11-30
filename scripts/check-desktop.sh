@@ -61,18 +61,49 @@ else
 	fi
 fi
 
+# Every probe's scratch directory lives under one private parent that is
+# removed on exit, also when a probe fails or the run is interrupted (D-004).
+# Before this, each `mktemp -d` was removed only on its straight-line path and a
+# root run that stopped half-way left 0700 root dirs the user cannot delete.
+# Sourced by check-system.sh, an EXIT trap the caller already set still runs.
+_HC_TMP=$(mktemp -d "${TMPDIR:-/tmp}/hayato-check.XXXXXX" 2>/dev/null || true)
+_hc_prev_tmpdir_set=${TMPDIR+x}
+_hc_prev_tmpdir=${TMPDIR-}
+_hc_prev_cmd=
+_hc_prev_exit=$(trap -p EXIT)
+if [ -n "$_hc_prev_exit" ]; then
+	_hc_prev_exit=${_hc_prev_exit#trap -- }
+	eval "_hc_prev_cmd=${_hc_prev_exit% EXIT}"
+fi
+_hc_cleanup() {
+	if [ -n "${_HC_TMP:-}" ] && [ -d "$_HC_TMP" ]; then
+		rm -rf "$_HC_TMP"
+	fi
+	_HC_TMP=
+}
+trap '_hc_cleanup; eval "$_hc_prev_cmd"' EXIT
+if [ -n "$_HC_TMP" ]; then
+	TMPDIR=$_HC_TMP
+	export TMPDIR
+fi
+
 # `sway -C` and kitty's config test want the session's runtime directory. This
 # hook runs standalone and sourced by check-system.sh, neither of which sets
 # this variable; under `set -u` an unset one aborts the whole report before the
 # capture witness is reached.
 RUNTIME="${RUNTIME:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}}"
 
-# The root menu's table, read once. `menu_runs` matches the command a row runs
-# and `menu_label` the label it draws; both lived in the pre-split
-# check-system.sh and were lost when the desktop hook moved into its own repo.
+# The menu's tables, read once. Today's menu is two surfaces: the root menu
+# and the command palette (`hayato menu palette`), which holds the rows the
+# reorganisation moved out of the root (install, vnc, camera, ssh, tz, ...).
+# A probe asks whether a row is *reachable*, so it reads both (HI-010).
+# `menu_runs` matches the command a row runs and `menu_label` the label it
+# draws. `tests/menu.rs` pins the keys this script greps to the real tables.
 MENU_ROWS="$(hayato menu --rows 2>/dev/null || true)"
-menu_runs() { awk -F'\t' -v want="$1" '$4 == want { found = 1 } END { exit !found }' <<<"$MENU_ROWS"; }
-menu_label() { awk -F'\t' -v want="$1" '$3 == want { found = 1 } END { exit !found }' <<<"$MENU_ROWS"; }
+PALETTE_ROWS="$(hayato menu palette --rows 2>/dev/null || true)"
+ALL_MENU_ROWS="$(printf '%s\n%s\n' "$MENU_ROWS" "$PALETTE_ROWS" | awk 'NF')"
+menu_runs() { awk -F'\t' -v want="$1" '$4 == want { found = 1 } END { exit !found }' <<<"$ALL_MENU_ROWS"; }
+menu_label() { awk -F'\t' -v want="$1" '$3 == want { found = 1 } END { exit !found }' <<<"$ALL_MENU_ROWS"; }
 
 section "Session"
 # ---------------------------------------------------------------------------
@@ -509,6 +540,43 @@ if [ -n "$_busy_tmp" ] && [ -x "$HOME/.config/bin/bar-busy" ]; then
 	rm -rf "$_busy_tmp"
 fi
 
+# bar-updates is lazy (HI-003): every RTMIN+8 re-runs it, and apt list costs
+# about 0.4 s of CPU. A fake apt counts the calls: a run with unchanged lists
+# reads the cache and spawns no apt. The JSON must also parse (a bare % in the
+# printf format once cut the tooltip short).
+_bu_script=""
+for _c in "${DESKTOP_REPO:+$DESKTOP_REPO/uis/sway/files/home/.config/bin/bar-updates}" "$HOME/.config/bin/bar-updates"; do
+	[ -n "$_c" ] && [ -f "$_c" ] && { _bu_script=$_c; break; }
+done
+_bu_tmp=$(mktemp -d "${TMPDIR:-/tmp}/hayato-bar-updates.XXXXXX" 2>/dev/null || true)
+if [ -n "$_bu_script" ] && [ -n "$_bu_tmp" ] && have python3; then
+	mkdir -p "$_bu_tmp/bin" "$_bu_tmp/run" "$_bu_tmp/lists"
+	: >"$_bu_tmp/status"
+	printf '%s\n' '#!/bin/sh' 'echo call >>"$APT_LOG"' \
+		"printf 'Listing...\\nfoo/forky 2 arm64 [upgradable from: 1]\\n'" >"$_bu_tmp/bin/apt"
+	printf '%s\n' '#!/bin/sh' 'exit 0' >"$_bu_tmp/bin/pkill"
+	chmod +x "$_bu_tmp/bin/apt" "$_bu_tmp/bin/pkill"
+	_bu_run() {
+		PATH="$_bu_tmp/bin:$PATH" APT_LOG="$_bu_tmp/apt.log" XDG_RUNTIME_DIR="$_bu_tmp/run" \
+			BAR_UPDATES_LISTS="$_bu_tmp/lists" BAR_UPDATES_STATUS="$_bu_tmp/status" \
+			BAR_UPDATES_DELAY=0 sh "$_bu_script" "$@" 2>/dev/null
+	}
+	# Seed the cache synchronously (the first-run path defers to the
+	# background, which this probe must not race), then run as waybar does.
+	_bu_run --count
+	_bu_calls_a=$(wc -l <"$_bu_tmp/apt.log" 2>/dev/null || echo 0)
+	_bu_second=$(_bu_run)
+	_bu_calls_b=$(wc -l <"$_bu_tmp/apt.log" 2>/dev/null || echo 0)
+	if [ "$_bu_calls_a" = 1 ] &&
+		printf '%s' "$_bu_second" | python3 -c 'import json,sys; assert json.load(sys.stdin)["class"] == "pending"' 2>/dev/null &&
+		[ "$_bu_calls_a" = "$_bu_calls_b" ]; then
+		ok "bar-updates reads its cache while the package lists are unchanged (apt runs only when they move)"
+	else
+		fail "bar-updates ran apt on a cached run or printed invalid JSON (calls $_bu_calls_a -> $_bu_calls_b)"
+	fi
+fi
+[ -n "$_bu_tmp" ] && rm -rf "$_bu_tmp"
+
 # The idle screen is a foot window running ~/.config/bin/hayato-screensaver: a
 # loop of tte effects over the Hayato wordmark, started by swayidle at 150 s.
 # Each piece fails silently on its own: without tte or the art the static frame
@@ -804,6 +872,33 @@ if [ -n "$_nl_tmp" ] && [ -x "$HOME/.config/bin/night-light" ]; then
 	fi
 	rm -rf "$_nl_tmp"
 fi
+# The Sunset place comes from the timezone (zone.tab), `lat=`/`lon=` in the
+# conf override it, and an unknown zone falls back to a fixed schedule: never
+# one person's city.
+_nl_where_tmp=$(mktemp -d "${TMPDIR:-/tmp}/hayato-night-light-where.XXXXXX" 2>/dev/null || true)
+if [ -n "$_nl_where_tmp" ] && [ -x "$HOME/.config/bin/night-light" ]; then
+	mkdir -p "$_nl_where_tmp/hayato" "$_nl_where_tmp/zi"
+	printf 'XX\t+4024-00341\tTest/Place\n' >"$_nl_where_tmp/zi/zone.tab"
+	_nl_w_tz=$(TZ=Test/Place HAYATO_ZONEINFO_DIR="$_nl_where_tmp/zi" XDG_CONFIG_HOME="$_nl_where_tmp" \
+		"$HOME/.config/bin/night-light" where 2>/dev/null || true)
+	printf 'lat=10.5\nlon=-20\n' >"$_nl_where_tmp/hayato/night-light.conf"
+	_nl_w_conf=$(TZ=Test/Place HAYATO_ZONEINFO_DIR="$_nl_where_tmp/zi" XDG_CONFIG_HOME="$_nl_where_tmp" \
+		"$HOME/.config/bin/night-light" where 2>/dev/null || true)
+	rm -f "$_nl_where_tmp/hayato/night-light.conf"
+	_nl_w_none=$(TZ=Nowhere/Zone HAYATO_ZONEINFO_DIR="$_nl_where_tmp/zi" XDG_CONFIG_HOME="$_nl_where_tmp" \
+		"$HOME/.config/bin/night-light" where 2>/dev/null || true)
+	if [ "$_nl_w_tz" = '40.4000 -3.6833 timezone' ] &&
+		[ "$_nl_w_conf" = '10.5 -20 config' ] &&
+		[ "$_nl_w_none" = 'none none fixed' ]; then
+		ok "night-light places the sunset by timezone, lat/lon override, fixed-time fallback"
+	else
+		fail "night-light where is wrong (tz='$_nl_w_tz' conf='$_nl_w_conf' none='$_nl_w_none')"
+	fi
+	rm -rf "$_nl_where_tmp"
+fi
+grep -qs 'wlsunset .*-l 20\.67' "$HOME/.config/bin/night-light" 2>/dev/null &&
+	fail "night-light hard-codes Guadalajara coordinates again"
+
 # The mode/warmth file is what the Settings row writes and the login line
 # reads. `config` is the read-back, so a parser change cannot silently flip
 # sunset to warm or ignore the Kelvin value.
@@ -953,6 +1048,23 @@ if [ -z "$_missing_tools" ]; then
 	ok "CLI tools complete (eza, bat, fd, rg, fzf, zoxide, starship, btop, ...)"
 else
 	fail "CLI tools incomplete:$_missing_tools"
+fi
+
+# No accessibility bus (HI-008): while at-spi2-core is absent the profile
+# exports NO_AT_BRIDGE/GTK_A11Y so GTK windows and portals stop logging a bus
+# error on every start; with the launcher installed it must export nothing.
+_a11y_profile=/etc/profile.d/90-cli-tools.sh
+[ -n "$DESKTOP_REPO" ] && [ -r "$DESKTOP_REPO/uis/sway/files/etc/profile.d/90-cli-tools.sh" ] &&
+	_a11y_profile="$DESKTOP_REPO/uis/sway/files/etc/profile.d/90-cli-tools.sh"
+if [ -r "$_a11y_profile" ]; then
+	_a11y=$(env -u NO_AT_BRIDGE HOME="${HOME:-/tmp}" sh -c '. "$1" >/dev/null 2>&1; printf %s "${NO_AT_BRIDGE:-}"' sh "$_a11y_profile")
+	if [ -x /usr/libexec/at-spi-bus-launcher ]; then
+		[ -z "$_a11y" ] && ok "at-spi2-core is installed and the profile leaves the accessibility bridge on" ||
+			fail "the profile disables the accessibility bridge although at-spi2-core is installed"
+	else
+		[ "$_a11y" = 1 ] && ok "no accessibility bus: the profile sets NO_AT_BRIDGE=1 (no bus error per GTK start)" ||
+			fail "at-spi2-core is absent but the profile does not set NO_AT_BRIDGE=1: every GTK start logs a bus error"
+	fi
 fi
 
 # The prompt is a page of private-use codepoints, and a glyph no installed font
@@ -1384,7 +1496,7 @@ if [ -x "$HOME/.config/bin/hayato-profile" ]; then
 	else
 		fail "bin/hayato-profile asks the passphrase with a bare [ -t 0 ]: from a key the prompt goes to the VT and the export hangs"
 	fi
-	_dev_tmp=$(mktemp -d /tmp/hayato-check-dev.XXXXXX)
+	_dev_tmp=$(mktemp -d "${TMPDIR:-/tmp}/hayato-check-dev.XXXXXX")
 	mkdir -p "$_dev_tmp/.cache" "$_dev_tmp/.ssh" "$_dev_tmp/Documents"
 	touch "$_dev_tmp/.cache/skip" "$_dev_tmp/.ssh/id_test" "$_dev_tmp/Documents/user.txt"
 	_dev_out=$(HOME=$_dev_tmp "$HOME/.config/bin/hayato-profile" export --dry-run --include-home 2>/dev/null || true)
@@ -1403,7 +1515,7 @@ if [ -x "$HOME/.config/bin/hayato-profile" ]; then
 	# after copying everything else. A 000 directory reproduces the same
 	# failure without needing a real podman store; the export must skip it and
 	# still carry Documents.
-	_dev_tmp=$(mktemp -d /tmp/hayato-check-home.XXXXXX)
+	_dev_tmp=$(mktemp -d "${TMPDIR:-/tmp}/hayato-check-home.XXXXXX")
 	mkdir -p "$_dev_tmp/home/Documents" \
 		"$_dev_tmp/home/.local/share/containers/storage/overlay/layer" \
 		"$_dev_tmp/target"
@@ -1631,8 +1743,8 @@ else
 fi
 
 menu_label 'Install Hayato' && menu_runs hayato-installer &&
-	ok "root menu has the Install Hayato row" ||
-	fail "the root menu has no Install Hayato row"
+	ok "the menu (root or palette) has the Install Hayato row" ||
+	fail "neither the root menu nor the palette has an Install Hayato row"
 
 [ -r /usr/share/icons/Hayato/48x48/apps/system-software-install.png ] &&
 	ok "the install icon is in the Hayato theme (system-software-install)" ||
@@ -1765,8 +1877,8 @@ if [ -n "$MENU_ROWS" ]; then
 		menu_runs "$_m" || menu_runs "hayato menu ${_m#hayato-}" || menu_runs "hayato menu colour" || _root_missing="$_root_missing ${_m#hayato-}"
 	done
 	[ -z "$_root_missing" ] &&
-		ok "root menu reaches DNS, Packages, Colour, About, Reminders, Auxiliary swap, Format, Display, Time zone, VNC, Settings and SSH" ||
-		fail "root menu has no entry for:$_root_missing (hayato menu --rows)"
+		ok "the menu (root or palette) reaches DNS, Packages, Colour, About, Reminders, Auxiliary swap, Format, Display, Time zone, VNC, Settings and SSH" ||
+		fail "neither the root menu nor the palette has an entry for:$_root_missing (hayato menu --rows / hayato menu palette --rows)"
 fi
 
 # A root-menu row cannot lack an action any more - it is an enum in the table
@@ -2171,8 +2283,8 @@ settings_runs hayato-vnc &&
 	ok "Settings carries the Share this screen row" ||
 	fail "Settings (hayato menu settings) has no Share this screen row: the only way in would be the root menu"
 menu_runs hayato-vnc &&
-	ok "the root menu reaches Share this screen" ||
-	fail "the root menu has no Share this screen row"
+	ok "the menu (root or palette) reaches Share this screen" ||
+	fail "neither the root menu nor the palette has a Share this screen row"
 # The bar's eye is a module over a state file, so the two halves that can be
 # dropped are its place in modules-right (the module then never runs) and the
 # .empty rule (a card stays on the bar saying nothing).  A missing .empty is a
@@ -2813,9 +2925,9 @@ else
 	fail "the Hayato theme has no camera-web.png: the Camera launcher row is a hole"
 fi
 if menu_runs hayato-camera; then
-	ok "the root menu carries the Camera row (Alt+Space)"
+	ok "the menu (root or palette) carries the Camera row (Alt+Space)"
 else
-	fail "the root menu lost its Camera row: Alt+Space cannot open the webcam"
+	fail "neither the root menu nor the palette has a Camera row: Alt+Space cannot open the webcam"
 fi
 # The camera portal is a different road to the same device, and this image has
 # no backend that implements it: the only portal backend here is the wlr one
@@ -3009,8 +3121,33 @@ if grep -qsE '\-\-open "|x-hayato-open-path' /usr/local/sbin/hayato-automount "$
 else
 	fail "hayato-automount notification is missing --open / x-hayato-open-path"
 fi
-if [ -f "$DESKTOP_REPO/uis/sway/files/etc/udev/rules.d/91-hayato-display-hotplug.rules" ] &&
-	[ -x "$DESKTOP_REPO/uis/sway/files/usr/local/sbin/hayato-display-hotplug" ] &&
+# The root oneshots udev starts are sandboxed, and a stick is not mounted while
+# the screen is locked (G-021). The installed files are what is read.
+_unit_soft=
+for _unit in hayato-automount@.service hayato-display-hotplug.service; do
+	_unit_file=/etc/systemd/system/$_unit
+	[ -r "$_unit_file" ] || _unit_file=${DESKTOP_REPO:-/nonexistent}/uis/sway/files/etc/systemd/system/$_unit
+	[ -r "$_unit_file" ] || continue
+	for _key in NoNewPrivileges=yes PrivateNetwork=yes ProtectSystem=full; do
+		grep -qx "$_key" "$_unit_file" || _unit_soft="$_unit_soft $_unit($_key)"
+	done
+done
+if [ -z "$_unit_soft" ]; then
+	ok "the automount and display-hotplug oneshots run sandboxed (no network, no new privileges)"
+else
+	fail "a root oneshot lost its sandbox:$_unit_soft"
+fi
+if grep -qs 'LockedHint' /usr/local/sbin/hayato-automount "${DESKTOP_REPO:-/nonexistent}/uis/sway/files/usr/local/sbin/hayato-automount"; then
+	ok "auto-mount skips a stick while the session is locked"
+else
+	fail "hayato-automount does not check logind's LockedHint: a stick mounts behind the lock screen"
+fi
+# The installed product is what is tested (HI-013): /etc and /usr/local/sbin
+# first, the checkout only as a fallback when the check runs from a repo.
+if { [ -f /etc/udev/rules.d/91-hayato-display-hotplug.rules ] ||
+	[ -f "${DESKTOP_REPO:-/nonexistent}/uis/sway/files/etc/udev/rules.d/91-hayato-display-hotplug.rules" ]; } &&
+	{ [ -x /usr/local/sbin/hayato-display-hotplug ] ||
+		[ -x "${DESKTOP_REPO:-/nonexistent}/uis/sway/files/usr/local/sbin/hayato-display-hotplug" ]; } &&
 	hayato menu display --hotplug-check >/dev/null 2>&1; then
 	ok "external monitor hotplug oneshot and --hotplug-check responder are ready"
 else
@@ -3433,8 +3570,9 @@ if grep -qs 'bindsym $mod+grave exec .*hayato-quake' /etc/sway/config.d/24-keys.
 else
 	fail "24-keys.conf lost Alt+grave -> hayato-quake: the console has no key"
 fi
-if grep -qs 'bindsym $mod+Ctrl+grave scratchpad show' /etc/sway/config.d/24-keys.conf 2>/dev/null; then
-	ok "Alt+Ctrl+grave still shows the scratchpad"
+if grep -qs 'bindsym $mod+minus scratchpad show' /etc/sway/config 2>/dev/null &&
+	grep -qs 'bindsym $mod+Shift+minus move scratchpad' /etc/sway/config 2>/dev/null; then
+	ok "Alt+minus and Alt+Shift+minus still reach the scratchpad"
 else
 	fail "the scratchpad lost its key when Alt+grave became the console"
 fi
@@ -3560,6 +3698,40 @@ if [ -z "$_declined" ]; then
 else
 	fail "declined daemon(s) running:$_declined (each is a package this port answered no to; it spends battery and nothing says why)"
 fi
+# The compositor's fd ceiling (D-005): every wl_shm pool a client never
+# destroys keeps one `/tmp/#N (deleted)` fd and its mapping inside sway, which
+# cannot be swapped. hayato-notify once leaked one per painted frame. A few
+# dozen are normal (each window's live buffers); hundreds mean a client leaks.
+_sway_pid=$(pgrep -xo sway 2>/dev/null || true)
+if [ -n "$_sway_pid" ] && [ -r "/proc/$_sway_pid/fd" ]; then
+	_shm=$(find "/proc/$_sway_pid/fd" -maxdepth 1 -lname '/tmp/#*' 2>/dev/null | wc -l)
+	_sway_rss=$(awk '/^VmRSS/ { print int($2 / 1024) }' "/proc/$_sway_pid/status" 2>/dev/null)
+	if [ "$_shm" -lt 200 ]; then
+		ok "sway holds $_shm anonymous shm pool fd(s), RSS ${_sway_rss:-?} MB (ceiling 200 fds)"
+	else
+		warn "sway holds $_shm anonymous shm pool fds (RSS ${_sway_rss:-?} MB): a client creates wl_shm pools and never destroys them"
+	fi
+fi
+
+# Cassette's Spotify Connect receiver (D-001): the LAN advert (mDNS + a TCP
+# listener on every interface) is opt-in. With no This Device credentials a
+# running Cassette, visible or hidden in the scratchpad, must hold no socket.
+_cas_cred="${XDG_CONFIG_HOME:-$HOME/.config}/hayato/cassette/librespot/credentials.json"
+if ! pgrep -x hayato-cassette >/dev/null 2>&1; then
+	skip "Cassette is not running (its listener probe needs it open)"
+elif ! have ss; then
+	skip "no ss: cannot list Cassette's listeners"
+elif [ -f "$_cas_cred" ]; then
+	skip "Cassette holds This Device credentials: its LAN advert is opted in"
+else
+	_cas_socks=$(ss -tulpnH 2>/dev/null | grep '"hayato-cassette"' || true)
+	if [ -z "$_cas_socks" ]; then
+		ok "Cassette with no This Device opt-in listens on nothing"
+	else
+		fail "Cassette advertises on the LAN without an opt-in: $(printf '%s' "$_cas_socks" | awk '{ print $1, $5 }' | tr '\n' ' ')"
+	fi
+fi
+
 # The session's own units (PipeWire, WirePlumber, the portals, gvfs while the
 # file manager has a window, dconf) are expected, and so is gpg-agent: gpg 2.x
 # routes the passphrase of a symmetric archive through the agent, so the
@@ -3577,10 +3749,21 @@ if have systemctl; then
 		pipewire.service|pipewire-pulse.service|filter-chain.service|\
 		wireplumber.service|wireplumber@*.service|xdg-desktop-portal*.service|\
 		xdg-document-portal.service|xdg-permission-store.service|\
-		gpg-agent.service|keyboxd.service) ;;
+		gpg-agent.service|keyboxd.service|gnome-keyring-daemon.service) ;;
 		*) _unknown_units="$_unknown_units $_u" ;;
 		esac
 	done
+	# One keyring (HI-006): the D-Bus activation file routes through the unit,
+	# so a second, D-Bus-started daemon means the override is missing.
+	_kr=$(pgrep -cx gnome-keyring-d 2>/dev/null || true)
+	if [ "${_kr:-0}" -gt 1 ]; then
+		fail "$_kr gnome-keyring-daemon processes: /usr/local/share/dbus-1/services/org.freedesktop.secrets.service must route activation through gnome-keyring-daemon.service"
+	elif [ -r /usr/local/share/dbus-1/services/org.freedesktop.secrets.service ] &&
+		grep -q '^SystemdService=gnome-keyring-daemon.service' /usr/local/share/dbus-1/services/org.freedesktop.secrets.service; then
+		ok "the Secret Service is activated through its systemd unit (one keyring daemon at most)"
+	else
+		warn "the Secret Service D-Bus override is not installed: the first client may start a second keyring daemon"
+	fi
 	if [ -z "$_unknown_units" ]; then
 		ok "the user units are the expected ones (PipeWire, WirePlumber, portals, gvfs)"
 	else
@@ -3669,12 +3852,12 @@ if have hayato; then
 			settings learn keys calc emoji clip password ssh agent agents dictate model wifi qr \
 			dns bt audio media notify vnc tz clean swap install kill pkg dev colour about \
 			remind lock screensaver suspend hibernate power; do
-			grep -q "^$_menu_key	" <<<"$MENU_ROWS" || _menu_lost="$_menu_lost $_menu_key"
+			grep -q "^$_menu_key	" <<<"$ALL_MENU_ROWS" || _menu_lost="$_menu_lost $_menu_key"
 		done
 		if [ -z "$_menu_lost" ]; then
-			ok "the root menu keeps every row bar-menu had ($(wc -l <<<"$MENU_ROWS") rows, four groups)"
+			ok "the menu keeps every row bar-menu had ($(wc -l <<<"$MENU_ROWS") root rows, $(wc -l <<<"$PALETTE_ROWS") palette rows)"
 		else
-			fail "the root menu lost rows bar-menu had:$_menu_lost"
+			fail "neither the root menu nor the palette has rows bar-menu had:$_menu_lost"
 		fi
 		if menu_runs menu:ask; then
 			ok "the root menu has the Ask row (ai group)"
@@ -4157,7 +4340,8 @@ if have hayato-games; then
 	if [ -n "$_games_layout" ]; then
 		ok "the ~/Games shelf exists (a folder per platform, bios/, and the README)"
 	else
-		fail "~/Games is missing or incomplete: the library has nowhere to put a ROM (open Games once, or run hayato-games --ensure-layout)"
+		_games_why=$(grep -s 'ensure-layout' /var/log/hayato/postinst.log | tail -n 1 || true)
+		fail "~/Games is missing or incomplete: the library has nowhere to put a ROM (open Games once, or run hayato-games --ensure-layout)${_games_why:+; the install logged: $_games_why}"
 	fi
 	# The library spawns the host by name, so the first copy in PATH is the one
 	# that runs. A stale build left in /usr/local/bin once shadowed the
@@ -4333,6 +4517,33 @@ if have hayato-games; then
 		fi
 		if pgrep -f 'hayato gamepad' >/dev/null 2>&1; then
 			ok "the gamepad mapper is running"
+			# Idle cost (HI-001): with no pad connected the mapper blocks in
+			# poll(2) on /dev/input inotify and spawns nothing. The old loop
+			# slept 8 ms (125 wakeups/s) and ran swaymsg get_tree every second.
+			_gp_pad=no
+			for _gp_dev in /sys/class/input/event*/dev; do
+				[ -r "$_gp_dev" ] || continue
+				grep -qs '^E:ID_INPUT_JOYSTICK=1' "/run/udev/data/c$(cat "$_gp_dev")" && _gp_pad=yes
+			done
+			_gp_pid=$(pgrep -of '^hayato gamepad' 2>/dev/null || true)
+			if [ "$_gp_pad" = yes ]; then
+				skip "a pad is connected: the gamepad idle-cost probe needs none"
+			elif [ -n "$_gp_pid" ] && [ -r "/proc/$_gp_pid/status" ]; then
+				_gp_cs() { awk '/^voluntary_ctxt_switches/ { print $2 }' "/proc/$_gp_pid/status" 2>/dev/null; }
+				_gp_a=$(_gp_cs)
+				sleep 5
+				_gp_b=$(_gp_cs)
+				if [ -n "$_gp_a" ] && [ -n "$_gp_b" ]; then
+					_gp_d=$((_gp_b - _gp_a))
+					if [ "$_gp_d" -lt 25 ]; then
+						ok "the idle gamepad mapper woke $_gp_d times in 5 s (under 5/s with no pad)"
+					else
+						fail "the idle gamepad mapper woke $_gp_d times in 5 s with no pad (budget: under 25): it is polling"
+					fi
+				else
+					skip "the gamepad mapper exited during the idle-cost probe"
+				fi
+			fi
 		else
 			fail "hayato gamepad is not running: the framework menus cannot be navigated with a gamepad"
 		fi
@@ -4348,7 +4559,9 @@ section "The theme engine"
 # ---------------------------------------------------------------------------
 # The palette lives in theme.toml and every surface is generated from it (spec
 # 004).  Four things are checked, and each is a failure that reads as something
-# else: no active theme means `hayato theme next` has no place to start; a
+# else: no active theme means the surfaces are the image default (Tokyo
+# Night; `theme next` falls back to it) but `hayato theme diff` has nothing to
+# compare, so a hand edit cannot be seen (HI-014); a
 # regeneration diff means a hand edit or a stale image, and the surface will
 # drift on the next switch; a missing header means the engine does not own that
 # file and would refuse to replace it; a missing binding means the keys that
@@ -4356,7 +4569,7 @@ section "The theme engine"
 if command -v hayato >/dev/null 2>&1; then
 	_theme_current=$(hayato theme current 2>/dev/null || true)
 	if [ -z "$_theme_current" ]; then
-		fail "no active theme (\`hayato theme set tokyo-night\` sets one)"
+		warn "no active theme is recorded: the surfaces are the image default, but \`hayato theme diff\` cannot verify them (\`hayato theme set tokyo-night\` records one; the package postinst does it on install, see /var/log/hayato/postinst.log)"
 	else
 		_theme_slug=${_theme_current%%	*}
 		_theme_name=${_theme_current#*	}
@@ -4564,6 +4777,18 @@ elif [ "$_mcp_reg" = '["local",["hayato","mcp"],true]' ]; then
 	ok "OpenCode registers hayato mcp as a local server"
 else
 	fail "opencode.json has no enabled local mcp.servers.hayato running [\"hayato\",\"mcp\"]"
+fi
+# The agent asks before leaving the workspace or running sudo (AGENTS.md rule 28).
+if [ -r "$_mcp_conf" ] && have jq; then
+	_mcp_perm=$(jq -r '[.permissions[]? | select(.effect == "ask") | "\(.action)=\(.resource)"] | sort | join(" ")' \
+		"$_mcp_conf" 2>/dev/null || true)
+	case " $_mcp_perm " in *" external_directory=* "*) _mcp_ask_dir=1 ;; *) _mcp_ask_dir=0 ;; esac
+	case " $_mcp_perm " in *" shell=sudo * "*) _mcp_ask_sudo=1 ;; *) _mcp_ask_sudo=0 ;; esac
+	if [ "$_mcp_ask_dir$_mcp_ask_sudo" = 11 ]; then
+		ok "OpenCode asks before leaving the workspace or running sudo"
+	else
+		fail "opencode.json lost its ask rules (external_directory, shell sudo *): the agent can act as root unasked"
+	fi
 fi
 _mcp_rules="$HOME/.config/opencode/AGENTS.md"
 _mcp_pin=$(sed -n 's/^hayato-mcp manifest: //p' "$_mcp_rules" 2>/dev/null | head -n 1)
@@ -4890,6 +5115,63 @@ esac
 [ -x "$HOME/.config/bin/sway-suspend" ] && ok "sway-suspend helper is executable" ||
 	warn "~/.config/bin/sway-suspend is missing or not executable"
 
+section "Admin rights"
+# Invariant 31: installed systems need a password for sudo. Power keys use
+# logind and never sudo; every other root action asks once in the shared admin
+# card and then runs `sudo -n`, so no helper may prompt where nothing can answer.
+for _ar_name in sway-suspend sway-hibernate; do
+	_ar_file=""
+	for _ar_try in "$HOME/.config/bin/$_ar_name" "/usr/share/hayato/skel/.config/bin/$_ar_name" \
+		"${DESKTOP_REPO:-/nonexistent}/uis/sway/files/home/.config/bin/$_ar_name"; do
+		if [ -f "$_ar_try" ]; then _ar_file=$_ar_try; break; fi
+	done
+	if [ -z "$_ar_file" ]; then
+		skip "$_ar_name not found"
+	elif grep -v '^[[:space:]]*#' "$_ar_file" | grep -Eq '(^|[^[:alnum:]_-])sudo -n'; then
+		fail "$_ar_name calls sudo: a sleep key cannot ask for the admin password (use logind)"
+	else
+		ok "$_ar_name uses logind, never sudo"
+	fi
+done
+_ar_src="${DESKTOP_REPO:-/nonexistent}/rust/crates/hayato-cli/src"
+if [ -d "$_ar_src" ]; then
+	# A Task child has no terminal: a `"sudo"` argv word must be followed by "-n".
+	_ar_bad=$(find "$_ar_src" -name '*.rs' ! -path '*/system/privileged.rs' -print0 |
+		xargs -0 awk '
+			/^[[:space:]]*\/\// { next }
+			pending > 0 {
+				if ($0 ~ /"-n"/) { pending = 0 }
+				else if (--pending == 0) { print prev }
+			}
+			/(\[|\()[[:space:]]*"sudo"/ {
+				if ($0 ~ /in \[/) next
+				rest = $0
+				sub(/.*(\[|\()[[:space:]]*"sudo"(\.(into|to_string)\(\))?/, "", rest)
+				if (rest ~ /^[[:space:]]*,[[:space:]]*"/) {
+					if (rest !~ /^[[:space:]]*,[[:space:]]*"-n"/) print FILENAME ":" FNR
+				} else { pending = 2; prev = FILENAME ":" FNR }
+			}
+			/^[[:space:]]*"sudo"(\.(into|to_string)\(\))?,[[:space:]]*$/ && last ~ /\[[[:space:]]*$/ {
+				pending = 2; prev = FILENAME ":" FNR
+			}
+			{ last = $0 }
+		' 2>/dev/null || true)
+	if [ -n "$_ar_bad" ]; then
+		fail "sudo without -n in an argv (it would prompt over the frame): $(printf '%s' "$_ar_bad" | tr '\n' ' ')"
+	else
+		ok "every sudo argv in hayato-cli runs on the primed timestamp (sudo -n)"
+	fi
+else
+	skip "the hayato-cli sources are not here: the sudo argv grep runs in the repo"
+fi
+if [ "$(id -u)" -eq 0 ]; then
+	info "admin rights: running as root"
+elif sudo -n true 2>/dev/null; then
+	info "admin rights: sudo -n works now (cached timestamp or the live image's NOPASSWD)"
+else
+	info "admin rights: password required (Hayato asks once per window in the admin card)"
+fi
+
 section "Audio"
 # ---------------------------------------------------------------------------
 if have pactl; then
@@ -4939,6 +5221,55 @@ else
 	skip "aplay is not installed (package alsa-utils)"
 fi
 
+
+# Shipped files carry no per-user path: `exec` lines use $HOME, .desktop Exec
+# lines name the helper bare (~/.config/bin is on the session PATH), and the
+# modifier is defined once.  Needs a checkout.
+if [ -n "${DESKTOP_REPO:-}" ] && [ -d "$DESKTOP_REPO/uis/sway/files" ]; then
+	_home_lit=$(grep -rIlE '/home/[a-z]' "$DESKTOP_REPO/uis/sway/files" 2>/dev/null |
+		grep -v '/usr/share/doc/hayato/' | head -n 5 | tr '\n' ' ' || true)
+	if [ -z "$_home_lit" ]; then
+		ok "no /home/<user> literal in the shipped session files"
+	else
+		fail "shipped files hard-code a home directory (use \$HOME or ~): $_home_lit"
+	fi
+	_mod_defs=$(grep -rhE '^[[:space:]]*set[[:space:]]+\$mod[[:space:]]' \
+		"$DESKTOP_REPO/uis/sway/files/etc/sway" "$DESKTOP_REPO/uis/sway/files/home/.config/sway" 2>/dev/null | wc -l)
+	if [ "$_mod_defs" = 1 ]; then
+		ok "the sway modifier is defined once"
+	else
+		fail "expected exactly one \`set \$mod\` in the shipped sway files, found $_mod_defs"
+	fi
+fi
+
+# The installed launcher entries follow the Desktop Entry spec, so gio and
+# xdg-open start them as well as Hayato's own launcher does.
+if have desktop-file-validate; then
+	_bad_entries=""
+	for _entry in /usr/share/applications/org.hayato.*.desktop; do
+		[ -e "$_entry" ] || continue
+		if desktop-file-validate "$_entry" 2>&1 | grep -q 'error:'; then
+			_bad_entries="$_bad_entries ${_entry##*/}"
+		fi
+	done
+	if [ -z "$_bad_entries" ]; then
+		ok "every Hayato .desktop entry passes desktop-file-validate"
+	else
+		fail "launcher entries break the Desktop Entry spec (gio/xdg-open will refuse them):$_bad_entries"
+	fi
+else
+	skip "desktop-file-validate is not installed (desktop-file-utils)"
+fi
+
+# The scratch parent goes now, and TMPDIR is the caller's again (sourced runs
+# continue with the device and core hooks).
+_hc_cleanup
+if [ -n "$_hc_prev_tmpdir_set" ]; then
+	TMPDIR=$_hc_prev_tmpdir
+	export TMPDIR
+else
+	unset TMPDIR
+fi
 
 if [ "$_STANDALONE_DESKTOP" = 1 ]; then
 	printf '\n%s==> Summary%s  %d OK, %d WARN, %d FAIL\n' "$C_HEAD" "$C_OFF" "$PASS" "$WARN" "$FAIL"

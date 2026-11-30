@@ -2303,11 +2303,26 @@ pub enum InputAction {
 /// window, and a one-line question is typed, not edited in the middle - with
 /// Backspace, `Ctrl+U` (clear) and `Ctrl+W` (the last word). Enter on an empty
 /// field does nothing: a stray Enter must not send an empty question.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct Input {
     text: String,
     cursor: usize,
     masked: bool,
+}
+
+/// A masked input never prints its text: a `{:?}` in a log line, a panic
+/// message or `HAYATO_DEBUG_STATE` must not carry a password (invariant 31).
+impl std::fmt::Debug for Input {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.masked {
+            f.write_str("Input(***)")
+        } else {
+            f.debug_struct("Input")
+                .field("text", &self.text)
+                .field("cursor", &self.cursor)
+                .finish()
+        }
+    }
 }
 
 impl Input {
@@ -2354,6 +2369,19 @@ impl Input {
     pub fn set(&mut self, text: impl Into<String>) {
         self.text = text.into();
         self.cursor = self.text.len();
+    }
+
+    /// Move the text out as a [`crate::privilege::Secret`] and leave the field
+    /// empty. The bytes are moved, not copied, so the only copy left is the one
+    /// the `Secret` zeroes (its whole capacity) when it is dropped.
+    pub fn take_secret(&mut self) -> crate::privilege::Secret {
+        self.cursor = 0;
+        crate::privilege::Secret::new(std::mem::take(&mut self.text).into_bytes())
+    }
+
+    /// Empty the field and zero what it held.
+    pub fn wipe(&mut self) {
+        drop(self.take_secret());
     }
 
     fn prev_boundary(&self, pos: usize) -> usize {

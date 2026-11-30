@@ -89,3 +89,15 @@ if [ -z "${EDITOR:-}" ] && command -v nvim >/dev/null 2>&1; then
 	export EDITOR=nvim
 	export VISUAL=nvim
 fi
+
+# No accessibility bus (HI-008). at-spi2-core is not installed (zero-bloat), so
+# every GTK window and portal logged "Unable to acquire the address of the
+# accessibility bus" at start, which buried real errors in the journal. Only
+# while the bus launcher is absent: installing at-spi2-core (for a screen
+# reader) brings the bridge back at the next login, with nothing to undo.
+# 49-no-a11y-bus.conf hands the same two variables to the systemd user manager
+# so the D-Bus-activated portals see them too.
+if [ ! -x /usr/libexec/at-spi-bus-launcher ]; then
+	export NO_AT_BRIDGE=1
+	export GTK_A11Y=none
+fi

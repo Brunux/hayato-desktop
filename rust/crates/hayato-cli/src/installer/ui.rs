@@ -19,8 +19,8 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 
 use super::config::{
-    ApplyRequest, InstallConfig, InstallMode, target_short_name, validate_confirmation,
-    validate_hostname, validate_password, validate_username,
+    ApplyRequest, InstallConfig, InstallMode, check_username_available_on_host, target_short_name,
+    validate_confirmation, validate_hostname, validate_password, validate_username,
 };
 use super::deviceinfo::BootType;
 use super::preflight::Preflight;
@@ -480,6 +480,14 @@ impl InstallerScreen {
             self.reset_blink();
             return Outcome::Consumed;
         }
+        // C-003: refuse a name a system account already owns now, not after
+        // the copy when `useradd` would fail past the point of no return.
+        if let Err(err) = check_username_available_on_host(&self.config.username) {
+            self.user_error = Some(err);
+            self.user_focus = UserFocus::Username;
+            self.reset_blink();
+            return Outcome::Consumed;
+        }
         self.user_error = None;
         self.step = WizardStep::DiskReview;
         self.disk_focus = DiskFocus::Cancel;
@@ -629,6 +637,19 @@ impl InstallerScreen {
         let has_inhibit =
             path_exists("/usr/bin/systemd-inhibit") || path_exists("/bin/systemd-inhibit");
         let has_setsid = path_exists("/usr/bin/setsid") || path_exists("/bin/setsid");
+
+        // The live image grants this silently (NOPASSWD); an installed system
+        // asks once in the shared admin card before the root worker starts.
+        let req = crate::system::privileged::PrivRequest::new(
+            "Installer",
+            "Install Hayato",
+            "Installing erases the target disk and needs administrator rights.",
+        )
+        .run("hayato installer apply");
+        if let Err(refusal) = crate::system::privileged::ensure(&req) {
+            self.mark_spawn_failure(&refusal.message());
+            return;
+        }
 
         let mut cmd = Command::new("sudo");
         cmd.arg("-n");
@@ -3195,10 +3216,7 @@ mod tests {
         assert_eq!(scr.click(Some(51)), Outcome::Done(hayato_ui::app::exit::OK));
         assert_eq!(
             crate::menu::session_attempts(crate::menu::SessionAction::Reboot),
-            vec![
-                vec!["systemctl", "reboot"],
-                vec!["sudo", "-n", "systemctl", "reboot"],
-            ]
+            vec![vec!["systemctl", "reboot"]]
         );
     }
 }

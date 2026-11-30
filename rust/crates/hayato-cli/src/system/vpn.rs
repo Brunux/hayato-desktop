@@ -27,7 +27,10 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 
-use super::{checked, have, out, sudo};
+use super::{
+    checked, have, out,
+    privileged::{PrivRequest, run_cached},
+};
 use crate::Failure;
 
 /// What the menu needs before it offers anything.
@@ -243,7 +246,7 @@ fn enrich_profile(p: &mut VpnProfile) {
 
         if p.kind == VpnKind::WireGuard && have("wg") {
             p.endpoint = out(&["wg", "show", dev, "endpoints"])
-                .or_else(|| sudo(&["wg", "show", dev, "endpoints"]).ok())
+                .or_else(|| run_cached(&["wg", "show", dev, "endpoints"]).ok())
                 .and_then(|s| {
                     s.lines().find_map(|l| {
                         let ep = l.split_whitespace().nth(1)?;
@@ -397,13 +400,12 @@ pub fn disconnect_active() -> i32 {
     hayato_ui::app::exit::OK
 }
 
+/// NetworkManager's polkit policy lets the active session change its own
+/// connections, so no sudo fallback (it only ever returned the first error).
 fn nmcli_run(args: &[&str]) -> Result<String, String> {
     let mut argv = vec!["nmcli"];
     argv.extend_from_slice(args);
-    match checked(&argv) {
-        Ok(out) => Ok(out),
-        Err(first_err) => sudo(&argv).map_err(|_| first_err),
-    }
+    checked(&argv)
 }
 
 pub fn import_profile(path: &Path) -> Result<String, String> {
@@ -1062,8 +1064,27 @@ impl TunnelForm {
     }
 
     fn from_existing_profile(p: &VpnProfile, focus_auth: bool) -> Self {
-        let raw = out(&["nmcli", "-s", "-t", "connection", "show", "uuid", &p.uuid])
-            .or_else(|| sudo(&["nmcli", "-s", "-t", "connection", "show", "uuid", &p.uuid]).ok())
+        let argv = [
+            "nmcli",
+            "-s",
+            "-t",
+            "connection",
+            "show",
+            "uuid",
+            p.uuid.as_str(),
+        ];
+        let raw = out(&argv)
+            .or_else(|| {
+                // A system profile's secrets: root, through the shared gate.
+                let req = PrivRequest::new(
+                    "VPN",
+                    format!("Edit {}", p.name),
+                    "Reading a tunnel's saved secrets needs administrator rights.",
+                )
+                .run("nmcli --show-secrets connection show");
+                super::privileged::ensure(&req).ok()?;
+                run_cached(&argv).ok()
+            })
             .unwrap_or_default();
 
         match p.kind {
@@ -1539,20 +1560,20 @@ impl VpnScreen {
                 self.keybar = match form.protocol {
                     FormProtocol::WireGuard => vec![
                         KeyHint::new("Tab/\u{2191}\u{2193}", "field"),
-                        KeyHint::new("Ctrl+S", "save"),
-                        KeyHint::new("Ctrl+G", "genkey"),
-                        KeyHint::new("Ctrl+Y", "copy pub"),
-                        KeyHint::new("Ctrl+O", "browse"),
-                        KeyHint::new("Ctrl+V", "paste"),
-                        KeyHint::new("Ctrl+R", "reveal"),
+                        KeyHint::new("^S", "save"),
+                        KeyHint::new("^G", "genkey"),
+                        KeyHint::new("^Y", "copy pub"),
+                        KeyHint::new("^O", "browse"),
+                        KeyHint::new("^V", "paste"),
+                        KeyHint::new("^T", "reveal"),
                         KeyHint::new("Esc", "cancel"),
                     ],
                     FormProtocol::OpenVpn => vec![
                         KeyHint::new("Tab/\u{2191}\u{2193}", "field"),
-                        KeyHint::new("Ctrl+S", "save"),
-                        KeyHint::new("Ctrl+O", "browse"),
-                        KeyHint::new("Ctrl+V", "paste"),
-                        KeyHint::new("Ctrl+R", "reveal"),
+                        KeyHint::new("^S", "save"),
+                        KeyHint::new("^O", "browse"),
+                        KeyHint::new("^V", "paste"),
+                        KeyHint::new("^T", "reveal"),
                         KeyHint::new("Esc", "cancel"),
                     ],
                 };
@@ -1656,7 +1677,8 @@ impl VpnScreen {
 
     fn open_paste_form(&mut self) {
         let Some(clip) = clipboard_paste() else {
-            self.banner = Some("Clipboard is empty (copy a .conf or .ovpn first)".to_string());
+            self.banner =
+                Some("Clipboard is empty \u{00b7} copy a .conf or .ovpn first".to_string());
             return;
         };
         let mut form = TunnelForm::new_blank(FormProtocol::WireGuard);
@@ -2258,7 +2280,7 @@ impl VpnScreen {
                     "Password",
                     FormFocus::OvpnPassword,
                     &form.ovpn_password,
-                    "optional (Ctrl+R reveal)",
+                    "optional (Ctrl+T reveal)",
                     None,
                 );
                 y += gap;
@@ -2614,7 +2636,9 @@ impl Screen for VpnScreen {
                         }
                         return Outcome::Consumed;
                     }
-                    KeyCode::Char('r') | KeyCode::Char('R') => {
+                    // Show/hide the secret. Not Ctrl+R, which is refresh
+                    // everywhere; Ctrl+U/W/A/E are the input's own edit keys.
+                    KeyCode::Char('t') | KeyCode::Char('T') => {
                         match form.protocol {
                             FormProtocol::WireGuard => {
                                 let m = !form.private_key.is_masked();
@@ -3181,6 +3205,23 @@ fn run_interactive_apt_install(terminal: &mut Terminal<CrosstermBackend<io::Stdo
                 crate::system::pkg_guard::summary(&lines)
             ),
             hayato_ui::Urgency::Critical,
+            Glyph::Shield,
+        );
+        return;
+    }
+    // The shell below runs `sudo -n`: prime the timestamp first, in the window.
+    let req = PrivRequest::new(
+        "VPN",
+        "Install the OpenVPN plugin",
+        "Installing software changes the system for every user.",
+    )
+    .run("apt-get update")
+    .run("apt-get install --no-install-recommends network-manager-openvpn");
+    if let Err(refusal) = super::privileged::ensure(&req) {
+        super::say(
+            "VPN",
+            refusal.message(),
+            hayato_ui::Urgency::Normal,
             Glyph::Shield,
         );
         return;

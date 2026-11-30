@@ -62,7 +62,7 @@ pub enum FactAction {
 
 /// Popup commands launched from the action rows in About.
 pub const CMD_ERRORS: &str =
-    "exec foot --app-id=popup -T 'journalctl -p err -b' -e sudo -n journalctl -p err -b";
+    "exec foot --app-id=popup -T 'journalctl -p err -b' -e sudo journalctl -p err -b";
 pub const CMD_BOOT: &str = "exec foot --app-id=popup --hold -e sh -c 'systemd-analyze blame; printf \"\\n  systemd-analyze blame · close this window with Alt+Q\\n\"'";
 pub const CMD_DEVICES: &str = "exec foot --app-id=popup --hold -e sh -c 'lspci; printf \"\\n\"; lsusb; printf \"\\n  close this window with Alt+Q\\n\"'";
 pub const CMD_FASTFETCH: &str = "exec foot --app-id=popup --hold -e sh -c 'fastfetch; printf \"\\n  fastfetch done · close this window with Alt+Q\\n\"'";
@@ -117,7 +117,7 @@ impl AboutScreen {
             content_scroll: Cell::new(0),
             detail_keyhints: vec![
                 KeyHint::new("\u{2191}\u{2193}/PgUp/PgDn", "scroll"),
-                KeyHint::new("c", "copy"),
+                KeyHint::new("c/^Y", "copy"),
                 KeyHint::new("Esc", "back"),
             ],
             status_note: None,
@@ -349,14 +349,10 @@ impl AboutScreen {
             .map(|s| format!("{} processes", s.lines().count()))
             .unwrap_or_else(|| "unknown".to_string());
 
-        // Errors this boot
-        let errs = std::process::Command::new("sudo")
-            .args(["-n", "journalctl", "-q", "-p", "err", "-b", "--no-pager"])
-            .output()
-            .ok()
-            .and_then(|o| String::from_utf8(o.stdout).ok())
-            .map(|s| s.lines().count())
-            .unwrap_or(0);
+        // Errors this boot. A facts load never prompts (invariant 31): the
+        // full journal through a cached `sudo -n`, else what this account may
+        // read, labelled `needs admin` when journalctl says it hid the rest.
+        let (errs, errs_note) = error_count();
 
         // Boot time
         let boot_time = std::process::Command::new("systemd-analyze")
@@ -468,9 +464,10 @@ impl AboutScreen {
             icon: "bug".to_string(),
             label: "Errors this boot".to_string(),
             value: format!(
-                "{} line{} at priority err",
+                "{} line{} at priority err{}",
                 errs,
-                if errs == 1 { "" } else { "s" }
+                if errs == 1 { "" } else { "s" },
+                errs_note
             ),
             action: Some(FactAction::Errors),
         });
@@ -579,6 +576,13 @@ impl AboutScreen {
                     "No errors logged at priority err for this boot.".to_string()
                 } else {
                     logs
+                };
+                let content = if out(&["sudo", "-n", "true"]).is_none() {
+                    format!(
+                        "{content}\n\n(needs admin: without the admin password only this account's messages are shown; Errors in a terminal asks for it)"
+                    )
+                } else {
+                    content
                 };
                 self.set_detail("Errors this boot (journalctl -p err -b)", content);
             }
@@ -1077,6 +1081,29 @@ pub fn menu(
     let mut screen = AboutScreen::new();
     let code = crate::run_screen(terminal, design, "About", &mut screen)?;
     Ok(code)
+}
+
+/// The number of `err` lines this boot, and a ` · needs admin` note when the
+/// count is only this account's part of the journal.
+fn error_count() -> (usize, &'static str) {
+    const ARGV: &[&str] = &["-q", "-p", "err", "-b", "--no-pager"];
+    let mut full = vec!["sudo", "-n", "journalctl"];
+    full.extend_from_slice(ARGV);
+    if let Some(text) = out(&full) {
+        return (text.lines().count(), "");
+    }
+    let Ok(output) = std::process::Command::new("journalctl")
+        .args(ARGV)
+        .stdin(std::process::Stdio::null())
+        .output()
+    else {
+        return (0, " \u{00b7} needs admin");
+    };
+    let count = String::from_utf8_lossy(&output.stdout).lines().count();
+    let hint = String::from_utf8_lossy(&output.stderr);
+    let partial = hint.contains("not seeing messages from other users")
+        || hint.contains("insufficient permissions");
+    (count, if partial { " \u{00b7} needs admin" } else { "" })
 }
 
 #[cfg(test)]

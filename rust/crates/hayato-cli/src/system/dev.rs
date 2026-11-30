@@ -1747,33 +1747,52 @@ pub fn menu(
                 let Some(choice) = apt_picker.answers().first().cloned() else {
                     continue;
                 };
-                let (title, argv): (&str, Vec<String>) = match choice.as_str() {
+                // A Task child has no terminal to ask in: a plain `sudo` here
+                // painted its prompt over the frame and waited for ever. The
+                // argv is `sudo -n`, primed by the shared gate first.
+                let (title, run, argv): (&str, &str, Vec<String>) = match choice.as_str() {
                     "enable" => (
                         "Enable Cloudsmith APT",
+                        "hayato-apt enable",
                         vec![
                             "sudo".into(),
+                            "-n".into(),
                             apt_bin.to_string_lossy().to_string(),
                             "enable".into(),
                         ],
                     ),
                     "disable" => (
                         "Disable Cloudsmith APT",
+                        "hayato-apt disable",
                         vec![
                             "sudo".into(),
+                            "-n".into(),
                             apt_bin.to_string_lossy().to_string(),
                             "disable".into(),
                         ],
                     ),
                     _ => (
                         "Update APT lists",
-                        vec!["sudo".into(), "apt".into(), "update".into()],
+                        "apt update",
+                        vec!["sudo".into(), "-n".into(), "apt".into(), "update".into()],
                     ),
                 };
+                let req = super::privileged::PrivRequest::new(
+                    "Hayato APT repository",
+                    title,
+                    "APT sources and package lists are system settings.",
+                )
+                .run(run);
                 let tag = format!("dev-apt-{}", std::process::id());
-                let task =
-                    Task::start_steps(&tag, title, vec![title.to_string()], false, vec![argv])
-                        .map_err(|e| crate::Failure::new("Developer", e.to_string()))?;
-                let mut view = TaskView::new(task);
+                let mut view = super::privileged::start_task(
+                    &req,
+                    &tag,
+                    title,
+                    vec![title.to_string()],
+                    false,
+                    vec![argv],
+                )
+                .map_err(|e| crate::Failure::new("Developer", e.to_string()))?;
                 let _ = crate::run_screen(terminal, design, title, &mut view)?;
             }
             DevAction::SshGit => {
@@ -2066,10 +2085,12 @@ pub fn menu(
                                 Some("A passphrase is required to decrypt the profile".to_string());
                             continue;
                         }
-                        let runtime =
-                            std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".to_string());
-                        let pass_file =
-                            format!("{}/hayato-profile-pass-{}", runtime, std::process::id());
+                        let runtime = hayato_ui::runtime::runtime_dir();
+                        let pass_file = format!(
+                            "{}/hayato-profile-pass-{}",
+                            runtime.display(),
+                            std::process::id()
+                        );
                         use std::os::unix::fs::OpenOptionsExt;
                         if let Ok(mut f) = std::fs::OpenOptions::new()
                             .write(true)
@@ -2146,9 +2167,12 @@ pub fn menu(
 
                 let p1 = setup.passphrase().to_string();
                 let include_home = setup.include_home;
-                let runtime =
-                    std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".to_string());
-                let pass_file = format!("{}/hayato-profile-pass-{}", runtime, std::process::id());
+                let runtime = hayato_ui::runtime::runtime_dir();
+                let pass_file = format!(
+                    "{}/hayato-profile-pass-{}",
+                    runtime.display(),
+                    std::process::id()
+                );
                 use std::os::unix::fs::OpenOptionsExt;
                 let pass_opt = if let Ok(mut f) = std::fs::OpenOptions::new()
                     .write(true)

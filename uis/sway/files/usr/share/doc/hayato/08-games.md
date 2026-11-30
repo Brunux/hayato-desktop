@@ -33,11 +33,11 @@ never loads a web page; its scan, ids and launch rules live in
 | ↑ / ↓ | move through the games in the tab |
 | Enter | play the selected game |
 | type | filter the current tab by title or platform |
-| **Ctrl+F** | favourite / unfavourite |
+| **Ctrl+B** | favourite / unfavourite |
 | **Ctrl+O** | **options**: sort, layout, covers, hide missing cores |
 | **Ctrl+M** | **this manual**, inside the library: scroll it, Esc goes back |
-| **Ctrl+R** | open the game's folder in Files |
-| **Ctrl+S** | rescan `~/Games` |
+| **Ctrl+G** | open the game's folder in Files |
+| **Ctrl+R** | refresh: rescan `~/Games` |
 | Esc | clear the filter, then close the library |
 | Alt+F | fullscreen on or off (the compositor) |
 
@@ -53,8 +53,10 @@ options, **Y** the manual and **L1** the game's folder in Files. They are sent
 as **F21**, **F22** and **F23**, not as bare letters or `Alt+...`, because a bare
 letter types into filters and Sway reserves `Alt` as `$mod`; `F21`–`F23` are
 unbound everywhere else, so a press still cannot move two things at once.
-**Ctrl+F** (favourite) and **Ctrl+S** (rescan) are keyboard
-keys.
+**Ctrl+B** (favourite) and **Ctrl+R** (refresh) are keyboard
+keys. They follow the desktop's verb table: `Ctrl+R` refreshes in every window,
+`Ctrl+S` shares and `Ctrl+F` finds, so the library binds neither of the last two
+(until v0.7 they were rescan and favourite).
 
 Those are the defaults, and they fit a **DualShock 4** as well as an Xbox pad:
 **Cross** confirms, **Circle** cancels, **Square** opens the options,
@@ -63,7 +65,7 @@ Those are the defaults, and they fit a **DualShock 4** as well as an Xbox pad:
 row, which opens the same screen in its own window. The screen works with no
 pad connected — the action is chosen with ←/→ — so a preconfigured pad can be
 edited before it is paired. Changes go to `~/.config/hayato/pad.json` and
-`hayato gamepad` reads the file again within two seconds; no restart.
+`hayato gamepad` reads the file again as soon as it is saved; no restart.
 
 A **DualShock 4** pairs over Bluetooth: hold **PS + Share** until the light bar
 flashes, then choose **Wireless Controller** in **Settings → Network →
@@ -260,8 +262,10 @@ Hayato.back()            // the same
 Hayato.exitCombo = false // a game where Select+Start is a move
 ```
 
-`Ctrl+Q` and **Select+Start** (held 600 ms) leave a game; the TUI library
-reopens when the host exits. The window is fullscreen, so a game should use
+`Ctrl+Q` and **Select+Start** (held 600 ms) leave a game; **Escape** belongs to
+the game here, unlike RetroArch. The library's detail card says which way out
+the selected game takes before you press Enter, and the TUI library reopens
+when the host exits. The window is fullscreen, so a game should use
 `100vw`/`100vh`, `overscroll-behavior: none` and `touch-action: none`; the
 sample `Snake` in `/usr/share/hayato/games/web/snake/` is a complete template
 (canvas, keyboard, gamepad, touch, a high score in `localStorage`).

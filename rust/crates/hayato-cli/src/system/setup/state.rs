@@ -252,17 +252,8 @@ impl SetupState {
 
     pub fn save_to(&mut self, path: &Path) -> Result<(), String> {
         self.updated_at = now_epoch();
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
-        }
         let body = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
-        let tmp = path.with_extension("json.new");
-        fs::write(&tmp, body).map_err(|e| format!("cannot write {}: {e}", tmp.display()))?;
-        fs::rename(&tmp, path).map_err(|e| {
-            let _ = fs::remove_file(&tmp);
-            format!("cannot replace {}: {e}", path.display())
-        })
+        hayato_theme::store::write_atomic(path, &body)
     }
 
     pub fn status(&self, step: StepId) -> StepStatus {

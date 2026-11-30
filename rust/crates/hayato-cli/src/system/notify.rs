@@ -66,8 +66,7 @@ fn history_path() -> PathBuf {
 }
 
 fn dnd_path() -> PathBuf {
-    let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".to_string());
-    PathBuf::from(runtime)
+    hayato_ui::runtime::runtime_dir()
         .join("hayato")
         .join("notify")
         .join("dnd")
@@ -94,8 +93,8 @@ impl NotifyScreen {
             header: Header::new("Hayato").subtitle("Notifications"),
             keybar: vec![
                 KeyHint::new("Enter", "copy notification"),
-                KeyHint::new("Ctrl+D", "DND"),
-                KeyHint::new("Ctrl+X", "dismiss all"),
+                KeyHint::new("^D", "DND"),
+                KeyHint::new("^X", "dismiss all"),
                 KeyHint::new("Tab", "actions"),
                 KeyHint::new("Esc", "back"),
             ],
@@ -183,7 +182,7 @@ impl NotifyScreen {
         let dnd_label = if self.dnd { "DND: ON" } else { "DND: OFF" };
         self.strip.set_items(vec![
             ActionItem::new("dnd", "^D", dnd_label).glyph(dnd_glyph),
-            ActionItem::new("restore", "^R", "Restore").glyph(Glyph::Undo),
+            ActionItem::new("restore", "^Z", "Restore").glyph(Glyph::Undo),
             ActionItem::new(
                 "dismiss",
                 "^X",
@@ -410,7 +409,8 @@ impl Screen for NotifyScreen {
                 KeyCode::Char('d') | KeyCode::Char('D') => {
                     return self.run_strip_action("dnd");
                 }
-                KeyCode::Char('r') | KeyCode::Char('R') => {
+                // Restore is an undo, so it is Ctrl+Z: Ctrl+R means refresh.
+                KeyCode::Char('z') | KeyCode::Char('Z') => {
                     return self.run_strip_action("restore");
                 }
                 KeyCode::Char('x') | KeyCode::Char('X') => {

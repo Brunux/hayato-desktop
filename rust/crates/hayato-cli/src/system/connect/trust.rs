@@ -1,11 +1,16 @@
 //! Persistent trusted-device store (`~/.config/hayato/connect/devices.json`)
-//! with mode `0600` atomic writes and per-device capability controls.
+//! with mode `0600` atomic writes. `DeviceCapabilities` is stored per device but
+//! not yet enforced by the handlers (audit G-003); do not describe it as a
+//! control until it is.
+//!
+//! `PairThrottle` is the per-address back-off for pairing prompts.
 
+use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
@@ -229,6 +234,48 @@ impl TrustStore {
     }
 }
 
+/// First back-off after a denied or expired pairing prompt; doubles per repeat.
+const PAIR_BACKOFF_BASE_SECS: u64 = 10;
+const PAIR_BACKOFF_MAX_SECS: u64 = 300;
+
+/// Per-address cool-down for pairing prompts, so one LAN host cannot keep the
+/// desktop's single approval slot busy or train the person to click Approve.
+#[derive(Default)]
+pub struct PairThrottle {
+    entries: HashMap<String, (u32, Instant)>,
+}
+
+impl PairThrottle {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Whether `key` (the peer's IP) may raise a new prompt at `now`.
+    pub fn allowed(&self, key: &str, now: Instant) -> bool {
+        match self.entries.get(key) {
+            Some((_, until)) => now >= *until,
+            None => true,
+        }
+    }
+
+    /// A prompt from `key` was denied or timed out: back off 10 s, 20 s, … 5 min.
+    pub fn record_denied(&mut self, key: &str, now: Instant) {
+        if self.entries.len() > 256 {
+            self.entries.retain(|_, (_, until)| *until > now);
+        }
+        let entry = self.entries.entry(key.to_string()).or_insert((0, now));
+        entry.0 = entry.0.saturating_add(1);
+        let shift = (entry.0 - 1).min(5);
+        let secs = (PAIR_BACKOFF_BASE_SECS << shift).min(PAIR_BACKOFF_MAX_SECS);
+        entry.1 = now + Duration::from_secs(secs);
+    }
+
+    /// An approved pairing clears the address's history.
+    pub fn record_approved(&mut self, key: &str) {
+        self.entries.remove(key);
+    }
+}
+
 fn now_epoch() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -258,5 +305,37 @@ mod tests {
         assert!(reloaded.verify(&dev.id, &secret).is_some());
         assert!(reloaded.unpair(&dev.id).unwrap());
         assert!(reloaded.devices().is_empty());
+    }
+
+    #[test]
+    fn kde_trust_rejects_a_peer_presenting_another_certificate() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = TrustStore::load_from(dir.path().join("devices.json"));
+        store
+            .pair_kde_device("phone-1", "Pixel", "phone", "AABBCC")
+            .unwrap();
+        assert!(store.verify_kde("phone-1", "aabbcc").is_some());
+        assert!(store.verify_kde("phone-1", "ddeeff").is_none());
+        assert!(store.verify_kde("phone-2", "aabbcc").is_none());
+    }
+
+    #[test]
+    fn pair_throttle_backs_off_per_address_and_clears_on_approval() {
+        let t0 = Instant::now();
+        let mut th = PairThrottle::new();
+        assert!(th.allowed("10.0.0.5", t0));
+        th.record_denied("10.0.0.5", t0);
+        assert!(!th.allowed("10.0.0.5", t0 + Duration::from_secs(9)));
+        assert!(th.allowed("10.0.0.5", t0 + Duration::from_secs(10)));
+        assert!(th.allowed("10.0.0.6", t0), "other hosts are not affected");
+        th.record_denied("10.0.0.5", t0);
+        assert!(!th.allowed("10.0.0.5", t0 + Duration::from_secs(19)));
+        for _ in 0..10 {
+            th.record_denied("10.0.0.5", t0);
+        }
+        assert!(!th.allowed("10.0.0.5", t0 + Duration::from_secs(299)));
+        assert!(th.allowed("10.0.0.5", t0 + Duration::from_secs(300)));
+        th.record_approved("10.0.0.5");
+        assert!(th.allowed("10.0.0.5", t0));
     }
 }

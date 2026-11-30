@@ -11,10 +11,10 @@ use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use openssl::asn1::Asn1Time;
 use openssl::bn::BigNum;
@@ -31,9 +31,10 @@ use super::alerts::send_desktop_alert;
 use super::crypto::{default_identity_dir, sha256_hex};
 use super::media::{MediaSnapshot, exec_media_cmd, poll_media};
 use super::server::ConnectEvent;
-use super::trust::TrustStore;
+use super::trust::{PairThrottle, TrustStore};
 use crate::system::share::server::{
-    create_unique_file, generate_token, human_size, sanitize_filename,
+    ConnSlot, MAX_CONCURRENT_CONNS, create_unique_file, generate_token, human_size,
+    sanitize_filename,
 };
 
 const KDE_UDP_PORT: u16 = 1716;
@@ -200,6 +201,32 @@ struct LiveSession {
     info: KdePeerInfo,
     cert_fp: String,
     out_tx: Sender<String>,
+    /// Identifies the connection that owns this slot, so a second connection
+    /// claiming the same `deviceId` cannot remove or replace it on exit.
+    serial: u64,
+}
+
+/// Whether a new connection presenting `new_fp` may take the session slot of a
+/// `deviceId` (which is self-asserted in the plain-text identity packet).
+/// A slot held by a trusted certificate is only taken by that same certificate
+/// or by another trusted one; an untrusted holder can be replaced.
+fn may_take_session(
+    existing_fp: Option<&str>,
+    existing_trusted: bool,
+    new_fp: &str,
+    new_trusted: bool,
+) -> bool {
+    match existing_fp {
+        None => true,
+        Some(fp) if fp.eq_ignore_ascii_case(new_fp) => true,
+        Some(_) => new_trusted || !existing_trusted,
+    }
+}
+
+/// A `pair:false` (unpair) packet is honoured only from the certificate that
+/// was pinned for `peer_id`; anyone else only claims the id.
+fn peer_may_unpair(trust: &TrustStore, peer_id: &str, peer_cert_fp: &str) -> bool {
+    trust.verify_kde(peer_id, peer_cert_fp).is_some()
 }
 
 pub type ClipboardCallback = Arc<dyn Fn(&str, &str) + Send + Sync>;
@@ -211,6 +238,8 @@ struct SharedKde {
     trust: Arc<Mutex<TrustStore>>,
     pending_auth: Mutex<HashMap<String, Sender<bool>>>,
     sessions: Mutex<HashMap<String, LiveSession>>,
+    next_serial: AtomicU64,
+    pair_throttle: Mutex<PairThrottle>,
     last_clip_hash: Mutex<String>,
     on_clipboard: ClipboardCallback,
     ev_tx: Sender<ConnectEvent>,
@@ -265,6 +294,8 @@ impl KdeConnectBridge {
             trust,
             pending_auth: Mutex::new(HashMap::new()),
             sessions: Mutex::new(HashMap::new()),
+            next_serial: AtomicU64::new(1),
+            pair_throttle: Mutex::new(PairThrottle::new()),
             last_clip_hash: Mutex::new(String::new()),
             on_clipboard,
             ev_tx,
@@ -277,14 +308,21 @@ impl KdeConnectBridge {
         std::thread::Builder::new()
             .name("kde-tcp".into())
             .spawn(move || {
+                let active = Arc::new(AtomicUsize::new(0));
                 while !stop_tcp.load(Ordering::Relaxed) {
                     match tcp_listener.accept() {
                         Ok((stream, addr)) => {
                             let _ = stream.set_nonblocking(false);
+                            let Some(slot) = ConnSlot::try_acquire(&active, MAX_CONCURRENT_CONNS)
+                            else {
+                                drop(stream);
+                                continue;
+                            };
                             let sh = Arc::clone(&shared_tcp);
                             let st = Arc::clone(&stop_tcp);
                             let _ = std::thread::Builder::new().name("kde-peer".into()).spawn(
                                 move || {
+                                    let _slot = slot;
                                     handle_tcp_stream(stream, addr, true, None, sh, st);
                                 },
                             );
@@ -674,22 +712,47 @@ fn handle_tcp_stream(
         charging: false,
     };
 
-    if let Ok(mut sess) = shared.sessions.lock() {
-        sess.insert(
-            peer_id.clone(),
-            LiveSession {
-                info: info.clone(),
-                cert_fp: peer_cert_fp.clone(),
-                out_tx: out_tx.clone(),
-            },
-        );
-    }
-
     let is_trusted_initially = shared
         .trust
         .lock()
         .map(|t| t.verify_kde(&peer_id, &peer_cert_fp).is_some())
         .unwrap_or(false);
+
+    // The deviceId is self-asserted: never let a connection with another
+    // certificate evict (or later remove) a trusted peer's live session.
+    let serial = shared.next_serial.fetch_add(1, Ordering::Relaxed);
+    let took_slot = match (shared.sessions.lock(), shared.trust.lock()) {
+        (Ok(mut sess), Ok(trust)) => {
+            let existing = sess.get(&peer_id);
+            let existing_fp = existing.map(|e| e.cert_fp.as_str());
+            let existing_trusted = existing
+                .map(|e| trust.verify_kde(&peer_id, &e.cert_fp).is_some())
+                .unwrap_or(false);
+            if may_take_session(
+                existing_fp,
+                existing_trusted,
+                &peer_cert_fp,
+                is_trusted_initially,
+            ) {
+                sess.insert(
+                    peer_id.clone(),
+                    LiveSession {
+                        info: info.clone(),
+                        cert_fp: peer_cert_fp.clone(),
+                        out_tx: out_tx.clone(),
+                        serial,
+                    },
+                );
+                true
+            } else {
+                false
+            }
+        }
+        _ => false,
+    };
+    if !took_slot {
+        return;
+    }
     if is_trusted_initially {
         send_initial_kde_state(&out_tx);
         let _ = shared.ev_tx.send(ConnectEvent::SyncUpdated {
@@ -705,9 +768,9 @@ fn handle_tcp_stream(
     let mut byte = [0u8; 1];
 
     'pkt: while !stop.load(Ordering::Relaxed) {
-        // Ensure peer was not unpaired mid-session
+        // Ensure peer was not unpaired (or replaced) mid-session
         if let Ok(sess) = shared.sessions.lock()
-            && !sess.contains_key(&peer_id)
+            && sess.get(&peer_id).map(|s| s.serial) != Some(serial)
         {
             break 'pkt;
         }
@@ -753,13 +816,24 @@ fn handle_tcp_stream(
         }
     }
 
-    if let Ok(mut sess) = shared.sessions.lock() {
-        sess.remove(&peer_id);
+    let owned = shared
+        .sessions
+        .lock()
+        .map(|mut sess| {
+            if sess.get(&peer_id).map(|s| s.serial) == Some(serial) {
+                sess.remove(&peer_id);
+                true
+            } else {
+                false
+            }
+        })
+        .unwrap_or(false);
+    if owned {
+        let _ = shared.ev_tx.send(ConnectEvent::PeerDisconnected {
+            device_id: peer_id,
+            name: peer_name,
+        });
     }
-    let _ = shared.ev_tx.send(ConnectEvent::PeerDisconnected {
-        device_id: peer_id,
-        name: peer_name,
-    });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -777,7 +851,9 @@ fn handle_kde_packet(
     if pkt.kind == "kdeconnect.pair" {
         let want_pair = pkt.body["pair"].as_bool().unwrap_or(false);
         if !want_pair {
-            if let Ok(mut trust) = shared.trust.lock() {
+            if let Ok(mut trust) = shared.trust.lock()
+                && peer_may_unpair(&trust, peer_id, peer_cert_fp)
+            {
                 let _ = trust.unpair(peer_id);
             }
             return;
@@ -799,6 +875,25 @@ fn handle_kde_packet(
             return;
         }
 
+        let deny_now = |ssl: &mut SslStream<TcpStream>| {
+            let deny = KdePacket {
+                id: now_ms(),
+                kind: "kdeconnect.pair".to_string(),
+                body: json!({ "pair": false }),
+                payload_size: None,
+                payload_transfer_info: None,
+            };
+            let _ = write_ssl_packet(ssl, &deny);
+        };
+        let throttled = shared
+            .pair_throttle
+            .lock()
+            .map(|t| !t.allowed(remote_ip, Instant::now()))
+            .unwrap_or(false);
+        if throttled {
+            deny_now(ssl);
+            return;
+        }
         let (tx, rx) = mpsc::channel::<bool>();
         if let Ok(mut pending) = shared.pending_auth.lock() {
             if !pending.is_empty() {
@@ -826,12 +921,20 @@ fn handle_kde_packet(
         let pname = peer_name.to_string();
         let ptype = peer_type.to_string();
         let cfp = peer_cert_fp.to_string();
+        let pip = remote_ip.to_string();
         let _ = std::thread::Builder::new()
             .name("kde-pair-gate".into())
             .spawn(move || {
                 let approved = rx.recv_timeout(Duration::from_secs(60)).unwrap_or(false);
                 if let Ok(mut pending) = sh_wait.pending_auth.lock() {
                     pending.remove(&pid);
+                }
+                if let Ok(mut th) = sh_wait.pair_throttle.lock() {
+                    if approved {
+                        th.record_approved(&pip);
+                    } else {
+                        th.record_denied(&pip, Instant::now());
+                    }
                 }
                 let mut reply = KdePacket {
                     id: now_ms(),
@@ -1565,6 +1668,27 @@ mod tests {
         assert_eq!(map_kde_special_key(12), Some("Return"));
         assert_eq!(map_kde_special_key(1), Some("BackSpace"));
         assert_eq!(exec_curated_command("unknown-shell-injection"), None);
+    }
+
+    #[test]
+    fn a_wrong_certificate_cannot_unpair_or_evict_a_trusted_peer() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut trust = TrustStore::load_from(dir.path().join("devices.json"));
+        trust
+            .pair_kde_device("phone-1", "Pixel", "phone", "aa11")
+            .unwrap();
+        // unpair gate
+        assert!(peer_may_unpair(&trust, "phone-1", "aa11"));
+        assert!(!peer_may_unpair(&trust, "phone-1", "bb22"));
+        assert!(!peer_may_unpair(&trust, "phone-2", "aa11"));
+        // session slot: a stranger claiming the id cannot take a trusted slot
+        assert!(!may_take_session(Some("aa11"), true, "bb22", false));
+        // the pinned certificate reconnecting may take it
+        assert!(may_take_session(Some("aa11"), true, "AA11", true));
+        // an untrusted holder can be replaced, and an empty slot is free
+        assert!(may_take_session(Some("cc33"), false, "aa11", true));
+        assert!(may_take_session(Some("cc33"), false, "dd44", false));
+        assert!(may_take_session(None, false, "dd44", false));
     }
 
     #[test]

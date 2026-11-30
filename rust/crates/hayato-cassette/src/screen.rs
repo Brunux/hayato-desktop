@@ -55,12 +55,13 @@ use crate::sway_ipc;
 pub static THEME_RELOAD_FLAG: AtomicBool = AtomicBool::new(false);
 
 pub fn signal_waybar() {
-    let _ = std::process::Command::new("pkill")
-        .args(["-RTMIN+8", "-x", "waybar"])
+    let mut cmd = std::process::Command::new("pkill");
+    cmd.args(["-RTMIN+8", "-x", "waybar"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn();
+        .stderr(std::process::Stdio::null());
+    // Cassette lives for the session: a dropped Child would stay defunct.
+    let _ = hayato_ui::reap::spawn_reaped(&mut cmd);
 }
 
 pub fn clear_now_playing() {
@@ -1045,7 +1046,7 @@ impl CassetteScreen {
         cmd.stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        let _ = cmd.spawn();
+        let _ = hayato_ui::reap::spawn_reaped(&mut cmd);
         self.set_notice(
             StatusTone::Ok,
             format!("Opened Hayato Share for {}", track.title),
@@ -1489,6 +1490,7 @@ impl CassetteScreen {
                     KeyHint::new("/", "search"),
                     KeyHint::new("d", "device"),
                     KeyHint::new("Esc", "hide"),
+                    KeyHint::new("q", "quit"),
                 ],
                 Focus::RightDrawer => vec![
                     KeyHint::new("Enter", "jump"),
@@ -1505,6 +1507,7 @@ impl CassetteScreen {
                         KeyHint::new("l", "lyrics"),
                         KeyHint::new("o", "options"),
                         KeyHint::new("Esc", "hide"),
+                        KeyHint::new("q", "quit"),
                     ],
                     _ => vec![
                         KeyHint::new("Space", "play/pause"),
@@ -1514,6 +1517,7 @@ impl CassetteScreen {
                         KeyHint::new("o", "options"),
                         KeyHint::new("?", "help"),
                         KeyHint::new("Esc", "hide"),
+                        KeyHint::new("q", "quit"),
                     ],
                 },
             },
@@ -2921,13 +2925,7 @@ impl CassetteScreen {
     }
 
     fn draw_mini(&mut self, ctx: &mut BodyCtx, hits: &mut HitRects) {
-        let inner = draw_card(
-            ctx.buf,
-            ctx.area,
-            ctx.design,
-            Some("CASSETTE // MINI"),
-            true,
-        );
+        let inner = draw_card(ctx.buf, ctx.area, ctx.design, Some("Now playing"), true);
         // Clickable Device Pill on Mini HUD top-right border
         if ctx.area.width >= 38 {
             self.draw_device_pill(
@@ -3026,7 +3024,7 @@ impl CassetteScreen {
                 ctx.buf,
                 inner.x,
                 inner.bottom().saturating_sub(1),
-                "p prev · Space play · n next · d device · w full · Esc hide",
+                "p prev · Space play · n next · d device · w full · Esc hide · q quit",
                 inner.width,
                 ctx.design.style(TextStyle::Dim),
             );
@@ -3576,13 +3574,7 @@ impl Screen for CassetteScreen {
             let modal_w = 68u16.min(ctx.area.width.saturating_sub(2));
             let modal_h = (list.len() as u16 + 7).clamp(11, ctx.area.height.saturating_sub(2));
             let modal_rect = hayato_ui::widgets::centered(ctx.area, modal_w, modal_h);
-            let inner = draw_card(
-                ctx.buf,
-                modal_rect,
-                ctx.design,
-                Some("AUDIO OUTPUT // SPOTIFY CONNECT"),
-                true,
-            );
+            let inner = draw_card(ctx.buf, modal_rect, ctx.design, Some("Audio output"), true);
             if inner.height >= 6 {
                 let target_txt = format!("Active output: {}", self.device_pill_buf);
                 let _ = put_trunc(
@@ -3630,13 +3622,7 @@ impl Screen for CassetteScreen {
             return;
         }
         if let CassettePhase::Help = &self.phase {
-            let inner = draw_card(
-                ctx.buf,
-                ctx.area,
-                ctx.design,
-                Some("CASSETTE // KEYMAP"),
-                true,
-            );
+            let inner = draw_card(ctx.buf, ctx.area, ctx.design, Some("Keymap"), true);
             const LINES: &[&str] = &[
                 "PLAYBACK:  Space play/pause · n/p next/prev · [/] seek ±5s · +/- vol · m mute",
                 "           s shuffle · r repeat · v cycle viz · f fullscreen viz · w mini",
@@ -3664,7 +3650,7 @@ impl Screen for CassetteScreen {
             return;
         }
         if let CassettePhase::Palette(list) = &mut self.phase {
-            let inner = draw_card(ctx.buf, ctx.area, ctx.design, Some("COMMAND PALETTE"), true);
+            let inner = draw_card(ctx.buf, ctx.area, ctx.design, Some("Command palette"), true);
             hits.modal_list = inner;
             self.rows_height.set(inner.height);
             list.render(inner, ctx.buf, ctx.design, true);
@@ -3676,7 +3662,7 @@ impl Screen for CassetteScreen {
                 ctx.buf,
                 ctx.area,
                 ctx.design,
-                Some("SPOTIFY DEVELOPER CLIENT ID"),
+                Some("Spotify developer client ID"),
                 true,
             );
             if inner.height >= 4 {
@@ -3746,7 +3732,7 @@ impl Screen for CassetteScreen {
                 ctx.buf,
                 mid_rect,
                 ctx.design,
-                Some("YOUR LIBRARY // [f] FILTER"),
+                Some("Your library \u{00b7} f filter"),
                 true,
             );
             hits.sidebar_list = inner;
@@ -3762,7 +3748,7 @@ impl Screen for CassetteScreen {
                 ctx.buf,
                 sb_rect,
                 ctx.design,
-                Some("YOUR LIBRARY"),
+                Some("Your library"),
                 self.focus == Focus::Sidebar,
             );
             if sb_inner.height >= 1 {
@@ -3864,7 +3850,7 @@ impl Screen for CassetteScreen {
                     ctx.buf,
                     main_rect,
                     ctx.design,
-                    Some("SETTINGS // PROVIDERS & AUDIO"),
+                    Some("Providers and audio"),
                     self.focus == Focus::Main,
                 );
                 hits.main_list = inner;

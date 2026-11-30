@@ -7,8 +7,8 @@ use std::cell::Cell;
 
 use hayato_ui::widgets::put_trunc;
 use hayato_ui::{
-    BodyCtx, ColorRole, Design, Glyph, Header, KeyHint, ListAction, ListState, Outcome, Row,
-    Screen, TextStyle, draw_card,
+    BodyCtx, ColorRole, Confirm, ConfirmAction, Design, Glyph, Header, KeyHint, ListAction,
+    ListState, Outcome, Row, Screen, TextStyle, draw_card,
 };
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
@@ -16,10 +16,42 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 
-use super::{out, sudo};
+use super::out;
+use super::privileged::{PrivRequest, gated};
 
 /// What the menu needs before it offers anything.
 pub const NEEDED: &[&str] = &["systemctl", "sshd"];
+
+/// Present while the account may still have the live image's default password
+/// (G-018). The live image ships it (core); the installer removes it from the
+/// target when it sets the user's password, and Settings' "Change password"
+/// removes it. It is a root-owned, world-readable empty file, so nothing here
+/// reads `/etc/shadow`.
+pub const DEFAULT_PASSWORD_MARKER: &str = "/etc/hayato/default-password";
+
+/// Whether the default-password marker is present on this machine.
+pub fn default_password_set() -> bool {
+    std::path::Path::new(DEFAULT_PASSWORD_MARKER).exists()
+}
+
+/// What the SSH screen shows: the action list, or the warning that replaces
+/// it before SSH is enabled with the default password (invariants 11 and 12).
+enum SshMode {
+    List,
+    ConfirmDefaultPassword(Confirm),
+}
+
+/// The warning shown before enabling SSH while the default password is set.
+fn default_password_confirm() -> Confirm {
+    Confirm::new(
+        "Enable SSH with the default password?",
+        "This account still has the live image's default password. Anyone on \
+         your network who knows it can log in and gain root.",
+    )
+    .with_detail("Change it first: Settings > Change password.")
+    .with_options(&["Cancel", "Enable anyway"])
+    .destructive(true)
+}
 
 /// The `--status` output.
 pub fn status() -> String {
@@ -58,6 +90,8 @@ pub struct SshScreen {
     header: Header,
     keybar: Vec<KeyHint>,
     rows_height: Cell<u16>,
+    default_password: bool,
+    mode: SshMode,
     pub chosen: Option<String>,
 }
 
@@ -141,7 +175,32 @@ impl SshScreen {
                 }),
             keybar: vec![KeyHint::new("Enter", "act"), KeyHint::new("Esc", "close")],
             rows_height: Cell::new(14),
+            default_password: default_password_set(),
+            mode: SshMode::List,
             chosen: None,
+        }
+    }
+
+    /// Override the default-password state (tests, and callers that know it).
+    pub fn with_default_password(mut self, set: bool) -> Self {
+        self.default_password = set;
+        self
+    }
+
+    /// Resolve the warning: answer 1 enables, anything else returns to the list.
+    fn answer_confirm(&mut self, action: ConfirmAction) -> Outcome {
+        match action {
+            ConfirmAction::Chosen(1) => {
+                self.mode = SshMode::List;
+                self.chosen = Some("enable".to_string());
+                Outcome::Done(hayato_ui::app::exit::OK)
+            }
+            ConfirmAction::Chosen(_) | ConfirmAction::Cancelled => {
+                self.mode = SshMode::List;
+                self.banner = Some("SSH left off. Change the password first.".to_string());
+                Outcome::Consumed
+            }
+            ConfirmAction::None => Outcome::Consumed,
         }
     }
 
@@ -247,6 +306,10 @@ impl SshScreen {
         if let Some(idx) = self.list.selected_index()
             && let Some(k) = self.keys.get(idx)
         {
+            if k == "enable" && self.default_password {
+                self.mode = SshMode::ConfirmDefaultPassword(default_password_confirm());
+                return Outcome::Consumed;
+            }
             self.chosen = Some(k.clone());
             return Outcome::Done(hayato_ui::app::exit::OK);
         }
@@ -256,6 +319,10 @@ impl SshScreen {
 
 impl Screen for SshScreen {
     fn draw(&mut self, ctx: &mut BodyCtx) {
+        if let SshMode::ConfirmDefaultPassword(confirm) = &self.mode {
+            confirm.render(ctx.area, ctx.buf, ctx.design);
+            return;
+        }
         let (left, right) = Self::split_panes(ctx.area);
         draw_card(ctx.buf, left, ctx.design, Some("SSH Controls"), true);
         let inner = Rect::new(
@@ -293,6 +360,10 @@ impl Screen for SshScreen {
         if key.kind != KeyEventKind::Press {
             return Outcome::Continue;
         }
+        if let SshMode::ConfirmDefaultPassword(confirm) = &mut self.mode {
+            let action = confirm.handle(key);
+            return self.answer_confirm(action);
+        }
         match key.code {
             KeyCode::Esc => return Outcome::Done(hayato_ui::app::exit::ESCAPE),
             KeyCode::Enter => return self.activate(),
@@ -305,6 +376,9 @@ impl Screen for SshScreen {
     }
 
     fn hit(&self, area: Rect, x: u16, y: u16, design: &Design) -> Option<usize> {
+        if let SshMode::ConfirmDefaultPassword(confirm) = &self.mode {
+            return confirm.hit(area, design, x, y);
+        }
         let (left, _) = Self::split_panes(area);
         let rows = Rect::new(
             left.x + 2,
@@ -316,6 +390,13 @@ impl Screen for SshScreen {
     }
 
     fn click(&mut self, row: Option<usize>) -> Outcome {
+        if let SshMode::ConfirmDefaultPassword(confirm) = &mut self.mode {
+            let Some(idx) = row else {
+                return Outcome::Consumed;
+            };
+            let action = confirm.click(idx);
+            return self.answer_confirm(action);
+        }
         if let Some(r) = row {
             self.list.set_cursor(r);
             return self.activate();
@@ -332,6 +413,9 @@ impl Screen for SshScreen {
     }
 
     fn phase(&self) -> Option<&'static str> {
+        if matches!(self.mode, SshMode::ConfirmDefaultPassword(_)) {
+            return Some("ssh.confirm-default-password");
+        }
         Some(if self.active {
             "ssh.running"
         } else {
@@ -370,11 +454,17 @@ pub fn menu(
                 let _ = out(&["wl-copy", cmd]);
                 status_note = Some(format!("Copied to clipboard: {cmd}"));
             }
-            "disable" => match sudo(&["systemctl", "disable", "--now", "ssh"]) {
+            "disable" => match gated(
+                &ssh_request("Turn off remote login", "systemctl disable --now ssh"),
+                &["systemctl", "disable", "--now", "ssh"],
+            ) {
                 Ok(_) => status_note = Some("Disabled and stopped ssh.service".to_string()),
                 Err(e) => status_note = Some(format!("Could not disable ssh: {e}")),
             },
-            "enable" => match sudo(&["systemctl", "enable", "--now", "ssh"]) {
+            "enable" => match gated(
+                &ssh_request("Turn on remote login", "systemctl enable --now ssh"),
+                &["systemctl", "enable", "--now", "ssh"],
+            ) {
                 Ok(_) => status_note = Some("Enabled and started ssh.service".to_string()),
                 Err(e) => status_note = Some(format!("Could not enable ssh: {e}")),
             },
@@ -398,8 +488,82 @@ fn have(program: &str) -> bool {
     crate::files::open::on_path(&std::env::var("PATH").unwrap_or_default(), program)
 }
 
+/// The shared admin card's request for an ssh.service change.
+fn ssh_request(action: &str, runs: &str) -> PrivRequest {
+    PrivRequest::new(
+        "Remote login (ssh)",
+        action,
+        "Remote login is a system service, shared by every user.",
+    )
+    .run(runs)
+}
+
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use ratatui::crossterm::event::KeyModifiers;
+
+    fn press(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    /// Put the cursor on the Enable row (present whenever ssh is not both
+    /// enabled and running; tests force that state).
+    fn stopped_screen(default_password: bool) -> SshScreen {
+        let mut screen = SshScreen::new(None).with_default_password(default_password);
+        screen.enabled = false;
+        screen.active = false;
+        let rows = vec![
+            Row::new("Copy SSH command"),
+            Row::new("Enable & start ssh.service"),
+        ];
+        screen.keys = vec!["copy:ssh x@y".to_string(), "enable".to_string()];
+        screen.list.set_rows(rows);
+        screen.list.set_cursor(1);
+        screen
+    }
+
     #[test]
-    fn status_formats_correctly() {}
+    fn enabling_with_the_default_password_asks_first_and_cancel_is_default() {
+        let design = Design::solarized();
+        let mut screen = stopped_screen(true);
+        assert!(matches!(
+            screen.key(press(KeyCode::Enter), &design),
+            Outcome::Consumed
+        ));
+        assert_eq!(screen.phase(), Some("ssh.confirm-default-password"));
+        assert!(screen.chosen.is_none());
+        // A stray Enter lands on Cancel.
+        assert!(matches!(
+            screen.key(press(KeyCode::Enter), &design),
+            Outcome::Consumed
+        ));
+        assert!(screen.chosen.is_none());
+        assert_ne!(screen.phase(), Some("ssh.confirm-default-password"));
+    }
+
+    #[test]
+    fn enabling_with_the_default_password_proceeds_after_explicit_consent() {
+        let design = Design::solarized();
+        let mut screen = stopped_screen(true);
+        let _ = screen.key(press(KeyCode::Enter), &design);
+        let _ = screen.key(press(KeyCode::Right), &design);
+        let out = screen.key(press(KeyCode::Enter), &design);
+        assert!(matches!(out, Outcome::Done(_)));
+        assert_eq!(screen.chosen.as_deref(), Some("enable"));
+    }
+
+    #[test]
+    fn enabling_without_the_default_password_needs_no_warning() {
+        let design = Design::solarized();
+        let mut screen = stopped_screen(false);
+        let out = screen.key(press(KeyCode::Enter), &design);
+        assert!(matches!(out, Outcome::Done(_)));
+        assert_eq!(screen.chosen.as_deref(), Some("enable"));
+    }
+
+    #[test]
+    fn the_marker_is_a_fixed_root_path() {
+        assert_eq!(DEFAULT_PASSWORD_MARKER, "/etc/hayato/default-password");
+    }
 }

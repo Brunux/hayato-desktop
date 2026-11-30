@@ -115,16 +115,30 @@ impl MountedTarget {
 }
 
 impl Drop for MountedTarget {
+    /// Error-path fallback only: [`MountedTarget::unmount`] is the normal exit
+    /// and fails the install when an unmount fails.
     fn drop(&mut self) {
         if self.mounted_boot {
             let boot_dir = self.root.join(self.boot_rel);
-            let _ = Command::new("umount").arg("-l").arg(&boot_dir).status();
+            lazy_unmount(&boot_dir);
             self.mounted_boot = false;
         }
         if self.mounted_root {
-            let _ = Command::new("umount").arg("-l").arg(&self.root).status();
+            lazy_unmount(&self.root);
             self.mounted_root = false;
         }
+    }
+}
+
+/// `umount -l`, reporting a failure on stderr instead of dropping it (C-013).
+fn lazy_unmount(path: &Path) {
+    match Command::new("umount").arg("-l").arg(path).status() {
+        Ok(st) if st.success() => {}
+        Ok(st) => eprintln!(
+            "installer: lazy unmount of {} failed ({st})",
+            path.display()
+        ),
+        Err(e) => eprintln!("installer: lazy unmount of {} failed: {e}", path.display()),
     }
 }
 
@@ -156,8 +170,13 @@ pub fn restore_udisks2(was_active: bool) {
 /// Release any existing mounts/swap on `target_disk` partitions before repartitioning.
 pub fn release_target(target_disk: &str) -> Result<(), String> {
     let parts = list_block_nodes(target_disk);
+    let swaps = fs::read_to_string("/proc/swaps").unwrap_or_default();
+    let active_swaps = parse_proc_swaps(&swaps);
     for dev in parts {
-        let _ = Command::new("swapoff").arg(&dev).status();
+        // C-013: a swap that stays active would be repartitioned in use.
+        if active_swaps.contains(&dev) {
+            run_cmd("swapoff", &[&dev])?;
+        }
         let mounts = Command::new("findmnt")
             .args(["-rn", "-S", &dev, "-o", "TARGET"])
             .output()
@@ -166,9 +185,11 @@ pub fn release_target(target_disk: &str) -> Result<(), String> {
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
             .unwrap_or_default();
         if !mounts.is_empty() {
-            if mounts == "/" || mounts == "/boot" || mounts == "/boot/efi" {
+            // C-001: findmnt prints one line per mount; a bind-mounted `/`
+            // has more than one.
+            if let Some(os_mount) = active_os_mount(&mounts) {
                 return Err(format!(
-                    "{dev} is mounted at {mounts}; refusing to overwrite active OS partition"
+                    "{dev} is mounted at {os_mount}; refusing to overwrite active OS partition"
                 ));
             }
             let status = Command::new("umount")
@@ -183,6 +204,24 @@ pub fn release_target(target_disk: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The first of `findmnt -rn -o TARGET` lines that is a running-OS mount point.
+pub fn active_os_mount(findmnt_targets: &str) -> Option<&str> {
+    findmnt_targets
+        .lines()
+        .map(str::trim)
+        .find(|t| matches!(*t, "/" | "/boot" | "/boot/efi"))
+}
+
+/// Device paths listed as active swap in `/proc/swaps` (header skipped).
+pub fn parse_proc_swaps(text: &str) -> Vec<String> {
+    text.lines()
+        .skip(1)
+        .filter_map(|l| l.split_whitespace().next())
+        .filter(|d| d.starts_with("/dev/"))
+        .map(str::to_string)
+        .collect()
 }
 
 /// Compute ChromeOS GPT sectors `(boot_start, boot_size, root_start, root_size)`.
@@ -701,6 +740,27 @@ pub fn run_cmd(prog: &str, args: &[&str]) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn active_os_mount_reads_every_findmnt_line() {
+        assert_eq!(active_os_mount("/"), Some("/"));
+        assert_eq!(active_os_mount("/srv/bind\n/\n"), Some("/"));
+        assert_eq!(active_os_mount("/media/usb\n/boot/efi"), Some("/boot/efi"));
+        assert_eq!(active_os_mount("/media/usb\n/mnt"), None);
+    }
+
+    #[test]
+    fn proc_swaps_lists_active_swap_devices() {
+        let text = "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n\
+                    /dev/zram0                              partition\t2000000\t0\t100\n\
+                    /dev/mmcblk0p4                          partition\t1000\t0\t-2\n\
+                    /swapfile                               file\t\t1000\t0\t-3\n";
+        assert_eq!(
+            parse_proc_swaps(text),
+            vec!["/dev/zram0".to_string(), "/dev/mmcblk0p4".to_string()]
+        );
+        assert!(parse_proc_swaps("").is_empty());
+    }
 
     #[test]
     fn generates_valid_uuid_v4_strings() {

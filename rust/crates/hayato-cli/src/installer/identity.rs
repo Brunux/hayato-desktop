@@ -10,6 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use super::config::{InstallConfig, InstallMode};
 use super::deviceinfo::BootType;
 use super::disk::{DiskLayout, run_cmd};
+use crate::system::ssh::DEFAULT_PASSWORD_MARKER;
 use crate::version;
 
 /// Mountpoints excluded from rsync and recreated empty on the target filesystem.
@@ -59,11 +60,33 @@ impl ChrootBinds {
     }
 }
 
+impl ChrootBinds {
+    /// Unmount the binds without `-l` (C-013): a bind that is still busy (a
+    /// lingering `locale-gen` or `chpasswd`) fails the install instead of
+    /// being hidden by a lazy unmount.
+    fn detach(mut self) -> Result<(), String> {
+        while let Some(name) = self.bound.pop() {
+            let p = self.mnt.join(name);
+            if let Err(e) = run_cmd("umount", &[p.to_string_lossy().as_ref()]) {
+                // Put it back so Drop still tries the lazy fallback.
+                self.bound.push(name);
+                return Err(format!("unmount chroot bind {}: {e}", p.display()));
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Drop for ChrootBinds {
+    /// Error-path fallback only: [`ChrootBinds::detach`] is the normal exit.
     fn drop(&mut self) {
         for name in self.bound.iter().rev() {
             let p = self.mnt.join(name);
-            let _ = Command::new("umount").arg("-lf").arg(&p).status();
+            match Command::new("umount").arg("-lf").arg(&p).status() {
+                Ok(st) if st.success() => {}
+                Ok(st) => eprintln!("installer: lazy unmount of {} failed ({st})", p.display()),
+                Err(e) => eprintln!("installer: lazy unmount of {} failed: {e}", p.display()),
+            }
         }
     }
 }
@@ -202,11 +225,15 @@ pub fn apply_target_identity(
         }
     }
 
+    // G-017: passwordless sudo is a live-image-only policy. Every install,
+    // Fresh or Clone, leaves Debian's password-requiring `%sudo` rule in effect.
+    drop_live_sudoers(mnt)?;
+
     if config.mode == InstallMode::Clone {
         return Ok(());
     }
 
-    let _binds = ChrootBinds::attach(mnt)?;
+    let binds = ChrootBinds::attach(mnt)?;
 
     apply_timezone(mnt, &config.timezone)?;
     apply_locale(mnt, &config.locale)?;
@@ -214,7 +241,54 @@ pub fn apply_target_identity(
     apply_primary_user(mnt, config, secret_password)?;
     apply_keyboard_layout(mnt, &config.username, &config.keymap)?;
 
+    binds.detach()
+}
+
+/// The live image's only sudoers drop-in (core `rootfs-setup.sh`).
+pub const LIVE_SUDOERS_DROPIN: &str = "etc/sudoers.d/90-hayato-live";
+
+/// The one rule that drop-in grants.
+pub const LIVE_SUDOERS_RULE: &str = "%sudo ALL=(ALL) NOPASSWD:ALL";
+
+/// True when a sudoers file's only rule is the live image's NOPASSWD rule
+/// (comments and blank lines aside), like core's `drop_live_sudoers`.
+pub fn is_live_sudoers_body(text: &str) -> bool {
+    let rules: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect();
+    rules == [LIVE_SUDOERS_RULE]
+}
+
+/// Remove the live-only drop-in and any legacy one (`99-<user>`, written
+/// before 0.7.1) whose only rule is the live rule from the target. A drop-in
+/// an administrator wrote with any other rule is kept. Never writes one.
+pub fn drop_live_sudoers(mnt: &Path) -> Result<(), String> {
+    let live = mnt.join(LIVE_SUDOERS_DROPIN);
+    match fs::remove_file(&live) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("remove {}: {e}", live.display())),
+    }
+    let Ok(entries) = fs::read_dir(mnt.join("etc/sudoers.d")) else {
+        return Ok(());
+    };
+    for entry in entries.flatten() {
+        if !entry.file_type().is_ok_and(|t| t.is_file()) {
+            continue;
+        }
+        let p = entry.path();
+        if fs::read_to_string(&p).is_ok_and(|t| is_live_sudoers_body(&t)) {
+            fs::remove_file(&p).map_err(|e| format!("remove {}: {e}", p.display()))?;
+        }
+    }
     Ok(())
+}
+
+/// The default-password marker as a path under the target mount.
+fn target_default_password_marker(mnt: &Path) -> PathBuf {
+    mnt.join(DEFAULT_PASSWORD_MARKER.trim_start_matches('/'))
 }
 
 fn apply_timezone(mnt: &Path, timezone: &str) -> Result<(), String> {
@@ -325,15 +399,15 @@ fn apply_primary_user(
 
     if let Some(pw) = secret_password.filter(|s| !s.is_empty()) {
         set_chroot_password(&mnt_str, target_user, pw)?;
+        // The account no longer has the live default password, so Settings
+        // stops warning before it enables SSH.
+        let marker = target_default_password_marker(mnt);
+        match fs::remove_file(&marker) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("remove {}: {e}", marker.display())),
+        }
     }
-
-    let sudoers_dir = mnt.join("etc/sudoers.d");
-    let _ = fs::create_dir_all(&sudoers_dir);
-    let dropin = sudoers_dir.join(format!("99-{target_user}"));
-    fs::write(&dropin, "%sudo ALL=(ALL) NOPASSWD:ALL\n")
-        .map_err(|e| format!("write sudoers drop-in: {e}"))?;
-    fs::set_permissions(&dropin, Permissions::from_mode(0o440))
-        .map_err(|e| format!("chmod sudoers drop-in: {e}"))?;
     Ok(())
 }
 
@@ -510,23 +584,39 @@ pub fn find_uid_1000_user(passwd_path: &Path) -> Option<String> {
     None
 }
 
+/// How deep [`rewrite_home_prefix`] walks below the directory it is given.
+const REWRITE_MAX_DEPTH: usize = 32;
+
 fn rewrite_home_prefix(dir: &Path, old_home: &str, new_home: &str) {
-    if !dir.is_dir() {
+    rewrite_home_prefix_at(dir, old_home, new_home, 0);
+}
+
+/// Rewrite `old_home` to `new_home` in the regular files under `dir` (C-012).
+/// Symlinks are never followed, as files or as directories: a loop would
+/// recurse until the stack overflows, and an absolute link would edit the
+/// running system's files instead of the target's.
+fn rewrite_home_prefix_at(dir: &Path, old_home: &str, new_home: &str, depth: usize) {
+    if depth > REWRITE_MAX_DEPTH {
+        return;
+    }
+    if !fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_dir()) {
         return;
     }
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
         let p = entry.path();
-        if p.is_dir() {
-            rewrite_home_prefix(&p, old_home, new_home);
-        } else if p.is_file() {
-            if let Ok(txt) = fs::read_to_string(&p) {
-                if txt.contains(old_home) {
-                    let _ = fs::write(&p, txt.replace(old_home, new_home));
-                }
-            }
+        if kind.is_dir() {
+            rewrite_home_prefix_at(&p, old_home, new_home, depth + 1);
+        } else if kind.is_file()
+            && let Ok(txt) = fs::read_to_string(&p)
+            && txt.contains(old_home)
+        {
+            let _ = fs::write(&p, txt.replace(old_home, new_home));
         }
     }
 }
@@ -560,6 +650,91 @@ fn read_until_cr_or_lf<R: BufRead>(r: &mut R, out: &mut Vec<u8>) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_live_nopasswd_rule_counts_as_a_live_dropin() {
+        let live = "# Hayato live image only\n%sudo ALL=(ALL) NOPASSWD:ALL\n";
+        let mixed = "%sudo ALL=(ALL) NOPASSWD:ALL\nbob ALL=(ALL) ALL\n";
+        assert!(is_live_sudoers_body(live));
+        assert!(is_live_sudoers_body(LIVE_SUDOERS_RULE));
+        assert!(!is_live_sudoers_body(mixed));
+        assert!(!is_live_sudoers_body("Defaults timestamp_timeout=5\n"));
+        assert!(!is_live_sudoers_body(""));
+    }
+
+    #[test]
+    fn install_drops_live_sudoers_and_keeps_admin_rules() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().join("etc/sudoers.d");
+        fs::create_dir_all(&d).unwrap();
+        fs::write(
+            d.join("90-hayato-live"),
+            "# live\n%sudo ALL=(ALL) NOPASSWD:ALL\n",
+        )
+        .unwrap();
+        fs::write(d.join("99-brunux"), "%sudo ALL=(ALL) NOPASSWD:ALL\n").unwrap();
+        fs::write(d.join("50-admin"), "bob ALL=(ALL) ALL\n").unwrap();
+        fs::write(d.join("README"), "# comments only\n").unwrap();
+        drop_live_sudoers(dir.path()).unwrap();
+        let mut left: Vec<String> = fs::read_dir(&d)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, vec!["50-admin".to_string(), "README".to_string()]);
+        for name in &left {
+            let body = fs::read_to_string(d.join(name)).unwrap();
+            assert!(!body.contains("NOPASSWD"), "{name} grants NOPASSWD");
+        }
+        // Idempotent, and fine without a sudoers.d at all.
+        drop_live_sudoers(dir.path()).unwrap();
+        drop_live_sudoers(&dir.path().join("nothing")).unwrap();
+    }
+
+    #[test]
+    fn default_password_marker_maps_under_the_target() {
+        let p = target_default_password_marker(Path::new("/run/hayato-install/target"));
+        assert_eq!(
+            p,
+            Path::new("/run/hayato-install/target/etc/hayato/default-password")
+        );
+    }
+
+    #[test]
+    fn home_rewrite_skips_symlinks_and_survives_loops() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let host_file = outside.path().join("host.conf");
+        fs::write(&host_file, "path=/home/old/x\n").unwrap();
+
+        let cfg = dir.path().join(".config");
+        fs::create_dir_all(cfg.join("app")).unwrap();
+        fs::write(cfg.join("app/conf"), "path=/home/old/x\n").unwrap();
+        symlink(&cfg, cfg.join("app/loop")).unwrap();
+        symlink(&host_file, cfg.join("escape.conf")).unwrap();
+        symlink(outside.path(), cfg.join("escape-dir")).unwrap();
+
+        rewrite_home_prefix(&cfg, "/home/old", "/home/new");
+
+        assert_eq!(
+            fs::read_to_string(cfg.join("app/conf")).unwrap(),
+            "path=/home/new/x\n"
+        );
+        assert_eq!(
+            fs::read_to_string(&host_file).unwrap(),
+            "path=/home/old/x\n"
+        );
+
+        // A symlinked start directory is not followed either.
+        let linked = dir.path().join("linked");
+        symlink(outside.path(), &linked).unwrap();
+        rewrite_home_prefix(&linked, "/home/old", "/home/new");
+        assert_eq!(
+            fs::read_to_string(&host_file).unwrap(),
+            "path=/home/old/x\n"
+        );
+    }
 
     #[test]
     fn parses_rsync_progress2_percent_and_rate() {

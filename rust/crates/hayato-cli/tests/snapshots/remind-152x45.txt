@@ -42,4 +42,4 @@ Hayato · Reminders
 │                                                                                   │ │                                                                │
 │                                                                                   │ │                                                                │
 ╰───────────────────────────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
- [Enter]  new / cancel   [Ctrl+N]  new reminder   [Tab]  actions   [Esc]  back                                                                          
+ [Enter]  new / cancel   [^N]  new reminder   [Tab]  actions   [Esc]  back                                                                              

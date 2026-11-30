@@ -26,7 +26,8 @@ use ratatui::style::{Modifier, Style};
 
 use super::pick::{Picker, Question, row};
 
-use super::{checked, out, sudo};
+use super::privileged::{PrivRequest, gated, run_cached};
+use super::{checked, out};
 use crate::installer::config::validate_password;
 
 /// What the menu needs before it offers anything.
@@ -263,8 +264,7 @@ fn night_on() -> bool {
 }
 
 fn dnd_path() -> std::path::PathBuf {
-    let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".to_string());
-    std::path::PathBuf::from(runtime)
+    hayato_ui::runtime::runtime_dir()
         .join("hayato")
         .join("notify")
         .join("dnd")
@@ -521,7 +521,9 @@ fn vpn_detail() -> String {
     }
 }
 
-fn firewall_enabled() -> Option<bool> {
+/// `/etc/ufw/ufw.conf` first (world-readable), then a `sudo -n ufw status`
+/// that never prompts. `None` = not installed or not readable without admin.
+pub(crate) fn firewall_enabled() -> Option<bool> {
     if !have("ufw") {
         return None;
     }
@@ -539,6 +541,7 @@ fn firewall_detail() -> String {
     match firewall_enabled() {
         Some(true) => "active".to_string(),
         Some(false) => "inactive".to_string(),
+        None if have("ufw") => format!("unknown \u{00b7} {}", super::privileged::NEEDS_ADMIN),
         None => "not installed".to_string(),
     }
 }
@@ -1879,9 +1882,8 @@ fn dispatch_key(
         "wifi-radio" => {
             let on = wifi_on();
             let action = if on { "off" } else { "on" };
-            if checked(&["nmcli", "radio", "wifi", action]).is_err()
-                && sudo(&["nmcli", "radio", "wifi", action]).is_err()
-            {
+            // NetworkManager's polkit policy allows the active session.
+            if checked(&["nmcli", "radio", "wifi", action]).is_err() {
                 banner = Some(format!("Could not turn Wi-Fi radio {action}"));
             } else {
                 banner = Some(format!("Wi-Fi radio turned {action}"));
@@ -1890,9 +1892,7 @@ fn dispatch_key(
         "bt-radio" => {
             let on = bt_on();
             let action = if on { "off" } else { "on" };
-            if checked(&["bluetoothctl", "power", action]).is_err()
-                && sudo(&["bluetoothctl", "power", action]).is_err()
-            {
+            if checked(&["bluetoothctl", "power", action]).is_err() {
                 banner = Some(format!("Could not power Bluetooth controller {action}"));
             } else {
                 super::bluetooth::signal_bar();
@@ -2817,7 +2817,15 @@ fn dispatch_key(
                     .unwrap_or(100);
                 let next = if cur <= 85 { "100" } else { "80" };
                 let p = path.to_string_lossy().to_string();
-                match sudo(&["sh", "-c", "printf '%s\\n' \"$1\" > \"$2\"", "sh", next, &p]) {
+                let req = PrivRequest::new(
+                    "Settings",
+                    format!("Set the battery charge limit to {next}%"),
+                    "The charge limit is a firmware setting, shared by every user.",
+                )
+                .run(format!("write {next} to {p}"));
+                let argv: [&str; 6] =
+                    ["sh", "-c", "printf '%s\\n' \"$1\" > \"$2\"", "sh", next, &p];
+                match gated(&req, &argv) {
                     Ok(_) => banner = Some(format!("Battery charge limit set to {next}%")),
                     Err(e) => banner = Some(format!("Could not set charge limit: {e}")),
                 }
@@ -2830,11 +2838,17 @@ fn dispatch_key(
             let _ = super::vpn::menu(terminal, design)?;
         }
         "firewall" => match firewall_enabled() {
-            Some(true) => match sudo(&["ufw", "disable"]) {
+            Some(true) => match gated(
+                &firewall_request("Turn off the firewall", "ufw disable"),
+                &["ufw", "disable"],
+            ) {
                 Ok(_) => banner = Some("Firewall (UFW) disabled".to_string()),
                 Err(e) => banner = Some(format!("Could not disable firewall: {e}")),
             },
-            Some(false) => match sudo(&["ufw", "--force", "enable"]) {
+            Some(false) => match gated(
+                &firewall_request("Turn on the firewall", "ufw --force enable"),
+                &["ufw", "--force", "enable"],
+            ) {
                 Ok(_) => banner = Some("Firewall (UFW) enabled".to_string()),
                 Err(e) => banner = Some(format!("Could not enable firewall: {e}")),
             },
@@ -2906,12 +2920,31 @@ fn save_notify(config: super::notify_settings::Config) -> Result<String, String>
     ))
 }
 
+/// The shared admin card's request for a firewall switch.
+fn firewall_request(action: &str, runs: &str) -> PrivRequest {
+    PrivRequest::new(
+        "Settings",
+        action,
+        "The firewall protects the whole computer, for every user.",
+    )
+    .run(runs)
+}
+
 fn change_password(password: &str) -> Result<(), String> {
     use std::io::Write as _;
     if password.is_empty() || password.chars().any(|c| matches!(c, '\n' | '\r' | '\0')) {
         return Err("password cannot be empty or contain newline characters".to_string());
     }
     let user = out(&["id", "-un"]).unwrap_or_else(|| "hayato".to_string());
+    // Q4: `chpasswd` stays behind the shared gate, which asks for the current
+    // password; the new one travels only on chpasswd's stdin.
+    let req = PrivRequest::new(
+        "Settings",
+        "Change password",
+        "Changing the account password needs administrator rights.",
+    )
+    .run("chpasswd");
+    super::privileged::ensure(&req)?;
     let mut child = std::process::Command::new("sudo")
         .args(["-n", "/usr/sbin/chpasswd"])
         .stdin(std::process::Stdio::piped())
@@ -2930,6 +2963,12 @@ fn change_password(password: &str) -> Result<(), String> {
         .wait_with_output()
         .map_err(|error| format!("chpasswd did not finish: {error}"))?;
     if output.status.success() {
+        // G-018: the account no longer has the live default password, so the
+        // SSH screen stops warning. Best effort: a marker left behind only
+        // keeps a harmless warning.
+        if super::ssh::default_password_set() {
+            let _ = run_cached(&["rm", "-f", super::ssh::DEFAULT_PASSWORD_MARKER]);
+        }
         Ok(())
     } else {
         let reason = String::from_utf8_lossy(&output.stderr).trim().to_string();

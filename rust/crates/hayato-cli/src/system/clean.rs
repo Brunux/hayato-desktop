@@ -23,7 +23,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 
-use super::{out, sudo};
+use super::{out, privileged::run_cached};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Reclaimable {
@@ -231,8 +231,8 @@ impl CleanScreen {
             keybar: vec![
                 KeyHint::new("Enter", "clean item"),
                 KeyHint::new("Tab", "actions"),
-                KeyHint::new("Ctrl+A", "clean all safe"),
-                KeyHint::new("Ctrl+R", "rescan"),
+                KeyHint::new("^A", "clean all safe"),
+                KeyHint::new("^R", "rescan"),
                 KeyHint::new("Esc", "back"),
             ],
             rows_height: Cell::new(16),
@@ -257,6 +257,29 @@ impl CleanScreen {
             CleanTarget::Journal => "Vacuuming systemd journal to 100 MB\u{2026}",
             CleanTarget::AllSafe => "Cleaning trash, thumbnails, APT & journal\u{2026}",
         };
+        // The APT cache and the journal are root's: prime sudo on the UI thread
+        // before the runner starts (its closure only uses `sudo -n`).
+        let root_steps: &[&str] = match target {
+            CleanTarget::Apt => &["apt-get clean"],
+            CleanTarget::Journal => &["journalctl --vacuum-size=100M"],
+            CleanTarget::AllSafe => &["apt-get clean", "journalctl --vacuum-size=100M"],
+            CleanTarget::Trash | CleanTarget::Thumbnails => &[],
+        };
+        if !root_steps.is_empty() {
+            let req = super::privileged::PrivRequest::new(
+                "Free space",
+                label.trim_end_matches('\u{2026}'),
+                "The package cache and the system journal belong to the system.",
+            )
+            .runs(root_steps.iter().map(|s| s.to_string()).collect());
+            if let Err(refusal) = super::privileged::ensure(&req) {
+                // "Clean all safe" still empties the trash and thumbnails.
+                if !matches!(target, CleanTarget::AllSafe) {
+                    self.runner.set_persistent_error(refusal.message());
+                    return;
+                }
+            }
+        }
         let before = self
             .rec
             .as_ref()
@@ -275,13 +298,13 @@ impl CleanScreen {
                     let _ = fs::remove_dir_all(Path::new(&home).join(".cache/thumbnails"));
                 }
                 CleanTarget::Apt => {
-                    if let Err(e) = sudo(&["apt-get", "clean"]) {
+                    if let Err(e) = run_cached(&["apt-get", "clean"]) {
                         ok = false;
                         err_msg = e;
                     }
                 }
                 CleanTarget::Journal => {
-                    if let Err(e) = sudo(&["journalctl", "--vacuum-size=100M"]) {
+                    if let Err(e) = run_cached(&["journalctl", "--vacuum-size=100M"]) {
                         ok = false;
                         err_msg = e;
                     }
@@ -290,8 +313,8 @@ impl CleanScreen {
                     let _ = fs::remove_dir_all(Path::new(&home).join(".local/share/Trash/files"));
                     let _ = fs::remove_dir_all(Path::new(&home).join(".local/share/Trash/info"));
                     let _ = fs::remove_dir_all(Path::new(&home).join(".cache/thumbnails"));
-                    let _ = sudo(&["apt-get", "clean"]);
-                    let _ = sudo(&["journalctl", "--vacuum-size=100M"]);
+                    let _ = run_cached(&["apt-get", "clean"]);
+                    let _ = run_cached(&["journalctl", "--vacuum-size=100M"]);
                 }
             }
             let rec = calculate_reclaimable();

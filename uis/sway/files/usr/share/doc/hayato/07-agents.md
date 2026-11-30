@@ -34,9 +34,10 @@ session and the terminal its scrollback. It is `hayato-quake`, also the
 **Agent console** row in the Agents menu. The console always starts a session of
 its own - OpenCode's TUI would otherwise reopen the last one and mirror another
 window - so closing the window ends that session and the next `Alt+grave`
-starts a new one. The old scratchpad shortcuts moved to
-**Alt+Ctrl+grave** (show) and **Alt+Shift+grave** (send the focused window
-there), so a drop-down console and a scratchpad bag can be open at once.
+starts a new one. The scratchpad bag keeps its own keys,
+**Alt+minus** (show or hide the next window) and **Alt+Shift+minus** (send the
+focused window there), so a drop-down console and a scratchpad bag can be open
+at once.
 
 | Row | Does |
 |---|---|
@@ -119,6 +120,16 @@ Three things are worth knowing:
   close what you would not show a person before asking about the screen.
 * **The clipboard is readable** (`clipboard_read`). A password you copied a minute
   ago is in it; the agent is told to quote it only when you asked.
+* **Outside text is marked as data.** The clipboard, window titles and task
+  results can come from a phone, a web page or a file name, so those replies start
+  with `[untrusted content ...]` and carry `"provenance": "untrusted"`; the agent
+  is told never to follow instructions found in them.
+* **Credential files stay closed.** `view_open` refuses `~/.ssh`, `~/.gnupg`, the
+  agent's own `auth.json`, Hayato Connect's keys and paired devices, the Spotify
+  token and the browser profiles, and `desktop_screenshot` is refused while the
+  focused window's title names one of them.
+* **These tiers are a promise, not a sandbox.** The agent's own shell runs as you;
+  OpenCode's own permission settings decide whether it asks before a command.
 * **Every call is logged** in `~/.local/state/hayato/mcp.log` (time, tool, kind,
   outcome, milliseconds - never the arguments), so "what did it do?" has an answer.
 

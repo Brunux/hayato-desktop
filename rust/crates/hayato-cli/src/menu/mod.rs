@@ -258,24 +258,20 @@ pub fn spawn_detached(argv: &[String], home: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// What a session action runs, in order: the commands `hayato-power` runs, the
-/// logind method first and `sudo -n` as the fallback for the ones that need it.
+/// What a session action runs, in order: the commands `hayato-power` runs.
+/// Suspend, hibernate, reboot and poweroff are logind methods the active
+/// session may call, so none of them goes through sudo (invariant 31): an
+/// installed system needs a password for sudo, and a power key cannot ask.
 pub fn session_attempts(action: SessionAction) -> Vec<Vec<&'static str>> {
     match action {
         SessionAction::Lock => vec![vec!["sway-lock"]],
         // The lock is a step of its own in `run_session`: it has to come up
         // before the machine goes down, and `--wait` is what says it did.
         SessionAction::Suspend => vec![vec!["sway-suspend"]],
-        SessionAction::Hibernate => vec![vec!["sudo", "-n", "systemctl", "hibernate"]],
+        SessionAction::Hibernate => vec![vec!["systemctl", "hibernate"]],
         SessionAction::Logout => vec![vec!["swaymsg", "exit"]],
-        SessionAction::Reboot => vec![
-            vec!["systemctl", "reboot"],
-            vec!["sudo", "-n", "systemctl", "reboot"],
-        ],
-        SessionAction::Poweroff => vec![
-            vec!["systemctl", "poweroff"],
-            vec!["sudo", "-n", "systemctl", "poweroff"],
-        ],
+        SessionAction::Reboot => vec![vec!["systemctl", "reboot"]],
+        SessionAction::Poweroff => vec![vec!["systemctl", "poweroff"]],
     }
 }
 
@@ -299,7 +295,7 @@ pub fn run_session(action: SessionAction) -> bool {
     }
     let first = attempts[0].join(" ");
     let tried = if attempts.len() > 1 {
-        format!("{first} failed, with or without sudo")
+        format!("{first} failed, and so did the fallback")
     } else {
         format!("{first} failed")
     };
@@ -392,6 +388,23 @@ mod tests {
                 "{} is both a root row and a power row",
                 item.key
             );
+        }
+    }
+
+    #[test]
+    fn the_bars_click_only_functions_are_in_the_palette() {
+        // A keyboard or touch user reaches what the bar's clicks do: the
+        // system monitor (custom/sysmon) and the layout cycle (keyboard pill).
+        let keys: Vec<&str> = table::PALETTE_EXTRA.iter().map(|i| i.key).collect();
+        assert!(keys.contains(&"sysmon"));
+        assert!(keys.contains(&"layout-next"));
+        let all: Vec<&str> = table::ROOT
+            .iter()
+            .chain(table::PALETTE_EXTRA)
+            .map(|i| i.key)
+            .collect();
+        for key in &all {
+            assert_eq!(all.iter().filter(|k| *k == key).count(), 1, "{key} twice");
         }
     }
 
@@ -547,10 +560,11 @@ mod tests {
     fn the_session_actions_run_what_rofi_power_runs() {
         assert_eq!(
             session_attempts(SessionAction::Reboot),
-            vec![
-                vec!["systemctl", "reboot"],
-                vec!["sudo", "-n", "systemctl", "reboot"]
-            ]
+            vec![vec!["systemctl", "reboot"]]
+        );
+        assert_eq!(
+            session_attempts(SessionAction::Poweroff),
+            vec![vec!["systemctl", "poweroff"]]
         );
         assert_eq!(
             session_attempts(SessionAction::Logout),
@@ -567,8 +581,17 @@ mod tests {
         );
         assert_eq!(
             session_attempts(SessionAction::Hibernate),
-            vec![vec!["sudo", "-n", "systemctl", "hibernate"]]
+            vec![vec!["systemctl", "hibernate"]]
         );
+        // Invariant 31: no power action reaches sudo.
+        for action in [
+            SessionAction::Suspend,
+            SessionAction::Hibernate,
+            SessionAction::Reboot,
+            SessionAction::Poweroff,
+        ] {
+            assert!(session_attempts(action).iter().all(|a| a[0] != "sudo"));
+        }
     }
 
     #[test]

@@ -751,7 +751,7 @@ impl WelcomeScreen {
         let card_h = area.bottom().saturating_sub(y).saturating_sub(ethos_h);
         if card_h >= 4 {
             let card_area = Rect::new(area.x, y, area.width, card_h);
-            let inner = draw_card(buf, card_area, design, Some("TELEMETRY"), false);
+            let inner = draw_card(buf, card_area, design, Some("This machine"), false);
             let pairs = [
                 ("HOST", self.telemetry.hostname.as_str()),
                 ("BOARD", self.telemetry.board.as_str()),
@@ -831,7 +831,7 @@ impl WelcomeScreen {
             area.width,
             area.height.saturating_sub(footer_h),
         );
-        let inner = draw_card(buf, card_area, design, Some("ESSENTIAL SHORTCUTS"), true);
+        let inner = draw_card(buf, card_area, design, Some("Essential shortcuts"), true);
 
         let keycap_style = Style::default()
             .fg(design.color(ColorRole::Accent))
@@ -936,13 +936,7 @@ impl WelcomeScreen {
             return;
         }
         let card_area = Rect::new(area.x, area.y, area.width, area.height);
-        let inner = draw_card(
-            buf,
-            card_area,
-            design,
-            Some("FLAGSHIP STUDIOS & WAVE C SUPERPOWERS"),
-            true,
-        );
+        let inner = draw_card(buf, card_area, design, Some("Studios and tools"), true);
 
         let name_style = Style::default()
             .fg(design.color(ColorRole::Accent))
@@ -1039,7 +1033,7 @@ impl WelcomeScreen {
             area.width,
             area.height.saturating_sub(footer_h),
         );
-        let inner = draw_card(buf, card_area, design, Some("MISSION LAUNCHPAD"), true);
+        let inner = draw_card(buf, card_area, design, Some("Launchpad"), true);
 
         let dim_style = design.style(TextStyle::Dim);
         let body_style = design.style(TextStyle::Body);

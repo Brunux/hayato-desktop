@@ -100,15 +100,8 @@ impl GreeterState {
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        let Some(parent) = path.parent() else {
-            return Err("invalid greeter state path".into());
-        };
-        fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
-        let tmp = parent.join(".state.json.new");
         let body = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
-        fs::write(&tmp, body).map_err(|e| format!("write {}: {e}", tmp.display()))?;
-        fs::rename(&tmp, path).map_err(|e| format!("rename {}: {e}", path.display()))?;
-        Ok(())
+        hayato_theme::store::write_atomic(path, &body)
     }
 }
 
@@ -507,20 +500,12 @@ pub fn load_greeter_config(path: &Path) -> GreeterConfig {
         .unwrap_or_default()
 }
 
-/// Save [`GreeterConfig`] to `path`, using passwordless `sudo -n` if `path` is
-/// system-owned (such as `/etc/hayato/greeter.toml`).
+/// Save [`GreeterConfig`] to `path`, through the shared admin gate and
+/// `sudo -n` if `path` is system-owned (such as `/etc/hayato/greeter.toml`).
 pub fn save_greeter_config(path: &Path, cfg: &GreeterConfig) -> Result<(), String> {
     let body = format_greeter_config(cfg);
-    if let Some(parent) = path.parent() {
-        if fs::create_dir_all(parent).is_ok() {
-            let tmp = parent.join(".greeter.toml.new");
-            if fs::write(&tmp, &body).is_ok() {
-                if fs::rename(&tmp, path).is_ok() {
-                    return Ok(());
-                }
-                let _ = fs::remove_file(&tmp);
-            }
-        }
+    if hayato_theme::store::write_atomic(path, &body).is_ok() {
+        return Ok(());
     }
 
     if path != Path::new(DEFAULT_CONFIG_FILE) {
@@ -545,6 +530,18 @@ pub fn save_greeter_config(path: &Path, cfg: &GreeterConfig) -> Result<(), Strin
         tmp.flush().map_err(|e| format!("flush temp config: {e}"))?;
     }
 
+    // System-owned: root through the shared admin card (invariant 31), then
+    // the unchanged `sudo -n install`.
+    let req = crate::system::privileged::PrivRequest::new(
+        "Greeter settings",
+        "Save the login screen settings",
+        "The login screen is shared by every user of this computer.",
+    )
+    .run(format!("install -m 0644 {}", path.display()));
+    if let Err(refusal) = crate::system::privileged::ensure(&req) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(refusal.message());
+    }
     let status = Command::new("sudo")
         .args([
             "-n", "install", "-D", "-m", "0644", "-o", "root", "-g", "root",
@@ -720,8 +717,7 @@ pub fn prepare_session_assets(
     theme: &Theme,
     exe: &str,
 ) -> Result<PreparedSession, String> {
-    fs::create_dir_all(runtime_dir)
-        .map_err(|e| format!("create {}: {e}", runtime_dir.display()))?;
+    ensure_private_dir(runtime_dir)?;
 
     let foot_ini_path = runtime_dir.join("foot.ini");
     let foot_body = render_greeter_foot_ini(theme, theme_slug)?;
@@ -751,12 +747,34 @@ fn default_state_path() -> PathBuf {
 }
 
 fn default_runtime_dir() -> PathBuf {
-    if let Ok(xdg) = std::env::var("XDG_RUNTIME_DIR") {
-        if !xdg.trim().is_empty() {
-            return PathBuf::from(xdg).join("hayato-greeter");
-        }
+    // `$XDG_RUNTIME_DIR`, else `/run/user/<uid>` or a 0700 directory under the
+    // greeter's home: never a predictable name in the shared /tmp (G-020).
+    hayato_ui::runtime::runtime_dir().join("hayato-greeter")
+}
+
+/// Creates `dir` 0700 and refuses one that is a symlink or belongs to someone
+/// else: the greeter runs sway with the config it writes there, so another
+/// local user must not be able to pre-create it (G-020).
+pub fn ensure_private_dir(dir: &Path) -> Result<(), String> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+    if let Some(parent) = dir.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
     }
-    PathBuf::from("/tmp").join(format!("hayato-greeter-{}", std::process::id()))
+    match fs::DirBuilder::new().mode(0o700).create(dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(format!("create {}: {e}", dir.display())),
+    }
+    let meta = fs::symlink_metadata(dir).map_err(|e| format!("stat {}: {e}", dir.display()))?;
+    let me = fs::metadata("/proc/self").map(|m| m.uid()).ok();
+    if !meta.is_dir() || meta.file_type().is_symlink() || me.is_some_and(|uid| uid != meta.uid()) {
+        return Err(format!(
+            "{} is not a private directory owned by the greeter",
+            dir.display()
+        ));
+    }
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
+        .map_err(|e| format!("chmod {}: {e}", dir.display()))
 }
 
 fn resolve_user_home(users: &[UserEntry], state: &GreeterState) -> Option<PathBuf> {
@@ -1123,6 +1141,24 @@ DesktopNames=sway;wlroots;swayfx
         };
         state.save(&path).unwrap();
         assert_eq!(GreeterState::load(&path), state);
+    }
+
+    #[test]
+    fn the_runtime_dir_is_private_and_a_planted_symlink_is_refused() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("run/hayato-greeter");
+        ensure_private_dir(&dir).unwrap();
+        let mode = fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700);
+        let elsewhere = tmp.path().join("attacker");
+        fs::create_dir(&elsewhere).unwrap();
+        let planted = tmp.path().join("planted");
+        std::os::unix::fs::symlink(&elsewhere, &planted).unwrap();
+        assert!(ensure_private_dir(&planted).is_err());
+        let theme = load_theme_by_slug("solarized").unwrap();
+        assert!(prepare_session_assets(&planted, "solarized", &theme, "/usr/bin/hayato").is_err());
+        assert!(!elsewhere.join("sway.conf").exists());
     }
 
     #[test]

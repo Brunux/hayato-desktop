@@ -42,4 +42,4 @@ Hayato · Files · Search                                                       
 │                                                                                 ││                                                                   │
 │                                                                                 ││                                                                   │
 ╰─────────────────────────────────────────────────────────────────────────────────╯╰───────────────────────────────────────────────────────────────────╯
- [Enter]  open   [Tab]  actions   [Bksp]  up   [Ctrl+H]  dotfiles   [Esc]  close
+ [Enter]  open   [Tab]  actions   [Bksp]  up   [^H]  dotfiles   [Esc]  close

@@ -80,6 +80,19 @@ if [ "$(sed -n 's/^enabled=//p' "$CONF" 2>/dev/null | tail -1)" = no ]; then
 	exit 0
 fi
 
+# --- not while the screen is locked ----------------------------------------
+
+# A stick plugged into a locked machine is not mounted: nobody at the screen
+# asked for it, and mounting runs the kernel's filesystem parser on whatever
+# the stick holds (G-021). logind's LockedHint is the signal; the stick mounts
+# from Files (Places) after unlocking.
+for _s in $(loginctl show-user "$USER_NAME" -p Sessions --value 2>/dev/null); do
+	if [ "$(loginctl show-session "$_s" -p LockedHint --value 2>/dev/null)" = yes ]; then
+		echo "session $_s is locked: not mounting $DEV" >&2
+		exit 0
+	fi
+done
+
 # --- is this a device this helper should touch? -----------------------------
 
 # The disk it belongs to.  lsblk's PKNAME is empty for a whole disk that carries
@@ -173,7 +186,9 @@ while [ "$TRIES" -lt 25 ]; do
 	sleep 0.2
 done
 
-LABEL=$(lsblk -no LABEL "$DEV" 2>/dev/null | head -1)
+# The label is whatever the stick says: drop control characters and markup
+# brackets and keep it short before it reaches a card (G-021).
+LABEL=$(lsblk -no LABEL "$DEV" 2>/dev/null | head -1 | tr -d '\000-\037\177<>&' | cut -c1-48)
 [ -n "$LABEL" ] || LABEL=${DEV##*/}
 
 if [ -z "$MOUNTED" ]; then

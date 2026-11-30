@@ -899,7 +899,7 @@ impl Answer {
             vec![("s", "stop"), ("Esc", "stop and close")]
         } else if self.state() == Some(TaskState::Done) {
             vec![
-                ("c", "copy"),
+                ("c/^Y", "copy"),
                 ("\u{2191}\u{2193}", "scroll"),
                 ("Esc", "close"),
             ]
@@ -968,7 +968,11 @@ impl Answer {
                     ESCAPE
                 })
             }
-            KeyCode::Char('c') if plain && self.state() == Some(TaskState::Done) => {
+            KeyCode::Char('c' | 'y')
+                if ((plain && key.code == KeyCode::Char('c'))
+                    || (ctrl && !alt && key.code == KeyCode::Char('y')))
+                    && self.state() == Some(TaskState::Done) =>
+            {
                 self.message = Some(match hayato_ui::card::copy_to_clipboard(&self.text()) {
                     Ok(()) => "Copied to the clipboard".to_string(),
                     Err(_) => "Could not copy: wl-copy did not take it".to_string(),
@@ -1138,6 +1142,11 @@ pub fn wrap(text: &str, width: usize) -> Vec<String> {
                     cells += w;
                     cut = index + ch.len_utf8();
                 }
+                // A character wider than the whole line (a CJK glyph or an
+                // emoji at width 1) still has to leave, or the loop never ends.
+                if cut == 0 {
+                    cut = word.chars().next().map_or(word.len(), char::len_utf8);
+                }
                 if !line.is_empty() {
                     out.push(std::mem::take(&mut line));
                     line_width = 0;
@@ -1161,6 +1170,15 @@ pub fn wrap(text: &str, width: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wrap_ends_on_a_wide_character_narrower_than_the_line_allows() {
+        assert_eq!(
+            wrap("\u{4e2d}\u{6587}", 1),
+            vec!["\u{4e2d}", "\u{6587}", ""]
+        );
+        assert_eq!(wrap("a\u{1f600}b", 1), vec!["a", "\u{1f600}", "b"]);
+    }
 
     #[test]
     fn wrap_breaks_at_spaces_and_keeps_paragraphs() {

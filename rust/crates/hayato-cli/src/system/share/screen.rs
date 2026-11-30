@@ -385,18 +385,18 @@ impl ShareScreen {
                 KeyHint::new("Enter", "share"),
                 KeyHint::new("v", "receive"),
                 KeyHint::new("p", "connect"),
-                KeyHint::new("c", "copy URL"),
+                KeyHint::new("c/^Y", "copy URL"),
                 KeyHint::new("r", "+5m"),
                 KeyHint::new("Esc", "close"),
             ],
             SharePhase::ActiveLan | SharePhase::Receive => vec![
-                KeyHint::new("c", "copy URL"),
+                KeyHint::new("c/^Y", "copy URL"),
                 KeyHint::new("r", "+5m"),
                 KeyHint::new("Esc", "back"),
             ],
             SharePhase::DirectQr { .. } => vec![
                 KeyHint::new("s", "save PNG"),
-                KeyHint::new("c", "copy"),
+                KeyHint::new("c/^Y", "copy"),
                 KeyHint::new("Esc", "back"),
             ],
             SharePhase::ConfirmLargeZip(_) => vec![
@@ -901,7 +901,10 @@ impl Screen for ShareScreen {
                         }
                         return Outcome::Consumed;
                     }
-                    KeyCode::Char('c') if plain => {
+                    KeyCode::Char('c' | 'y')
+                        if (plain && key.code == KeyCode::Char('c'))
+                            || (ctrl && !alt && key.code == KeyCode::Char('y')) =>
+                    {
                         if let SharePhase::DirectQr { text, .. } = &self.phase {
                             let t = text.clone();
                             self.direct_qr_status = true;
@@ -942,7 +945,10 @@ impl Screen for ShareScreen {
                 self.open_in_connect();
                 return Outcome::Done(hayato_ui::app::exit::OK);
             }
-            KeyCode::Char('c') if plain => {
+            KeyCode::Char('c' | 'y')
+                if (plain && key.code == KeyCode::Char('c'))
+                    || (ctrl && !alt && key.code == KeyCode::Char('y')) =>
+            {
                 if let Some(srv) = &self.server {
                     let u = srv.url.clone();
                     self.copy_text(&u, "Share URL");

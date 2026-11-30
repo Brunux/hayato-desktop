@@ -110,7 +110,7 @@ impl RemindScreen {
             header: Header::new("Hayato").subtitle("Reminders"),
             keybar: vec![
                 KeyHint::new("Enter", "new / cancel"),
-                KeyHint::new("Ctrl+N", "new reminder"),
+                KeyHint::new("^N", "new reminder"),
                 KeyHint::new("Tab", "actions"),
                 KeyHint::new("Esc", "back"),
             ],

@@ -9,12 +9,17 @@
 //! - **Tier 3 (Free Account / Unlinked):** Browse & open tracks in browser cleanly.
 //!
 //! Credentials are stored at `~/.config/hayato/cassette/spotify.json` with mode `0600`
-//! and excluded from release images by `make-release.sh`.
+//! (created with that mode, then renamed into place) and excluded from release
+//! images by `make-release.sh`. Tokens never appear in a process's argv: curl
+//! reads the URL, headers and body from a `-K -` config on stdin
+//! (`curl_with_config`), because `/proc/<pid>/cmdline` is world-readable.
+//! The OAuth callback accepts only a request carrying the random `state` it
+//! sent (`parse_callback`).
 
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -59,10 +64,33 @@ pub fn load_token() -> Option<SpotifyToken> {
 pub fn save_token(tok: &SpotifyToken) -> Result<(), String> {
     let dir = config_dir();
     fs::create_dir_all(&dir).map_err(|e| format!("create config dir: {e}"))?;
-    let path = token_path();
     let json = serde_json::to_string_pretty(tok).map_err(|e| format!("serialize token: {e}"))?;
-    fs::write(&path, json).map_err(|e| format!("write token: {e}"))?;
-    let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+    write_private_atomic(&token_path(), json.as_bytes())
+}
+
+/// Write `bytes` to a fresh `0600` temp file beside `path`, fsync, then rename:
+/// the secret is never readable through a default-umask file, not even briefly.
+fn write_private_atomic(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    let tmp = path.with_extension(format!("json.tmp.{}", std::process::id()));
+    let _ = fs::remove_file(&tmp);
+    let written = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&tmp)
+        .and_then(|mut f| {
+            f.write_all(bytes)?;
+            f.sync_all()
+        });
+    if let Err(e) = written {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("write token: {e}"));
+    }
+    fs::rename(&tmp, path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("commit token: {e}")
+    })?;
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
     Ok(())
 }
 
@@ -94,6 +122,150 @@ pub fn generate_pkce() -> (String, String) {
     (verifier, challenge)
 }
 
+/// An OAuth `state` independent of the PKCE verifier (128 random bits).
+pub(crate) fn random_state() -> String {
+    let mut raw = [0u8; 16];
+    if let Ok(mut f) = fs::File::open("/dev/urandom")
+        && f.read_exact(&mut raw).is_ok()
+    {
+        return base64url_encode(&raw);
+    }
+    // No urandom: fall back to a second PKCE verifier's entropy source.
+    generate_pkce().0[..22].to_string()
+}
+
+/// What one request to the local OAuth callback means.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Callback {
+    Code(String),
+    Error(String),
+    /// Missing or wrong `state`: answer 400 and keep waiting.
+    Ignore,
+}
+
+/// Parse the callback's query string; only a matching `state` counts.
+pub(crate) fn parse_callback(query: &str, expected_state: &str) -> Callback {
+    let mut code = None;
+    let mut err = None;
+    let mut state_ok = false;
+    for pair in query.split('&') {
+        if let Some((k, v)) = pair.split_once('=') {
+            match k {
+                "code" => code = Some(v.to_string()),
+                "error" => err = Some(v.to_string()),
+                "state" => state_ok = !expected_state.is_empty() && ct_eq(v, expected_state),
+                _ => {}
+            }
+        }
+    }
+    if !state_ok {
+        return Callback::Ignore;
+    }
+    match (code, err) {
+        (_, Some(e)) => Callback::Error(e),
+        (Some(c), None) if !c.is_empty() => Callback::Code(c),
+        _ => Callback::Ignore,
+    }
+}
+
+fn ct_eq(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// Accept requests on the callback listener until one carries `state`.
+pub(crate) fn wait_for_oauth_code(
+    listener: &TcpListener,
+    state: &str,
+    ok_html: &str,
+    timeout_msg: &str,
+    reject_prefix: &str,
+) -> Result<String, String> {
+    let deadline = SystemTime::now() + Duration::from_secs(120);
+    loop {
+        if SystemTime::now() >= deadline {
+            return Err(timeout_msg.to_string());
+        }
+        if let Ok((mut stream, _)) = listener.accept() {
+            let _ = stream.set_nonblocking(false);
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let first_line = req.lines().next().unwrap_or("");
+            let query = first_line
+                .split_whitespace()
+                .nth(1)
+                .and_then(|p| p.split_once('?').map(|(_, q)| q))
+                .unwrap_or("");
+            let verdict = parse_callback(query, state);
+            let html = match verdict {
+                Callback::Code(_) => ok_html,
+                _ => {
+                    "HTTP/1.1 400 Bad Request\r\nContent-Type: text/html\r\n\r\n<html><body><h2>Spotify login cancelled or failed.</h2></body></html>"
+                }
+            };
+            let _ = stream.write_all(html.as_bytes());
+            let _ = stream.flush();
+            match verdict {
+                Callback::Code(c) => return Ok(c),
+                Callback::Error(e) => return Err(format!("{reject_prefix}: {e}")),
+                Callback::Ignore => {}
+            }
+        }
+        std::thread::sleep(Duration::from_millis(120));
+    }
+}
+
+/// Quote one `curl -K` config value (no newlines; `\` and `"` escaped).
+fn curl_config_value(raw: &str) -> Result<String, String> {
+    if raw.contains('\n') || raw.contains('\r') {
+        return Err("value contains a newline".to_string());
+    }
+    Ok(format!(
+        "\"{}\"",
+        raw.replace('\\', "\\\\").replace('"', "\\\"")
+    ))
+}
+
+/// Build a curl config: `url`, then `header` and `data` lines.
+fn curl_config(url: &str, headers: &[&str], data: Option<&str>) -> Result<String, String> {
+    let mut cfg = format!("url = {}\n", curl_config_value(url)?);
+    for h in headers {
+        cfg.push_str(&format!("header = {}\n", curl_config_value(h)?));
+    }
+    if let Some(d) = data {
+        cfg.push_str(&format!("data = {}\n", curl_config_value(d)?));
+    }
+    Ok(cfg)
+}
+
+/// Run curl with `args`; secrets (URL, Authorization, form) go in `config` on stdin.
+pub(crate) fn curl_with_config(
+    args: &[&str],
+    config: &str,
+) -> Result<std::process::Output, String> {
+    let mut child = Command::new("curl")
+        .args(args)
+        .args(["-K", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("curl failed: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(config.as_bytes())
+            .map_err(|e| format!("curl config: {e}"))?;
+    }
+    child
+        .wait_with_output()
+        .map_err(|e| format!("curl failed: {e}"))
+}
+
 /// Build the Spotify OAuth 2.0 PKCE authorize URL.
 pub fn authorize_url(client_id: &str, challenge: &str, state: &str) -> String {
     format!(
@@ -118,59 +290,24 @@ pub fn login_pkce(client_id: &str) -> Result<SpotifyToken, String> {
     let _ = listener.set_nonblocking(true);
 
     let (verifier, challenge) = generate_pkce();
-    let state = &verifier[..16];
-    let url = authorize_url(cid, &challenge, state);
+    let state = random_state();
+    let url = authorize_url(cid, &challenge, &state);
 
-    let _ = Command::new("xdg-open")
-        .arg(&url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
+    let _ = crate::spawn_reaped(
+        Command::new("xdg-open")
+            .arg(&url)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+    );
 
-    let deadline = SystemTime::now() + Duration::from_secs(120);
-    let code = loop {
-        if SystemTime::now() >= deadline {
-            return Err("Timed out waiting for Spotify browser login (120s)".to_string());
-        }
-        if let Ok((mut stream, _)) = listener.accept() {
-            let mut buf = [0u8; 4096];
-            let n = stream.read(&mut buf).unwrap_or(0);
-            let req = String::from_utf8_lossy(&buf[..n]);
-            let first_line = req.lines().next().unwrap_or("");
-            let query = first_line
-                .split_whitespace()
-                .nth(1)
-                .and_then(|p| p.split_once('?').map(|(_, q)| q))
-                .unwrap_or("");
-            let mut got_code = None;
-            let mut got_err = None;
-            for pair in query.split('&') {
-                if let Some((k, v)) = pair.split_once('=') {
-                    if k == "code" {
-                        got_code = Some(v.to_string());
-                    } else if k == "error" {
-                        got_err = Some(v.to_string());
-                    }
-                }
-            }
-            let html = if got_code.is_some() {
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<html><body style='background:#111;color:#eee;font-family:monospace;padding:2rem'><h2>Hayato Cassette connected!</h2><p>You can close this tab and return to Hayato Cassette.</p></body></html>"
-            } else {
-                "HTTP/1.1 400 Bad Request\r\nContent-Type: text/html\r\n\r\n<html><body><h2>Spotify login cancelled or failed.</h2></body></html>"
-            };
-            let _ = stream.write_all(html.as_bytes());
-            let _ = stream.flush();
-
-            if let Some(e) = got_err {
-                return Err(format!("Spotify rejected login: {e}"));
-            }
-            if let Some(c) = got_code {
-                break c;
-            }
-        }
-        std::thread::sleep(Duration::from_millis(120));
-    };
+    let code = wait_for_oauth_code(
+        &listener,
+        &state,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<html><body style='background:#111;color:#eee;font-family:monospace;padding:2rem'><h2>Hayato Cassette connected!</h2><p>You can close this tab and return to Hayato Cassette.</p></body></html>",
+        "Timed out waiting for Spotify browser login (120s)",
+        "Spotify rejected login",
+    )?;
 
     exchange_code(cid, &code, &verifier)
 }
@@ -249,35 +386,27 @@ fn ensure_fresh(tok: &mut SpotifyToken) -> Result<(), String> {
 }
 
 fn curl_post_form(url: &str, form: &str) -> Result<String, String> {
-    let out = Command::new("curl")
-        .args([
-            "-sS",
-            "--max-time",
-            "10",
-            "-X",
-            "POST",
-            "-H",
-            "Content-Type: application/x-www-form-urlencoded",
-            "--data",
-            form,
-            url,
-        ])
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("curl failed: {e}"))?;
+    let cfg = curl_config(
+        url,
+        &["Content-Type: application/x-www-form-urlencoded"],
+        Some(form),
+    )?;
+    let out = curl_with_config(&["-sS", "--max-time", "10", "-X", "POST"], &cfg)?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+pub(crate) fn curl_post_form_public(url: &str, form: &str) -> Result<String, String> {
+    curl_post_form(url, form)
+}
+
 fn api_get(tok: &mut SpotifyToken, url: &str) -> Result<Value, String> {
     ensure_fresh(tok)?;
     let auth = format!("Authorization: Bearer {}", tok.access_token);
-    let out = Command::new("curl")
-        .args(["-sS", "--max-time", "10", "-H", &auth, url])
-        .stdin(Stdio::null())
-        .output()
+    let cfg = curl_config(url, &[&auth], None)?;
+    let out = curl_with_config(&["-sS", "--max-time", "10"], &cfg)
         .map_err(|e| format!("curl GET failed: {e}"))?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
@@ -293,26 +422,12 @@ fn api_action(
 ) -> Result<(), String> {
     ensure_fresh(tok)?;
     let auth = format!("Authorization: Bearer {}", tok.access_token);
-    let mut cmd = Command::new("curl");
-    cmd.args([
-        "-sS",
-        "--max-time",
-        "10",
-        "-X",
-        method,
-        "-H",
-        &auth,
-        "-H",
-        "Content-Type: application/json",
-    ]);
-    if let Some(body) = json_body {
-        cmd.args(["--data", body]);
-    } else {
-        cmd.args(["--data", ""]);
-    }
-    cmd.arg(url).stdin(Stdio::null());
-    let out = cmd
-        .output()
+    let cfg = curl_config(
+        url,
+        &[&auth, "Content-Type: application/json"],
+        Some(json_body.unwrap_or("")),
+    )?;
+    let out = curl_with_config(&["-sS", "--max-time", "10", "-X", method], &cfg)
         .map_err(|e| format!("curl {method} failed: {e}"))?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
@@ -606,6 +721,55 @@ mod tests {
         let d = sha256(b"abc");
         assert_eq!(d[0], 0xba);
         assert_eq!(d[1], 0x78);
+    }
+
+    #[test]
+    fn oauth_callback_requires_the_random_state() {
+        let st = random_state();
+        assert!(st.len() >= 22);
+        assert_ne!(st, random_state());
+        assert_eq!(
+            parse_callback(&format!("code=abc&state={st}"), &st),
+            Callback::Code("abc".into())
+        );
+        assert_eq!(
+            parse_callback(&format!("error=access_denied&state={st}"), &st),
+            Callback::Error("access_denied".into())
+        );
+        // No state, a wrong state or an empty expected state never ends the login.
+        assert_eq!(parse_callback("code=abc", &st), Callback::Ignore);
+        assert_eq!(parse_callback("error=x&state=nope", &st), Callback::Ignore);
+        assert_eq!(parse_callback("code=abc&state=", ""), Callback::Ignore);
+        assert_eq!(
+            parse_callback(&format!("state={st}"), &st),
+            Callback::Ignore
+        );
+    }
+
+    #[test]
+    fn curl_config_keeps_tokens_out_of_argv_and_quotes_values() {
+        let cfg = curl_config(
+            "https://api.spotify.com/v1/me",
+            &["Authorization: Bearer tok\"en"],
+            Some("a=1&b=\\2"),
+        )
+        .unwrap();
+        assert!(cfg.contains("url = \"https://api.spotify.com/v1/me\"\n"));
+        assert!(cfg.contains("header = \"Authorization: Bearer tok\\\"en\"\n"));
+        assert!(cfg.contains("data = \"a=1&b=\\\\2\"\n"));
+        assert!(curl_config("https://x", &["a\nb"], None).is_err());
+    }
+
+    #[test]
+    fn saved_token_file_is_private() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("spotify.json");
+        std::fs::write(&path, "old").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        write_private_atomic(&path, b"{}").unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{}");
     }
 
     #[test]

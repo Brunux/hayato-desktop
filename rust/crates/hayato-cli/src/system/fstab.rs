@@ -121,10 +121,10 @@ pub fn partition(disk: &str) -> String {
 /// file the next boot reads.
 pub fn write(source: &Path) -> Result<(), String> {
     let from = source.display().to_string();
-    super::sudo(&[
+    super::privileged::run_cached(&[
         "install", "-o", "root", "-g", "root", "-m", "0644", &from, STAGING,
     ])?;
-    super::sudo(&["mv", STAGING, "/etc/fstab"])?;
+    super::privileged::run_cached(&["mv", STAGING, "/etc/fstab"])?;
     Ok(())
 }
 

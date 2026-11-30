@@ -104,6 +104,7 @@ impl TabState {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bookmark {
     pub path: PathBuf,
+    #[serde(default)]
     pub icon: String,
 }
 
@@ -680,9 +681,16 @@ fn bookmarks_path() -> PathBuf {
     home_dir().join(".config/hayato/filer-bookmarks.json")
 }
 
+#[cfg(test)]
 fn parse_bookmarks_json(raw: &str) -> Vec<Bookmark> {
+    try_parse_bookmarks_json(raw).unwrap_or_default()
+}
+
+/// `None` when the text is neither the current nor the legacy shape, so the
+/// loader can keep the file aside instead of letting the next save erase it.
+fn try_parse_bookmarks_json(raw: &str) -> Option<Vec<Bookmark>> {
     if let Ok(bms) = serde_json::from_str::<Vec<Bookmark>>(raw) {
-        return bms;
+        return Some(bms);
     }
     // Backwards-compatible upgrade from legacy `Vec<PathBuf>` bookmarks file.
     if let Ok(paths) = serde_json::from_str::<Vec<PathBuf>>(raw) {
@@ -692,25 +700,42 @@ fn parse_bookmarks_json(raw: &str) -> Vec<Bookmark> {
             let icon = pick_bookmark_icon(&path, &used).to_string();
             out.push(Bookmark { path, icon });
         }
-        return out;
+        return Some(out);
     }
-    Vec::new()
+    None
 }
 
 fn load_bookmarks() -> Vec<Bookmark> {
-    let Ok(raw) = std::fs::read_to_string(bookmarks_path()) else {
+    load_bookmarks_from(&bookmarks_path())
+}
+
+/// Reads the pinned folders. A file that exists but parses as neither shape is
+/// moved to `filer-bookmarks.json.bad` (never overwritten by the next pin).
+fn load_bookmarks_from(path: &Path) -> Vec<Bookmark> {
+    let Ok(raw) = std::fs::read_to_string(path) else {
         return Vec::new();
     };
-    parse_bookmarks_json(&raw)
+    if raw.trim().is_empty() {
+        return Vec::new();
+    }
+    match try_parse_bookmarks_json(&raw) {
+        Some(bookmarks) => bookmarks,
+        None => {
+            let _ = hayato_theme::store::keep_unparseable(path);
+            Vec::new()
+        }
+    }
 }
 
 fn save_bookmarks(bookmarks: &[Bookmark]) {
-    let path = bookmarks_path();
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    if let Ok(json) = serde_json::to_string_pretty(bookmarks) {
-        let _ = std::fs::write(path, json);
+    save_json_atomic(&bookmarks_path(), bookmarks);
+}
+
+/// Every filer store is written with the workspace's one atomic writer
+/// (temp + fsync + rename), so a power loss never leaves a truncated file.
+pub(crate) fn save_json_atomic<T: Serialize + ?Sized>(path: &Path, value: &T) {
+    if let Ok(json) = serde_json::to_string_pretty(value) {
+        let _ = hayato_theme::store::write_atomic(path, &json);
     }
 }
 
@@ -724,20 +749,23 @@ fn place_order_path() -> PathBuf {
 }
 
 fn load_place_order() -> Vec<String> {
-    let Ok(raw) = std::fs::read_to_string(place_order_path()) else {
+    let path = place_order_path();
+    let Ok(raw) = std::fs::read_to_string(&path) else {
         return Vec::new();
     };
-    serde_json::from_str::<Vec<String>>(&raw).unwrap_or_default()
+    match serde_json::from_str::<Vec<String>>(&raw) {
+        Ok(order) => order,
+        Err(_) => {
+            if !raw.trim().is_empty() {
+                let _ = hayato_theme::store::keep_unparseable(&path);
+            }
+            Vec::new()
+        }
+    }
 }
 
 fn save_place_order(order: &[String]) {
-    let path = place_order_path();
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    if let Ok(json) = serde_json::to_string_pretty(order) {
-        let _ = std::fs::write(path, json);
-    }
+    save_json_atomic(&place_order_path(), order);
 }
 
 #[cfg(test)]
@@ -903,6 +931,27 @@ mod tests {
         assert_eq!(upgraded[1].icon, "\u{f120}");
         assert_ne!(upgraded[2].icon, upgraded[0].icon);
         assert_ne!(upgraded[2].icon, upgraded[1].icon);
+    }
+
+    #[test]
+    fn an_unreadable_bookmarks_file_is_kept_aside_and_a_missing_icon_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("filer-bookmarks.json");
+        std::fs::write(&path, r#"[{"path":"/home/u/Dev"}]"#).unwrap();
+        let loaded = load_bookmarks_from(&path);
+        assert_eq!(loaded.len(), 1, "an old entry without an icon still loads");
+
+        std::fs::write(&path, "[{\"path\": ").unwrap();
+        assert!(load_bookmarks_from(&path).is_empty());
+        assert!(
+            !path.exists(),
+            "the broken file is moved, not left to be overwritten"
+        );
+        let bad = dir.path().join("filer-bookmarks.json.bad");
+        assert_eq!(std::fs::read_to_string(bad).unwrap(), "[{\"path\": ");
+
+        save_json_atomic(&path, &loaded[..]);
+        assert_eq!(load_bookmarks_from(&path), loaded);
     }
 
     #[test]

@@ -7,8 +7,10 @@
 //! cartridge art, its core, its size, its folder and when it was last played.
 //!
 //! Left/Right are the tabs; Up/Down move the shelf; Enter plays; `o` opens the
-//! four options; `m` the manual; `r` the game's folder in Files; `f` favourites;
-//! `s` rescans; Esc closes. That is the same everywhere, and `hayato gamepad`
+//! four options; `m` the manual; `g` the game's folder in Files; `b` favourites;
+//! `r` refreshes (rescans `~/Games`); Esc closes. The chords follow the
+//! desktop's verb table: Ctrl+R is refresh everywhere, Ctrl+S is share and
+//! Ctrl+F is find, so neither is bound here. `hayato gamepad`
 //! injects exactly those keys.
 //!
 //! The GTK + WebKit binary `hayato-games` is only the host that plays one HTML
@@ -166,9 +168,9 @@ impl GamesScreen {
                 KeyHint::new("←/→", "platform"),
                 KeyHint::new("^O", "options"),
                 KeyHint::new("^M", "manual"),
-                KeyHint::new("^R", "folder"),
-                KeyHint::new("^F", "favourite"),
-                KeyHint::new("^S", "rescan"),
+                KeyHint::new("^G", "folder"),
+                KeyHint::new("^B", "favourite"),
+                KeyHint::new("^R", "refresh"),
                 KeyHint::new("Esc", "close"),
             ],
             manual_keybar: vec![
@@ -538,7 +540,7 @@ impl GamesScreen {
         let cursor = self.list.cursor();
         let count = self.list.visible_len();
         if count == 0 {
-            let hint = "Put a ROM in ~/Games and press s";
+            let hint = "Put a ROM in ~/Games and press Ctrl+R";
             let y = area.y + area.height / 2;
             buf.set_string(
                 area.x,
@@ -648,7 +650,7 @@ impl GamesScreen {
             height: area.height.saturating_sub(2),
         };
         let Some(game) = game else {
-            let hint = "Put a ROM in ~/Games and press s";
+            let hint = "Put a ROM in ~/Games and press Ctrl+R";
             let y = inner.y + inner.height / 2;
             buf.set_string(
                 inner.x,
@@ -707,9 +709,13 @@ impl GamesScreen {
         }
         badges.push(art::ago(game.last, library::now()));
         line(buf, &badges.join(" · "), TextStyle::Dim, y);
+        y += 1;
+        // The way out depends on the host, and once the game has the focus
+        // there is no key bar to say so: name it before Enter.
+        line(buf, exit_hint(game.kind), TextStyle::Dim, y);
         y += 2;
         // The path is one line with an ellipsis: a path broken mid-name reads
-        // as two paths, and `r` opens the folder when the rest matters.
+        // as two paths, and Ctrl+G opens the folder when the rest matters.
         if let Some(path) = game_path(game) {
             line(buf, &path, TextStyle::Dim, y);
             y += 1;
@@ -759,7 +765,7 @@ impl GamesScreen {
             ..inner
         };
         let note = self.note.as_deref().unwrap_or(
-            "Enter play · ←/→ platform · ^O options · ^M manual · ^F favourite · ^S rescan",
+            "Enter play · ←/→ platform · ^O options · ^M manual · ^B favourite · ^R refresh",
         );
         draw_filter_bar(
             ctx.buf,
@@ -1183,7 +1189,11 @@ fn draw_options(ctx: &mut BodyCtx, state: &OptionsState, options: &Options) {
             .fg(ctx.design.color(ColorRole::AccentAlt))
             .bg(background);
         let arrow_style = Style::default()
-            .fg(ctx.design.color(ColorRole::Dim))
+            .fg(ctx.design.color(if selected {
+                ColorRole::SelectionDim
+            } else {
+                ColorRole::Muted
+            }))
             .bg(background);
         ctx.buf.set_string(inner.x, y, label, label_style);
         if index + 1 == OPTION_ROWS {
@@ -1310,11 +1320,11 @@ impl Screen for GamesScreen {
                 }
                 return Outcome::Done(hayato_ui::app::exit::ESCAPE);
             }
-            KeyCode::Char('f') if ctrl => {
+            KeyCode::Char('b') if ctrl => {
                 self.toggle_favorite();
                 return Outcome::Consumed;
             }
-            KeyCode::Char('s') if ctrl => {
+            KeyCode::Char('r') if ctrl => {
                 self.reload();
                 return Outcome::Consumed;
             }
@@ -1326,7 +1336,7 @@ impl Screen for GamesScreen {
                 self.open_options();
                 return Outcome::Consumed;
             }
-            KeyCode::Char('r') if ctrl => {
+            KeyCode::Char('g') if ctrl => {
                 self.reveal();
                 return Outcome::Consumed;
             }
@@ -1520,7 +1530,7 @@ fn manual_markdown(roots: &[PathBuf], core_present: &dyn Fn(&str) -> bool) -> St
         "\n## Play a game\n\n\
          1. Copy the ROM into its folder (a zip goes in its platform's folder,\n\
          an arcade romset in its board's).\n\
-         2. Press `s` here to rescan, or reopen the library.\n\
+         2. Press `Ctrl+R` here to rescan, or reopen the library.\n\
          3. `←` / `→` choose a platform, `↑` / `↓` a game, `Enter` plays it.\n\
          4. `Esc` in the game comes back here; `F1` opens RetroArch's menu.\n\n\
          ## Keys\n\n\
@@ -1531,9 +1541,9 @@ fn manual_markdown(roots: &[PathBuf], core_present: &dyn Fn(&str) -> bool) -> St
          | type | filter the platform by title or platform |\n\
          | `Ctrl+O` | options: sort, layout, covers, hide missing cores, controller |\n\
          | `Ctrl+M` | this manual |\n\
-         | `Ctrl+R` | open the game's folder in Files |\n\
-         | `Ctrl+F` | favourite / unfavourite |\n\
-         | `Ctrl+S` | rescan `~/Games` |\n\
+         | `Ctrl+G` | open the game's folder in Files |\n\
+         | `Ctrl+B` | favourite / unfavourite |\n\
+         | `Ctrl+R` | refresh: rescan `~/Games` |\n\
          | `Esc` | clear the filter, then close the library |\n\
          | `Alt+F` | fullscreen on or off |\n\
          | `F1` | RetroArch's menu, inside a game |\n\
@@ -1604,9 +1614,24 @@ pub fn menu(
     crate::run_screen(terminal, design, "Games", &mut screen)
 }
 
+/// How a running game is left, by host: RetroArch takes Esc (F1 is its menu);
+/// the web host leaves Esc to the game, so Ctrl+Q or Select+Start held leaves.
+fn exit_hint(kind: GameKind) -> &'static str {
+    match kind {
+        GameKind::Web => "Leave: Ctrl+Q, or hold Select+Start",
+        GameKind::Retro => "Leave: Esc \u{00b7} F1 opens RetroArch's menu",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hero_names_the_way_out_for_each_host() {
+        assert!(exit_hint(GameKind::Web).contains("Ctrl+Q"));
+        assert!(exit_hint(GameKind::Retro).contains("Esc"));
+    }
 
     fn manual_text(present: &dyn Fn(&str) -> bool) -> String {
         manual_markdown(&[PathBuf::from("/home/x/Games")], present)
@@ -1628,6 +1653,18 @@ mod tests {
             }
         }
         assert!(!text.contains("core missing"));
+    }
+
+    #[test]
+    fn the_manual_follows_the_desktop_verb_table() {
+        // Ctrl+R is refresh, Ctrl+S is share and Ctrl+F is find everywhere:
+        // the library does not rebind them to rescan or favourite.
+        let text = manual_text(&|_| true);
+        assert!(text.contains("| `Ctrl+R` | refresh: rescan `~/Games` |"));
+        assert!(text.contains("| `Ctrl+B` | favourite / unfavourite |"));
+        assert!(text.contains("| `Ctrl+G` | open the game's folder in Files |"));
+        assert!(!text.contains("`Ctrl+S`"));
+        assert!(!text.contains("`Ctrl+F`"));
     }
 
     #[test]

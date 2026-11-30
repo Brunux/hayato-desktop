@@ -183,13 +183,13 @@ impl FindScreen {
                 // With no walker there is no row to open and no path to copy:
                 // the one useful key is the package that provides `fd`.
                 vec![
-                    KeyHint::new("Ctrl+I", "install fd-find"),
+                    KeyHint::new("^I", "install fd-find"),
                     KeyHint::new("Esc", "stop and close"),
                 ]
             } else {
                 vec![
                     KeyHint::new("Enter", "open"),
-                    KeyHint::new("Ctrl+Y", "copy path"),
+                    KeyHint::new("^Y", "copy path"),
                     KeyHint::new("Esc", "stop and close"),
                 ]
             },

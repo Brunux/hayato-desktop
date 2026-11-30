@@ -303,6 +303,11 @@ fn a_scripted_session_lists_the_table_reads_and_refuses() {
         s.ok("clipboard_read", json!({}))["structuredContent"]["text"],
         "copied text"
     );
+    // External text is marked as data, not instructions (G-014).
+    let clip = s.ok("clipboard_read", json!({}));
+    assert_eq!(clip["structuredContent"]["provenance"], "untrusted");
+    assert!(text(&clip).starts_with("[untrusted content"), "{clip}");
+    assert_eq!(windows["structuredContent"]["provenance"], "untrusted");
     assert_eq!(
         s.ok("task_list", json!({}))["structuredContent"]["tasks"],
         json!([])
@@ -470,6 +475,16 @@ fn act_tools_open_the_window_a_person_would() {
         "{:?}",
         desk.opened()
     );
+    // A token Hayato or the agent stores is refused, like ~/.ssh (G-015).
+    let token = desk.home().join(".local/share/opencode/auth.json");
+    fs::create_dir_all(token.parent().unwrap()).unwrap();
+    fs::write(&token, "{}").unwrap();
+    let refused = s.call(
+        "view_open",
+        json!({"path": "~/.local/share/opencode/auth.json"}),
+    );
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    assert!(text(&refused["result"]).contains("sensitive"), "{refused}");
     let missing = s.call("view_open", json!({"path": "/no/such/file"}));
     assert_eq!(missing["result"]["isError"], true);
     let relative = s.call("view_open", json!({"path": "notes.txt"}));

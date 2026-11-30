@@ -37,6 +37,15 @@ pub const RESTORE: &str = "\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\
                            \x1b[0m\x1b[?25h\x1b[?1049l";
 
 static SAVED_TERMIOS: OnceLock<libc::termios> = OnceLock::new();
+/// True while a [`Session`] owns the terminal: a Hayato window is on screen, so
+/// a root action asks in the shared admin password card instead of letting
+/// sudo print a prompt over the frame (`system::privileged`).
+static ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a Hayato window currently owns this terminal.
+pub fn active() -> bool {
+    ACTIVE.load(Ordering::Relaxed)
+}
 static TTY_FD: AtomicI32 = AtomicI32::new(-1);
 
 /// A terminal in UI mode. Dropping it restores the terminal.
@@ -58,12 +67,14 @@ impl Session {
             EnableMouseCapture,
             cursor::Hide
         )?;
+        ACTIVE.store(true, Ordering::Relaxed);
         Ok(Self { _private: () })
     }
 }
 
 impl Drop for Session {
     fn drop(&mut self) {
+        ACTIVE.store(false, Ordering::Relaxed);
         restore();
     }
 }
