@@ -567,6 +567,18 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
     refuse with the `hayato: … needs administrator rights` sentence. `tests/privileged.rs`
     (fake `sudo` records argv/env/stdin; every `"sudo"` argv word is followed by `"-n"`) and
     `check-desktop.sh` § Admin rights enforce this.
+32. **A picker that needs the network refreshes when it opens and says why it is
+    empty**: Cassette's Audio Output picker (`hayato-cassette`, `d`) sends
+    `ProviderCmd::RefreshDevices` on open, so a list cached before the receiver
+    registered or before the network came up repairs itself. The device this
+    machine owns (`This Device`, `Hayato Cassette`) is a row from
+    `local_connect_ready` + `local_device_id` even before `GET /me/player/devices`
+    lists it, so an offline start still leaves something to play on. A
+    body-replacing modal hides the header where notices live, so the card draws
+    its own notice: the refresh in flight, and the provider's error when the
+    request fails, never a silent empty list. The key the keybar names is the key
+    the handler accepts (`r`/`R`/`F5`, not `R` alone), and
+    `screen::tests::the_device_picker_*` pin the row and the key.
 
 ## Developer Profile Export
 - `hayato-profile export --include-home` streams the whole home through tar. The single

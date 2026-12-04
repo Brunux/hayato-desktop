@@ -589,10 +589,17 @@ fn worker_loop(
             }
             Ok(ProviderCmd::RefreshDevices) => {
                 #[cfg(feature = "spotify")]
-                if spotify_prov.is_authenticated()
-                    && let Ok(devs) = spotify_prov.list_devices()
-                {
-                    let _ = ev_tx.send(ProviderEvent::DevicesUpdated(devs));
+                if spotify_prov.is_authenticated() {
+                    match spotify_prov.list_devices() {
+                        Ok(devs) => {
+                            let _ = ev_tx.send(ProviderEvent::DevicesUpdated(devs));
+                        }
+                        // The picker is open and waiting: an empty card with no
+                        // reason is the bug this reports.
+                        Err(e) => {
+                            let _ = ev_tx.send(ProviderEvent::Error(e));
+                        }
+                    }
                 }
             }
             Ok(ProviderCmd::SpotifyLogin { client_id }) => {
@@ -669,10 +676,15 @@ fn worker_loop(
             && Instant::now() >= at
         {
             pending_devices_refresh = None;
-            if spotify_prov.is_authenticated()
-                && let Ok(devs) = spotify_prov.list_devices()
-            {
-                let _ = ev_tx.send(ProviderEvent::DevicesUpdated(devs));
+            if spotify_prov.is_authenticated() {
+                match spotify_prov.list_devices() {
+                    Ok(devs) => {
+                        let _ = ev_tx.send(ProviderEvent::DevicesUpdated(devs));
+                    }
+                    Err(e) => {
+                        let _ = ev_tx.send(ProviderEvent::Error(e));
+                    }
+                }
             }
         }
 

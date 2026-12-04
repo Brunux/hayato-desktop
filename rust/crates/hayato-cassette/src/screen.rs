@@ -1341,6 +1341,11 @@ impl CassetteScreen {
         }
     }
 
+    /// The person asked for the picker: show it, and ask Spotify for the list.
+    ///
+    /// A list cached before the receiver registered, or before the network came
+    /// up, can be empty — and an empty picker cannot be used. `RefreshDevices`
+    /// is one request on the provider thread, never I/O on the UI thread.
     fn open_device_picker(&mut self) {
         if !self.spotify_authed {
             self.prev_stage = self.stage.clone();
@@ -1349,10 +1354,22 @@ impl CassetteScreen {
             self.sync_chrome();
             return;
         }
+        self.hub.send(ProviderCmd::RefreshDevices);
+        self.rebuild_device_picker();
+    }
+
+    /// Re-render the picker from cached state; the hub calls this when it answers.
+    fn rebuild_device_picker(&mut self) {
+        self.ensure_local_device_row();
+        // A refresh must not move the cursor out from under the person.
+        let previous = match &self.phase {
+            CassettePhase::DevicePicker(list) => list.selected_index(),
+            _ => None,
+        };
         let empty_msg = if self.local_connect_ready {
-            "Connecting This Device (Hayato Cassette)… press R to refresh"
+            "Spotify lists no devices yet — press r to refresh"
         } else {
-            "No local audio yet — press E to enable This Device audio, or R to refresh"
+            "No local audio yet — press e to enable This Device audio, or r to refresh"
         };
         let mut list = ListState::new().with_empty(empty_msg);
         let target_id = self.active_device_id();
@@ -1391,8 +1408,38 @@ impl CassetteScreen {
             row
         }));
         list.set_rows(rows);
+        if let Some(index) = previous {
+            list.select_index(index.min(list.len().saturating_sub(1)));
+        }
         self.phase = CassettePhase::DevicePicker(list);
         self.sync_chrome();
+    }
+
+    /// This Device is ours, so it belongs in the list even before Spotify has
+    /// registered it: an offline start, or a receiver that came up after the
+    /// last `GET /me/player/devices`, otherwise leaves the picker with no row at
+    /// all — nothing to choose and nothing to play on.
+    fn ensure_local_device_row(&mut self) {
+        if !self.local_connect_ready {
+            return;
+        }
+        let Some(id) = self.local_device_id.clone() else {
+            return;
+        };
+        if self.devices.iter().any(|d| d.id == id) {
+            return;
+        }
+        self.devices.insert(
+            0,
+            PlaybackDevice {
+                id,
+                provider: ProviderId::Spotify,
+                name: "Hayato Cassette".into(),
+                kind: "Chromebook".into(),
+                is_active: false,
+                volume_pct: self.config.volume_pct,
+            },
+        );
     }
 
     fn open_palette(&mut self) {
@@ -1600,18 +1647,26 @@ impl CassetteScreen {
                         }
                     });
                     self.devices = devs;
+                    self.ensure_local_device_row();
                     self.rebuild_device_pill();
                     if matches!(self.phase, CassettePhase::DevicePicker(_)) {
-                        self.open_device_picker();
+                        self.rebuild_device_picker();
                     }
                 }
                 ProviderEvent::LocalConnectChanged { ready, device_id } => {
+                    let previous = self.local_device_id.clone();
                     self.local_connect_ready = ready;
                     self.local_device_id = device_id;
+                    if ready {
+                        self.ensure_local_device_row();
+                    } else if let Some(id) = previous {
+                        // Signed out: that row is not a Spotify device any more.
+                        self.devices.retain(|d| d.id != id);
+                    }
                     self.rebuild_device_pill();
                     self.rebuild_settings_rows();
                     if matches!(self.phase, CassettePhase::DevicePicker(_)) {
-                        self.open_device_picker();
+                        self.rebuild_device_picker();
                     }
                     self.sync_chrome();
                 }
@@ -3596,15 +3651,35 @@ impl Screen for CassetteScreen {
                     inner.width,
                     ctx.design.style(TextStyle::Dim),
                 );
+                let notice_row = u16::from(self.notice.is_some());
                 let list_rect = Rect::new(
                     inner.x,
                     inner.y + 2,
                     inner.width,
-                    inner.height.saturating_sub(4),
+                    inner.height.saturating_sub(4 + notice_row),
                 );
                 hits.modal_list = list_rect;
                 self.rows_height.set(list_rect.height);
                 list.render(list_rect, ctx.buf, ctx.design, true);
+                // A body-replacing modal hides the header where notices live, so
+                // the card carries its own: "Refreshing…", and the reason a
+                // refresh failed, must be visible where the person is looking.
+                if let Some(notice) = &self.notice {
+                    let role = match notice.tone {
+                        StatusTone::Ok => ColorRole::Ok,
+                        StatusTone::Info => ColorRole::AccentAlt,
+                        StatusTone::Warn => ColorRole::Warn,
+                        StatusTone::Danger => ColorRole::Danger,
+                    };
+                    let _ = put_trunc(
+                        ctx.buf,
+                        inner.x,
+                        inner.bottom().saturating_sub(2),
+                        &notice.text,
+                        inner.width,
+                        Style::default().fg(ctx.design.color(role)),
+                    );
+                }
                 let _ = put_trunc(
                     ctx.buf,
                     inner.x,
@@ -3977,7 +4052,7 @@ impl Screen for CassetteScreen {
                     self.phase = CassettePhase::Normal;
                     self.sync_chrome();
                 }
-                KeyCode::Char('R') => {
+                KeyCode::Char('r' | 'R') | KeyCode::F(5) => {
                     self.hub.send(ProviderCmd::RefreshDevices);
                     self.set_notice(
                         StatusTone::Info,
@@ -4740,5 +4815,61 @@ mod tests {
         assert_eq!(screen.active_device_id().as_deref(), Some("echo-1"));
         screen.rebuild_device_pill();
         assert!(screen.device_pill_buf.contains("Living Room Echo"));
+    }
+
+    fn picker_rows(screen: &CassetteScreen) -> Vec<String> {
+        match &screen.phase {
+            CassettePhase::DevicePicker(list) => {
+                list.rows().iter().map(|r| r.label.clone()).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Spotify only lists a device it has already registered, so a picker opened
+    /// before that answer (offline start, or a receiver that just came up) used
+    /// to be an empty card with nothing to choose. This Device is ours: it is
+    /// always a row while the receiver is ready.
+    #[test]
+    fn the_device_picker_lists_this_device_before_spotify_answers() {
+        let design = Design::solarized();
+        let mut screen = CassetteScreen::for_test(Vec::new(), false, &design);
+        screen.devices.clear();
+        screen.local_connect_ready = true;
+        screen.local_device_id = Some("local-1".into());
+
+        screen.open_device_picker();
+
+        let rows = picker_rows(&screen);
+        assert_eq!(rows.len(), 1, "rows: {rows:?}");
+        assert!(rows[0].contains("This Device"), "rows: {rows:?}");
+        assert_eq!(screen.active_device_id().as_deref(), Some("local-1"));
+    }
+
+    /// The card says `r Refresh`; the handler used to want `R`, so the hinted key
+    /// did nothing and the empty picker could not be recovered.
+    #[test]
+    fn the_device_picker_refreshes_with_the_key_its_keybar_names() {
+        let design = Design::solarized();
+        let mut screen = CassetteScreen::for_test(Vec::new(), false, &design);
+        screen.open_device_picker();
+        assert!(matches!(screen.phase, CassettePhase::DevicePicker(_)));
+
+        screen.notice = None;
+        let _ = screen.key(KeyEvent::from(KeyCode::Char('r')), &design);
+
+        let notice = screen
+            .notice
+            .as_ref()
+            .expect("r must answer with a notice, not silence");
+        assert!(
+            notice.text.to_lowercase().contains("refresh"),
+            "unexpected notice: {}",
+            notice.text
+        );
+        assert!(
+            matches!(screen.phase, CassettePhase::DevicePicker(_)),
+            "r must refresh without closing the picker"
+        );
     }
 }
