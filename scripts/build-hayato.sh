@@ -84,7 +84,7 @@ DEB_ARCH="$(dpkg --print-architecture)"
 PKG="$WORK_DIR/hayato-pkg"
 rm -rf "$PKG"
 install -d -m 0755 "$PKG/usr/bin" "$PKG/usr/share/hayato/games" \
-	"$PKG/usr/share/hayato/etc/sway" "$PKG/usr/share/hayato/skel" \
+	"$PKG/usr/share/hayato/etc" "$PKG/usr/share/hayato/skel" \
 	"$PKG/usr/libexec/hayato/check"
 
 install -m 0755 "$BIN" "$PKG/usr/bin/hayato"
@@ -111,13 +111,17 @@ fi
 if [ -d "$UI_FILES/etc" ]; then
 	install -d -m 0755 "$PKG/etc"
 	cp -a "$UI_FILES/etc/." "$PKG/etc/"
-	# /etc/sway/config is owned by sway/swayfx, /etc/yt-dlp.conf by yt-dlp, and
-	# /etc/environment by libpam-modules; ship them under /usr/share/hayato/etc/
-	# and install them in postinst so dpkg never reports a file conflict during
-	# apt upgrades.
-	if [ -f "$PKG/etc/sway/config" ]; then
-		mv "$PKG/etc/sway/config" "$PKG/usr/share/hayato/etc/sway/config"
-	fi
+	# /etc/yt-dlp.conf is owned by yt-dlp and /etc/environment by
+	# libpam-modules; ship them under /usr/share/hayato/etc/ and install them in
+	# postinst so dpkg never reports a file conflict during apt upgrades.
+	#
+	# /etc/sway/config is NOT in that group: the compositor is this port's
+	# swayfx (Provides/Conflicts/Replaces: sway), so no package that survives an
+	# install owns the path and this package ships it as a real file. Debian's
+	# sway owned it once; apt swapped sway for swayfx and left the conffile in
+	# "config-files" state, and Settings -> Software -> Cleanup ("purge residual
+	# configs") then deleted it - with it the include of config.d, the bar and
+	# every $mod binding.
 	if [ -f "$PKG/etc/yt-dlp.conf" ]; then
 		mv "$PKG/etc/yt-dlp.conf" "$PKG/usr/share/hayato/etc/yt-dlp.conf"
 	fi
@@ -135,6 +139,13 @@ chmod -R go-w "$PKG"
 DEPS="$(deb_depends "$BIN" "$NOTIFY_BIN" "$GAMES_BIN" "$CASSETTE_BIN" "$FILER_BIN")"
 INSTALLED_SIZE="$(du -sk --exclude=DEBIAN "$PKG" | cut -f1)"
 mkdir -p "$PKG/DEBIAN"
+# /etc/sway/config is a plain file of this package, and Debian's sway ships one
+# too (as its conffile). `Replaces` is what lets dpkg take a path that another
+# *installed* package owns; a merely residual (`rc`) record does not block the
+# unpack, which is why this package can adopt the file after apt swapped Debian's
+# sway for swayfx and left it behind. `Breaks` is deliberately absent: installing
+# Hayato must never remove a compositor by itself (swayfx already
+# Conflicts/Replaces sway, and this port's session is the one that needs it).
 cat >"$PKG/DEBIAN/control" <<EOF
 Package: hayato
 Version: $PKG_VERSION
@@ -142,6 +153,7 @@ Architecture: $DEB_ARCH
 Maintainer: Hayato <maintainers@hayato.org>
 Installed-Size: $INSTALLED_SIZE
 ${DEPS:+Depends: $DEPS}
+Replaces: sway
 Section: x11
 Priority: optional
 Homepage: https://github.com/Brunux/Hayato
@@ -169,10 +181,6 @@ as_user_logged() {
 	fi
 }
 
-if [ -f /usr/share/hayato/etc/sway/config ]; then
-	install -d -m 0755 /etc/sway
-	install -m 0644 /usr/share/hayato/etc/sway/config /etc/sway/config
-fi
 if [ -f /usr/share/hayato/etc/yt-dlp.conf ]; then
 	install -m 0644 /usr/share/hayato/etc/yt-dlp.conf /etc/yt-dlp.conf
 fi

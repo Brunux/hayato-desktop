@@ -22,8 +22,8 @@ and on `Alt+D`, waybar, and the foot terminal.
 
 | Path | What it is |
 |---|---|
-| `etc/sway/config` | System half of the session (replaces Debian's default file). Includes `config.d/*` at the end. |
-| `etc/sway/config.d/*` | Drop-ins: logo key, bar, launcher, brightness, waybar, notifications, lock, volume, sleep, gestures, screenshots, theme, touchpad, bar panels, swayfx effects, the Hayato idle screen, clipboard, tablet mode, terminal file search, idle inhibition. |
+| `etc/sway/config` | System half of the session (replaces Debian's default file). Includes `config.d/*` at the end. It is **a file of the `hayato` package**, and nothing else may own the path — see *Who owns `/etc/sway/config`* below. |
+| `etc/sway/config.d/*` | Drop-ins: the session environment for `systemd --user`, logo key, bar, launcher, brightness, waybar, notifications, lock, volume, sleep, gestures, screenshots, theme, touchpad, bar panels, swayfx effects, the Hayato idle screen, clipboard, tablet mode, terminal file search, idle inhibition. |
 | `home/.config/sway/config` | Personal overlay: re-includes `/etc/sway/config`, then adds the keyboard repeat rate and the Search-key bindings (the launcher on Search, the file list on `Alt+Search`, the terminal file search on `Search+Shift`). |
 | `home/.config/waybar/{config.jsonc,style.css}` | Tokyo Night waybar theme and the bar itself (see **The bar** below). |
 | `home/.config/bin/osd` | The volume and brightness overlay: the key's `pactl`/`brightnessctl` step plus one mako card with its progress bar and the matching icon (no process, no daemon). |
@@ -58,6 +58,31 @@ and on `Alt+D`, waybar, and the foot terminal.
 | `home/Pictures/Wallpapers/mountains.jpg` | The lock screen's photograph, referenced by `bin/sway-lock`. |
 | `etc/keyd/default.conf` | Chromebook keymap for keyd: F-keys and VT switching (see below). |
 | `etc/udev/rules.d/90-brightnessctl.rules` | Gives the `video` group write access to the backlight, so `brightnessctl` works for the unprivileged session (see below). |
+
+### Who owns `/etc/sway/config`
+
+The system configuration is a **file of the `hayato` package** and nothing else may own that
+path. It did not start that way: Debian's `sway` ships the file as its conffile, and when
+`swayfx` (which `Conflicts`/`Replaces` `sway`) takes over, apt leaves it behind in residual
+(`rc`) state. Settings → Software → Cleanup then offered "purge residual configs", `dpkg
+--purge` removed the conffile, and the session started with its wallpaper and nothing else:
+`/etc/sway/config` is what includes `config.d/*`, starts the bar and binds every `$mod` key.
+
+Two rules keep that from happening again:
+
+* `scripts/build-hayato.sh` ships `etc/sway/config` in the package itself (with `Replaces: sway`
+  so dpkg may take over a path another installed package owns, and **no** `Breaks:`, because
+  installing Hayato must never remove a compositor by itself), rather than staging it under
+  `/usr/share/hayato/etc/` for `postinst`. The compositor build drops upstream's copy for the
+  same reason (see `compositors/swayfx/README.md`).
+* Cleanup routes both of its unnamed removals through `pkg_guard`: `apt-get autoremove` is
+  simulated and skipped when it would take a session package, and a residual purge keeps
+  `hayato*`/`sway*` (`pkg_guard::split_residual`). `check-desktop.sh` fails when the file is
+  missing or owned by another package.
+
+Like every other `/etc` file here it is package-owned rather than a `conffile`: local choices
+belong in `~/.config/sway/config.d/` (that is what Settings writes), so an upgrade always
+delivers the tested system configuration.
 
 ## The compositor
 

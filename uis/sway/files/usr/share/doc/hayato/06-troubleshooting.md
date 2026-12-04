@@ -676,6 +676,40 @@ The paths in order, because each one fails in its own way:
 There is no audio over VNC, and nothing to configure: the sound stays on this
 machine.
 
+## The bar is missing and the shortcuts do nothing
+
+Both live behind one file. `/etc/sway/config` is the file that includes
+`/etc/sway/config.d/*`: `20-waybar.conf` starts the bar and `24-keys.conf` binds
+every `$mod` key. The compositor (this image's `swayfx`, which provides `sway`)
+still starts without it, so the symptom is a desktop with its wallpaper and
+nothing else.
+
+The file belongs to the `hayato` package. It did not always: Debian's `sway`
+owned it, and installing `swayfx` replaces `sway` (they conflict), which left it
+behind as a conffile in `config-files` state. **Cleanup in Settings → Software,
+"purge residual configs", then deleted it.** Cleanup now keeps the packages the
+session needs, but a file deleted by an older version stays deleted:
+
+```sh
+sudo apt install --reinstall hayato
+swaymsg reload            # or log out and back in
+```
+
+`sway -C -c /etc/sway/config` and `check-system.sh` both report a missing file.
+
+If the file is there and the bar still does not appear, waybar is waiting on the
+desktop portal and quitting after about 25 seconds:
+
+```sh
+waybar -l debug            # Error calling StartServiceByName for org.freedesktop.portal.Desktop
+journalctl --user -u xdg-desktop-portal -n 20
+```
+
+The portal needs `WAYLAND_DISPLAY`, and `systemd --user` starts before sway sets
+it, so `/etc/sway/config.d/00-session-env.conf` imports it at session start. If
+that drop-in is missing, `xdg-desktop-portal` exits with `cannot open display`
+and the bar never draws.
+
 ## A key does nothing at all
 
 keyd grabs the keyboard, and it reads its configuration only at start:

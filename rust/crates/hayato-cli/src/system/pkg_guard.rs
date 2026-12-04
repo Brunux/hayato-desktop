@@ -193,6 +193,30 @@ pub fn check_remove(names: &[&str]) -> Result<Verdict, String> {
     Ok(evaluate(&simulate(&args)?, names))
 }
 
+/// Judge `apt-get -s autoremove` like an explicit removal: the Cleanup tab must
+/// never take the compositor or the framework with it.
+pub fn check_autoremove() -> Result<Verdict, String> {
+    Ok(evaluate(&simulate(&["autoremove"])?, &[]))
+}
+
+/// Split a residual (`rc`) package list into the entries safe to purge and the
+/// ones the session must keep. `dpkg --purge` deletes a package's conffiles,
+/// and Debian's `sway` owned `/etc/sway/config` - the file that includes
+/// `/etc/sway/config.d/*`, starts the bar and binds every `$mod` key. Purging
+/// that residual took the whole desktop configuration with it.
+pub fn split_residual(residual: &[String]) -> (Vec<String>, Vec<String>) {
+    let mut purge = Vec::new();
+    let mut keep = Vec::new();
+    for name in residual {
+        if is_removal_protected(name) {
+            keep.push(name.clone());
+        } else {
+            purge.push(name.clone());
+        }
+    }
+    (purge, keep)
+}
+
 /// Simulate `full-upgrade` on the current lists and judge the result.
 pub fn check_full_upgrade() -> Result<Verdict, String> {
     Ok(evaluate(
@@ -327,6 +351,18 @@ Conf wireguard-tools (1.0.20260223-2 Debian:forky [arm64])
         assert!(!is_kernel_or_boot("wireguard-tools"));
         assert!(is_removal_protected("hayato-greeter"));
         assert!(!is_removal_protected("kdenlive"));
+    }
+
+    #[test]
+    fn a_residual_purge_keeps_the_compositor_and_the_framework() {
+        let list = vec![
+            "sway".to_string(),
+            "old-app".to_string(),
+            "hayato-desktop".to_string(),
+        ];
+        let (purge, keep) = split_residual(&list);
+        assert_eq!(purge, vec!["old-app".to_string()]);
+        assert_eq!(keep, vec!["sway".to_string(), "hayato-desktop".to_string()]);
     }
 
     #[test]

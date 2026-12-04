@@ -215,6 +215,43 @@ if have sway; then
 	else
 		fail "sway -C rejected /etc/sway/config"
 	fi
+	# /etc/sway/config is the file whose `include /etc/sway/config.d/*` starts the
+	# bar (20-waybar.conf) and binds every $mod key (24-keys.conf). It must be a
+	# file of this package. Debian's sway owned it once; apt swapped sway for
+	# swayfx and left the conffile in "config-files" state, and Settings ->
+	# Software -> Cleanup ("purge residual configs") then deleted it - the
+	# session started with its wallpaper and nothing else.
+	if [ -r /etc/sway/config ]; then
+		ok "/etc/sway/config is present (it includes config.d)"
+		if have dpkg-query; then
+			_sway_owner="$(dpkg-query -S /etc/sway/config 2>/dev/null | head -n1 | cut -d: -f1)"
+			case "$_sway_owner" in
+			hayato) ok "the hayato package owns /etc/sway/config" ;;
+			*) fail "/etc/sway/config is owned by '${_sway_owner:-nothing}': purging that package deletes the bar and every keybind (rebuild and install the hayato package)" ;;
+			esac
+		fi
+	else
+		fail "/etc/sway/config is missing: config.d is never read, so there is no bar and no \$mod binding (install the hayato package)"
+	fi
+	# sway is a child of PAM, so systemd --user starts before the compositor and
+	# never learns WAYLAND_DISPLAY. The portal then exits with "cannot open
+	# display", and waybar 0.15 waits on org.freedesktop.portal.Desktop for ~25 s
+	# and quits without drawing. 00-session-env.conf copies the environment in,
+	# and it has to be read before the bar starts.
+	_env_conf=${DESKTOP_REPO:+$DESKTOP_REPO/uis/sway/files/etc/sway/config.d/00-session-env.conf}
+	[ -r "$_env_conf" ] || _env_conf=/etc/sway/config.d/00-session-env.conf
+	_env_name="$(basename "$_env_conf")"
+	if [ -r "$_env_conf" ] && grep -qs 'systemctl --user import-environment' "$_env_conf"; then
+		if [[ "$_env_name" < "20-waybar.conf" ]]; then
+			ok "the session imports WAYLAND_DISPLAY for systemd --user ($_env_name, before the bar)"
+		else
+			fail "$_env_name imports the environment after 20-waybar.conf: the bar starts before the portal knows the display"
+		fi
+	elif [ -r "$_env_conf" ]; then
+		fail "$_env_name does not import WAYLAND_DISPLAY: systemd --user never gets it, the portal cannot start and waybar exits"
+	else
+		fail "/etc/sway/config.d/00-session-env.conf is missing: systemd --user never gets WAYLAND_DISPLAY, the portal cannot start and waybar exits without drawing"
+	fi
 	# sway starts Xwayland itself (it is not in the configuration), so a missing
 	# package shows up only as two red lines in the journal and as X11 programs
 	# that cannot launch (see AGENTS.md).
