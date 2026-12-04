@@ -1177,18 +1177,22 @@ impl SoftwareScreen {
                 residual,
                 trash_thumbs,
             } => {
-                let mut desc = Vec::new();
+                let (purge, keep) = pkg_guard::split_residual(residual);
+                let mut desc: Vec<String> = Vec::new();
                 if *autoremove {
-                    desc.push("apt autoremove");
+                    desc.push("apt autoremove".to_string());
                 }
                 if *apt_cache {
-                    desc.push("apt clean");
+                    desc.push("apt clean".to_string());
                 }
-                if *trash_thumbs && !desc.contains(&"trash") {
-                    desc.push("trash & thumbnails");
+                if *trash_thumbs {
+                    desc.push("trash & thumbnails".to_string());
                 }
-                if !residual.is_empty() {
-                    desc.push("purge rc configs");
+                if !purge.is_empty() {
+                    desc.push("purge rc configs".to_string());
+                }
+                if !keep.is_empty() {
+                    desc.push(format!("keep {} (the session needs it)", keep.join(", ")));
                 }
                 if desc.is_empty() {
                     self.phase = *return_to;
@@ -1299,16 +1303,42 @@ impl SoftwareScreen {
                 } => {
                     let mut lbls = Vec::new();
                     let mut cmds = Vec::new();
+                    // A step whose command is `true` is a line of the log: the
+                    // guard skipped the work and the label says why. Labels and
+                    // commands stay one for one, so the running step is always
+                    // the one named (`Task::spawn_steps` advances both by index).
                     if autoremove {
-                        lbls.push("Remove unused dependencies (apt autoremove)".to_string());
-                        cmds.push(vec![
-                            "sudo".into(),
-                            "-n".into(),
-                            "DEBIAN_FRONTEND=noninteractive".into(),
-                            "apt-get".into(),
-                            "autoremove".into(),
-                            "-y".into(),
-                        ]);
+                        // The same rule as an explicit removal (AGENTS.md 12d):
+                        // autoremove decides on its own what is "unused", and
+                        // on this image that has included the compositor's
+                        // package. Simulate first, and keep it if the plan is
+                        // one the UI would block.
+                        match pkg_guard::check_autoremove() {
+                            Ok(Verdict::Block(lines)) => {
+                                lbls.push(format!(
+                                    "Skip autoremove: it would remove the session's packages ({})",
+                                    lines.join(", ")
+                                ));
+                                cmds.push(vec!["true".into()]);
+                            }
+                            Err(error) => {
+                                lbls.push(format!("Skip autoremove: not simulated ({error})"));
+                                cmds.push(vec!["true".into()]);
+                            }
+                            _ => {
+                                lbls.push(
+                                    "Remove unused dependencies (apt autoremove)".to_string(),
+                                );
+                                cmds.push(vec![
+                                    "sudo".into(),
+                                    "-n".into(),
+                                    "DEBIAN_FRONTEND=noninteractive".into(),
+                                    "apt-get".into(),
+                                    "autoremove".into(),
+                                    "-y".into(),
+                                ]);
+                            }
+                        }
                     }
                     if apt_cache {
                         lbls.push("Clean downloaded .deb cache".to_string());
@@ -1319,11 +1349,22 @@ impl SoftwareScreen {
                             "clean".into(),
                         ]);
                     }
-                    if !residual.is_empty() {
-                        lbls.push(format!("Purge {} residual config(s)", residual.len()));
+                    let (purge, keep) = pkg_guard::split_residual(&residual);
+                    if !keep.is_empty() {
+                        // A residual `sway` is Debian's conffile state after apt
+                        // swapped it for swayfx; purging it would delete
+                        // /etc/sway/config, so the bar and every keybind go.
+                        lbls.push(format!(
+                            "Keep {} (the session needs its config)",
+                            keep.join(", ")
+                        ));
+                        cmds.push(vec!["true".into()]);
+                    }
+                    if !purge.is_empty() {
+                        lbls.push(format!("Purge {} residual config(s)", purge.len()));
                         let mut cmd =
                             vec!["sudo".into(), "-n".into(), "dpkg".into(), "--purge".into()];
-                        cmd.extend(residual);
+                        cmd.extend(purge);
                         cmds.push(cmd);
                     }
                     if trash_thumbs {
@@ -1333,6 +1374,15 @@ impl SoftwareScreen {
                             "-c".into(),
                             "rm -rf \"$HOME/.local/share/Trash/files\" \"$HOME/.local/share/Trash/info\" \"$HOME/.cache/thumbnails\"".into(),
                         ]);
+                    }
+                    // `Task::spawn_steps` refuses an empty sequence: if the
+                    // guard kept every selected item, the task still opens and
+                    // says what it kept instead of doing nothing.
+                    if cmds.is_empty() {
+                        if lbls.is_empty() {
+                            lbls.push("Nothing to clean".to_string());
+                        }
+                        cmds.push(vec!["true".into()]);
                     }
                     (
                         format!("sw-clean-{}", std::process::id()),

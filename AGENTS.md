@@ -239,7 +239,15 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
    and always pass `--no-install-recommends`. Any plan that installs/upgrades
    `linux-image-*`/`linux-modules-*`/boot packages or removes core session packages (`hayato*`,
    `sway*`, `systemd`, etc.) is blocked in the UI; broad removals or large installs require
-   a Cancel-first `Confirm` modal.
+   a Cancel-first `Confirm` modal. Cleanup's two unnamed removals follow the same rule even though
+   the person picked no package: `apt-get autoremove` is simulated with
+   `pkg_guard::check_autoremove` and **skipped** when it would take a session package, and a
+   residual (`rc`) purge is filtered through `pkg_guard::split_residual`, which keeps `hayato*` and
+   `sway*`. `dpkg --purge` deletes conffiles, and `/etc/sway/config` — the file whose
+   `include /etc/sway/config.d/*` starts the bar and binds every `$mod` key — used to belong to
+   Debian's `sway`, so purging that residual deleted the whole desktop configuration. A skipped
+   step keeps its own label and runs `/bin/true`, because `Task::spawn_steps` advances labels and
+   commands by the same index.
 12e. **Hayato Software Catalog (`hayato menu software`, `system/software/`)**:
    Intent-first Debian `forky` application discovery, updates, and cleanup. Curated intents and
    apps live in `packages/software/catalog.json` (embedded via `include_str!` and validated on
@@ -680,9 +688,13 @@ Add a probe when a new state is introduced.
 - **In-place `.deb` Packaging (`scripts/build-hayato.sh`, `scripts/build-fbneo.sh`, `scripts/build-mupen64plus-next.sh`)**:
   `build-hayato.sh` packages `hayato_<ver>-1hayato1_<arch>.deb` containing `/usr/bin/{hayato,hayato-notify,hayato-games}`,
   all `hayato --symlinks`, `/usr/share/hayato/games/`, `/usr/libexec/hayato/check/30-desktop.sh`,
-  `uis/sway/files/{usr,etc}` (staging `/etc/sway/config` and `/etc/yt-dlp.conf` under
-  `/usr/share/hayato/etc/` and installing them in `postinst` so `dpkg` never conflicts with `swayfx` or
-  `yt-dlp`), and `uis/sway/files/home/` under `/usr/share/hayato/skel/` (whose `postinst` syncs
+  `uis/sway/files/{usr,etc}` (shipping `/etc/sway/config` as a real file of this package, with
+  `Replaces: sway` so dpkg may take over a path another installed package owns, and no `Breaks:`:
+  installing Hayato must never remove a compositor by itself, because `swayfx` already
+  `Conflicts`/`Replaces` `sway`. Nothing that survives an install owns the file, and leaving it to
+  Debian `sway`'s residual record is what let a cleanup purge delete the bar and every keybind;
+  `/etc/yt-dlp.conf` and `/etc/environment` stay staged under `/usr/share/hayato/etc/` and installed
+  in `postinst`, because those paths belong to `yt-dlp` and `libpam-modules`), and `uis/sway/files/home/` under `/usr/share/hayato/skel/` (whose `postinst` syncs
   `~/.config/bin/*`, `~/.config/opencode/{opencode.json,AGENTS.md}`, wallpapers, and DualShock 4 profiles
   while preserving `cli.json`/`service.json` and re-rendering the active theme headlessly). Git-pinned
   libretro core packages (`build-fbneo.sh`, `build-mupen64plus-next.sh`) prefix `Version:` with
