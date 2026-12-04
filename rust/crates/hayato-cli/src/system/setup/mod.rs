@@ -194,10 +194,16 @@ impl SetupScreen {
 
     /// Deterministic fixture screen for `tests/screens.rs` snapshots.
     pub fn for_snapshot() -> Self {
+        Self::for_snapshot_with_version(crate::version::version())
+    }
+
+    pub fn for_snapshot_with_version(version: &str) -> Self {
         let state = SetupState::for_machine("snapshot-machine".into(), 0);
+        let mut snap = SetupSnapshot::sample();
+        snap.version = version.to_string();
         let mut screen = Self {
             state,
-            snap: SetupSnapshot::sample(),
+            snap,
             step: StepId::Welcome,
             list: ListState::new(),
             actions: Vec::new(),

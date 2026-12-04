@@ -3,8 +3,9 @@
 The Rust side of Hayato: the workspace that `docs/plan-ui.md` grows into the session UI
 framework (`hayato-ui`, `hayato-theme`, `hayato` multi-call binary, `hayato mcp`).
 
-It holds the framework's crates (`hayato-cli`, `hayato-ui`, `hayato-theme`) and
-the spike that validated the one technical risk before anything depended on it.
+It holds the workspace's 11 crates (`hayato-cli`, `hayato-ui`, `hayato-theme`,
+`hayato-mcp`, `hayato-notify`, `hayato-filer`, `hayato-games-core`,
+`hayato-games`, `hayato-music-core`, `hayato-cassette`, and `spike-sixel`).
 The framework is built by `scripts/build-hayato.sh` and installed by
 `scripts/install-hayato.sh`; `hayato` reports the repository's `VERSION`
 (compiled in), which is what `check-system.sh` compares with the image record.

@@ -105,6 +105,67 @@ fn snapshot(name: &str, rendered: &str) {
     assert_eq!(rendered, expected, "snapshot {} changed", path.display());
 }
 
+/// Fold `Hayato <version>` (or its `put_trunc` `Hayato <prefix>…` form when a
+/// long version hits the 80-column border) inside fixed-width card borders to
+/// `Hayato x.y.z` while preserving the line's column width, so bumping
+/// `VERSION` never breaks golden snapshots.
+fn normalize_version_for_snapshot(rendered: &str, version: &str) -> String {
+    const PLACEHOLDER: &str = "Hayato x.y.z";
+    let placeholder_chars = PLACEHOLDER.chars().count();
+    let full = format!("Hayato {version}");
+    let mut out = rendered
+        .lines()
+        .map(|line| {
+            let matched = if let Some(pos) = line.find(&full) {
+                Some((pos, full.len(), full.chars().count()))
+            } else if let Some(pos) = line.find("Hayato ") {
+                let rest = &line[pos + "Hayato ".len()..];
+                if let Some(ell) = rest.find('…') {
+                    let prefix = &rest[..ell];
+                    if !prefix.is_empty() && version.starts_with(prefix) {
+                        let byte_len = "Hayato ".len() + ell + '…'.len_utf8();
+                        let char_len = "Hayato ".chars().count() + prefix.chars().count() + 1;
+                        Some((pos, byte_len, char_len))
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+
+            if let Some((pos, byte_len, char_len)) = matched {
+                let before = &line[..pos];
+                let after = &line[pos + byte_len..];
+                if let Some(stripped) = after.strip_suffix('│') {
+                    let delta = char_len as isize - placeholder_chars as isize;
+                    if delta >= 0 {
+                        format!(
+                            "{before}{PLACEHOLDER}{stripped}{}│",
+                            " ".repeat(delta as usize)
+                        )
+                    } else {
+                        let trim = (-delta) as usize;
+                        let trimmed = stripped.strip_suffix(&" ".repeat(trim)).unwrap_or(stripped);
+                        format!("{before}{PLACEHOLDER}{trimmed}│")
+                    }
+                } else {
+                    format!("{before}{PLACEHOLDER}{after}")
+                }
+            } else {
+                line.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    if rendered.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
 /// A deterministic screen: its rows are the same on every machine with an
 /// isolated home.
 fn golden(name: &str, mut make: impl FnMut() -> Box<dyn Screen>) {
@@ -113,14 +174,10 @@ fn golden(name: &str, mut make: impl FnMut() -> Box<dyn Screen>) {
     let home = isolated().join("home").display().to_string();
     for (width, height) in SIZES {
         let mut screen = make();
-        // The setup card prints the build's VERSION. Fold it to a fixed-width
-        // placeholder so a release bump does not re-baseline every golden
-        // snapshot, and the card's right border stays where it was drawn.
-        let version_line = format!("Hayato {}", hayato_cli::version::version());
         let rendered = render(screen.as_mut(), width, height)
             .replace(&home, "~")
-            .replace(&root, "<tmp>")
-            .replace(&version_line, "Hayato x.y.z");
+            .replace(&root, "<tmp>");
+        let rendered = normalize_version_for_snapshot(&rendered, hayato_cli::version::version());
         snapshot(&format!("{name}-{width}x{height}"), &rendered);
     }
 }
@@ -419,6 +476,19 @@ fn settings_control_center_draws_master_detail_at_both_grids() {
 #[test]
 fn the_setup_assistant_renders_at_both_grids() {
     golden("setup", || Box::new(SetupScreen::for_snapshot()));
+}
+
+#[test]
+fn the_setup_assistant_snapshot_survives_a_version_bump() {
+    isolated();
+    for ver in ["0.7.1", "0.10.12", "12.345.678"] {
+        for (width, height) in SIZES {
+            let mut screen = SetupScreen::for_snapshot_with_version(ver);
+            let rendered = render(&mut screen, width, height);
+            let normalized = normalize_version_for_snapshot(&rendered, ver);
+            snapshot(&format!("setup-{width}x{height}"), &normalized);
+        }
+    }
 }
 
 #[test]

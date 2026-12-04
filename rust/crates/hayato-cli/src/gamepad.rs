@@ -32,7 +32,7 @@
 
 use std::collections::BTreeSet;
 use std::os::fd::AsRawFd;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -59,12 +59,10 @@ fn forget_gone(known: &mut BTreeSet<PathBuf>, present: &BTreeSet<PathBuf>) {
 }
 
 pub fn run() -> i32 {
-    if let Some(lock) = lock_path() {
-        if already_running(&lock) {
-            return 0;
-        }
-        let _ = std::fs::write(&lock, std::process::id().to_string());
-    }
+    let lock = lock_path();
+    let Some(_lock_guard) = acquire_lock(&lock) else {
+        return 0;
+    };
 
     let mut bindings = Bindings::load();
     let mut config_mtime = config_stamp();
@@ -515,22 +513,36 @@ fn find_focused(node: &serde_json::Value) -> Option<String> {
     None
 }
 
-fn lock_path() -> Option<PathBuf> {
-    let dir = std::env::var_os("XDG_RUNTIME_DIR")?;
-    Some(PathBuf::from(dir).join("hayato-gamepad.pid"))
+fn lock_path() -> PathBuf {
+    hayato_ui::runtime::runtime_dir().join("hayato-gamepad.pid")
 }
 
-fn already_running(lock: &PathBuf) -> bool {
-    let Ok(text) = std::fs::read_to_string(lock) else {
-        return false;
-    };
-    let Ok(pid) = text.trim().parse::<u32>() else {
-        return false;
-    };
-    let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
-    cmdline
-        .split(|byte| *byte == 0)
-        .any(|part| part == b"gamepad")
+/// Hold an exclusive `flock` on `lock` for the lifetime of the mapper so two
+/// instances cannot race past a read-then-write PID check (C-015).
+fn acquire_lock(lock: &Path) -> Option<std::fs::File> {
+    use std::io::Write;
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    if let Some(parent) = lock.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(lock)
+        .ok()?;
+    let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+    if rc != 0 {
+        return None;
+    }
+    let _ = file.set_len(0);
+    let _ = write!(file, "{}", std::process::id());
+    let _ = file.flush();
+    Some(file)
 }
 
 #[cfg(test)]
@@ -614,5 +626,29 @@ mod tests {
         assert_eq!(inotify_changes(&record(-1, b""), 1, 2), changes(true, true));
         // A truncated tail is ignored, not read past.
         assert_eq!(inotify_changes(&[0u8; 7], 1, 2), Changes::default());
+    }
+
+    #[test]
+    fn pid_lock_uses_runtime_dir_and_rejects_second_holder() {
+        let lock = lock_path();
+        assert!(lock.ends_with("hayato-gamepad.pid"));
+        assert_ne!(lock.parent(), Some(Path::new("/tmp")));
+
+        let tmp = std::env::temp_dir().join(format!("hayato-pad-lock-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let p = tmp.join("hayato-gamepad.pid");
+        let guard = acquire_lock(&p);
+        assert!(guard.is_some(), "first holder acquires flock");
+        assert!(
+            acquire_lock(&p).is_none(),
+            "second holder is rejected while flock is held"
+        );
+        drop(guard);
+        assert!(
+            acquire_lock(&p).is_some(),
+            "lock becomes available after drop"
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

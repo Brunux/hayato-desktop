@@ -372,6 +372,9 @@ or unanswered request, the same address must wait before it can ask again
 
 **KDE Connect phones** are pinned to their certificate. A device on the Wi-Fi
 that only borrows a paired phone's name cannot unpair it or take its place.
+Per-device capability switches in `~/.config/hayato/connect/devices.json`
+(`files`, `clipboard`, `links`, `media`, `camera`, `notifications`,
+`folder_sync`, `input`, `run_command`) are enforced by every handler.
 
 **What the desktop accepts.** Share and Connect answer only on the Wi-Fi
 address in the QR code. Share itself is plain HTTP so phones open it without a

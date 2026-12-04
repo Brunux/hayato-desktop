@@ -117,10 +117,11 @@ impl SidebarTab {
     }
 }
 
-/// Active pane focus.
+/// Active pane focus (including the Manual tab's inline filter mode).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FocusPane {
     Sidebar,
+    SidebarFilter,
     Reader,
 }
 
@@ -150,7 +151,6 @@ struct ReaderRects {
 pub struct LearnScreen {
     tab: SidebarTab,
     focus: FocusPane,
-    filtering: bool,
     input: Input,
     pages: Vec<ManualPage>,
     filtered: Vec<ManualPage>,
@@ -197,7 +197,6 @@ impl LearnScreen {
         let mut screen = Self {
             tab: SidebarTab::Manual,
             focus: FocusPane::Sidebar,
-            filtering: false,
             input: Input::new(),
             pages: pages.clone(),
             filtered: pages,
@@ -341,15 +340,25 @@ impl LearnScreen {
         self.list.set_rows(rows);
     }
 
+    fn set_phase(&mut self, next: FocusPane) {
+        self.focus = match next {
+            FocusPane::SidebarFilter if self.tab != SidebarTab::Manual => FocusPane::Sidebar,
+            other => other,
+        };
+    }
+
+    fn is_filtering(&self) -> bool {
+        self.tab == SidebarTab::Manual && self.focus == FocusPane::SidebarFilter
+    }
+
     fn switch_tab(&mut self, tab: SidebarTab) {
         if self.tab == tab {
-            self.focus = FocusPane::Sidebar;
+            self.set_phase(FocusPane::Sidebar);
             return;
         }
         let prev = self.tab;
         self.tab = tab;
-        self.focus = FocusPane::Sidebar;
-        self.filtering = false;
+        self.set_phase(FocusPane::Sidebar);
         match tab {
             SidebarTab::Manual => {
                 self.preview_selected_chapter();
@@ -445,7 +454,7 @@ impl LearnScreen {
             self.active_doc = Some(doc);
             self.wrapped_doc = None;
             self.content_scroll.set(0);
-            self.focus = FocusPane::Reader;
+            self.set_phase(FocusPane::Reader);
         }
     }
 
@@ -456,7 +465,7 @@ impl LearnScreen {
             self.active_doc = Some(cached);
             self.wrapped_doc = None;
             self.content_scroll.set(0);
-            self.focus = FocusPane::Reader;
+            self.set_phase(FocusPane::Reader);
             return;
         }
 
@@ -497,7 +506,7 @@ impl LearnScreen {
                 self.active_doc = Some(doc);
                 self.wrapped_doc = None;
                 self.content_scroll.set(0);
-                self.focus = FocusPane::Reader;
+                self.set_phase(FocusPane::Reader);
             }
         }
     }
@@ -865,7 +874,7 @@ impl LearnScreen {
             }
         } else {
             match self.focus {
-                FocusPane::Sidebar => LayoutRects {
+                FocusPane::Sidebar | FocusPane::SidebarFilter => LayoutRects {
                     dual_pane: false,
                     sidebar: Some(area),
                     reader: None,
@@ -1058,7 +1067,7 @@ impl LearnScreen {
     }
 
     fn draw_sidebar(&mut self, buf: &mut Buffer, area: Rect, design: &Design) {
-        let focused = self.focus == FocusPane::Sidebar;
+        let focused = matches!(self.focus, FocusPane::Sidebar | FocusPane::SidebarFilter);
         let border_role = self.active_border_role(focused, design);
         let title_style = if focused {
             design.style(TextStyle::Title)
@@ -1133,7 +1142,7 @@ impl LearnScreen {
         self.rows_height.set(rects.rows.height);
         match self.tab {
             SidebarTab::Manual => {
-                let hint = if self.filtering {
+                let hint = if self.is_filtering() {
                     "type to filter chapters · Esc clear"
                 } else {
                     "/ filter chapters · Enter read"
@@ -1465,9 +1474,8 @@ impl Screen for LearnScreen {
         }
 
         if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
-            self.filtering = false;
-            self.focus = match self.focus {
-                FocusPane::Sidebar => {
+            let next = match self.focus {
+                FocusPane::Sidebar | FocusPane::SidebarFilter => {
                     if self.active_doc.is_none() && self.tab == SidebarTab::Manual {
                         self.preview_selected_chapter();
                     }
@@ -1479,11 +1487,12 @@ impl Screen for LearnScreen {
                 }
                 FocusPane::Reader => FocusPane::Sidebar,
             };
+            self.set_phase(next);
             return Outcome::Consumed;
         }
 
         match self.focus {
-            FocusPane::Sidebar => self.handle_sidebar_key(key, design),
+            FocusPane::Sidebar | FocusPane::SidebarFilter => self.handle_sidebar_key(key, design),
             FocusPane::Reader => self.handle_reader_key(key),
         }
     }
@@ -1493,17 +1502,16 @@ impl Screen for LearnScreen {
             return Outcome::Continue;
         };
         if hit == HIT_READER_PANE {
-            self.filtering = false;
-            self.focus = FocusPane::Reader;
+            self.set_phase(FocusPane::Reader);
             return Outcome::Consumed;
         }
         if hit == HIT_READER_PREV_SEC {
-            self.focus = FocusPane::Reader;
+            self.set_phase(FocusPane::Reader);
             self.jump_prev_section();
             return Outcome::Consumed;
         }
         if hit == HIT_READER_NEXT_SEC {
-            self.focus = FocusPane::Reader;
+            self.set_phase(FocusPane::Reader);
             self.jump_next_section();
             return Outcome::Consumed;
         }
@@ -1515,7 +1523,7 @@ impl Screen for LearnScreen {
         }
 
         // Clicked a row inside the sidebar list
-        self.focus = FocusPane::Sidebar;
+        self.set_phase(FocusPane::Sidebar);
         match self.tab {
             SidebarTab::Manual => {
                 let already_selected = self.list.cursor() == hit;
@@ -1584,8 +1592,8 @@ impl Screen for LearnScreen {
     fn keybar(&self) -> Option<&[KeyHint]> {
         match self.focus {
             FocusPane::Reader => Some(&self.reader_keyhints),
+            FocusPane::SidebarFilter => Some(&self.filter_keyhints),
             FocusPane::Sidebar => match self.tab {
-                SidebarTab::Manual if self.filtering => Some(&self.filter_keyhints),
                 SidebarTab::Manual => Some(&self.sidebar_keyhints),
                 SidebarTab::Search | SidebarTab::Man => Some(&self.search_keyhints),
             },
@@ -1599,10 +1607,11 @@ impl Screen for LearnScreen {
     fn phase(&self) -> Option<&'static str> {
         Some(match (self.tab, self.focus) {
             (SidebarTab::Manual, FocusPane::Sidebar) => "manual-sidebar",
+            (SidebarTab::Manual, FocusPane::SidebarFilter) => "manual-filter",
             (SidebarTab::Manual, FocusPane::Reader) => "manual-reader",
-            (SidebarTab::Search, FocusPane::Sidebar) => "search-sidebar",
+            (SidebarTab::Search, FocusPane::Sidebar | FocusPane::SidebarFilter) => "search-sidebar",
             (SidebarTab::Search, FocusPane::Reader) => "search-reader",
-            (SidebarTab::Man, FocusPane::Sidebar) => "man-sidebar",
+            (SidebarTab::Man, FocusPane::Sidebar | FocusPane::SidebarFilter) => "man-sidebar",
             (SidebarTab::Man, FocusPane::Reader) => "man-reader",
         })
     }
@@ -1630,10 +1639,10 @@ impl LearnScreen {
         let rows_height = self.rows_height.get();
         match self.tab {
             SidebarTab::Manual => {
-                if self.filtering {
+                if self.is_filtering() {
                     match key.code {
                         KeyCode::Esc => {
-                            self.filtering = false;
+                            self.set_phase(FocusPane::Sidebar);
                             if !self.input.text().is_empty() {
                                 self.input.set("");
                                 self.filter_pages();
@@ -1642,7 +1651,7 @@ impl LearnScreen {
                             return Outcome::Consumed;
                         }
                         KeyCode::Enter => {
-                            self.filtering = false;
+                            self.set_phase(FocusPane::Sidebar);
                             if let Some(selected) = self.list.selected_index() {
                                 self.activate_list_row(selected);
                             }
@@ -1660,7 +1669,7 @@ impl LearnScreen {
                     self.preview_selected_chapter();
                     return match outcome {
                         ListAction::Activated(index) => {
-                            self.filtering = false;
+                            self.set_phase(FocusPane::Sidebar);
                             self.activate_list_row(index);
                             Outcome::Consumed
                         }
@@ -1687,7 +1696,7 @@ impl LearnScreen {
                             return Outcome::Consumed;
                         }
                         KeyCode::Char('/') => {
-                            self.filtering = true;
+                            self.set_phase(FocusPane::SidebarFilter);
                             return Outcome::Consumed;
                         }
                         KeyCode::Char(']') => {
@@ -1797,11 +1806,11 @@ impl LearnScreen {
 
         match key.code {
             KeyCode::Esc | KeyCode::Left => {
-                self.focus = FocusPane::Sidebar;
+                self.set_phase(FocusPane::Sidebar);
                 Outcome::Consumed
             }
             KeyCode::Char('q' | 'h') if plain => {
-                self.focus = FocusPane::Sidebar;
+                self.set_phase(FocusPane::Sidebar);
                 Outcome::Consumed
             }
             KeyCode::Char('1') if plain => {
@@ -2376,5 +2385,27 @@ mod tests {
                     .sum::<usize>()
                     <= 60))
         );
+
+        // Filtering is folded into FocusPane::SidebarFilter through set_phase.
+        assert_eq!(
+            screen.key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE), &design),
+            Outcome::Consumed
+        );
+        assert_eq!(screen.phase(), Some("manual-sidebar"));
+        assert_eq!(
+            screen.key(
+                KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE),
+                &design
+            ),
+            Outcome::Consumed
+        );
+        assert_eq!(screen.phase(), Some("manual-filter"));
+        assert!(screen.is_filtering());
+        assert_eq!(
+            screen.key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE), &design),
+            Outcome::Consumed
+        );
+        assert_eq!(screen.phase(), Some("manual-sidebar"));
+        assert!(!screen.is_filtering());
     }
 }

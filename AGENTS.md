@@ -28,8 +28,9 @@ Rootfs assembly, bootloaders, image creation, and eMMC installers belong in `hay
   - `hayato-ui`: Ratatui shell (`App` + `Screen` + `BodyCtx`), design tokens (`design.rs`), Nerd Font
     `Glyph` table (`glyphs/`), `ActionStrip` / `TaskView` / `ActionRunner`, `Card` notification &
     in-window panels, terminal raw-mode cleanup (`Drop` + panic hook + signal handlers).
-  - `hayato-theme`: `theme.toml` palette compiler generating 14 surface configs idempotently.
+  - `hayato-theme`: `theme.toml` palette compiler generating 15 surface configs idempotently (`SURFACES: [Surface; 15]`).
   - `hayato-mcp`: Read/propose-only MCP server (`never` add destructive apply tools).
+  - `hayato-filer`: pure-Rust GTK4 dual-pane file manager (`hayato-filer`, `FilerWindow`) with archive, drag/drop, and undo stack.
   - `hayato-notify`: Layer-shell desktop notification card daemon (`hayato-notify`).
   - `hayato-games-core`: the game scan, ids and launch rules, with no UI toolkit; shared by the
     Ratatui library and the GTK host.
@@ -179,7 +180,7 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
     session slot held by a trusted cert is not taken or removed by another connection
     (`may_take_session`, per-connection serial). Device tokens are `0600` (`trust.rs`); the device
     secret travels in headers only, and download links carry a one-time 60 s ticket
-    (`POST /api/ticket`). Per-device `DeviceCapabilities` are stored but not yet enforced (G-003). Built-in backup Web App mirrors Hayato landing page (`site/`)
+    (`POST /api/ticket`). Per-device `DeviceCapabilities` (`files`, `clipboard`, `links`, `media`, `camera`, `notifications`, `folder_sync`, `input`, `run_command`) are persisted in `devices.json` and enforced across every Web App HTTP/WS and KDE Connect handler (`403 Forbidden` / dropped on revoke, G-003). Built-in backup Web App mirrors Hayato landing page (`site/`)
     terminal-card aesthetic & multi-theme switcher while KDE Connect handles background notifications/battery/ring/Share Sheet.
     Clipboard sync hashes payloads (`last_clip_hash`) and skips `x-kde-passwordManagerHint`/binary MIME;
     `Remote` provides `playerctl`/`wpctl` MPRIS2 media control + phone `getUserMedia` camera & 24 kHz PCM mic (`hayato_phone_mic` PipeWire sink) streaming;
@@ -751,7 +752,7 @@ Add a probe when a new state is introduced.
 ## Feature Witnesses
 Every user-facing change ships with:
 1. Automated test(s) in `rust/crates/*/tests/` and/or a probe in `scripts/check-desktop.sh`.
-2. User documentation in `uis/sway/files/usr/share/doc/hayato/` (`01`–`07`).
+2. User documentation in `uis/sway/files/usr/share/doc/hayato/` (`01`–`10`).
 3. A note in this file when adding or altering an architectural contract.
 
 ## Tests
@@ -773,5 +774,5 @@ Every user-facing change ships with:
   name works in Hayato's launcher and in gio/xdg-open alike; every entry passes
   `desktop-file-validate`. Theme-rendered files use `~`. `check-desktop.sh`
   fails on any `/home/<user>` literal outside `usr/share/doc/hayato/`.
-- `set $mod` exists once, in `config.d/00-logo-key.conf`. Key lists in the welcome card and
+- `set $mod` exists once, in `/etc/sway/00-logo-key.conf` (outside `config.d/` so `include /etc/sway/config.d/*` never reads it twice; `keys.rs` reads it directly). Key lists in the welcome card and
   README must match `24-keys.conf` (keys view is `Alt+/`; scratchpad is `Alt+minus`).

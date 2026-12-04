@@ -75,7 +75,10 @@ impl KeysScreen {
         let mut vars = HashMap::new();
 
         // Config files to parse
-        let mut files = vec!["/etc/sway/config".to_string()];
+        let mut files = vec![
+            "/etc/sway/config".to_string(),
+            "/etc/sway/00-logo-key.conf".to_string(),
+        ];
 
         // Add config.d files
         if let Ok(entries) = fs::read_dir("/etc/sway/config.d") {
@@ -311,7 +314,7 @@ impl KeysScreen {
             || file.contains("config.d/25-bar-panels")
         {
             "Bar".to_string()
-        } else if file.contains("config.d/00-logo-key") {
+        } else if file.contains("00-logo-key") {
             "Keyboard".to_string()
         } else if file.contains("config.d/") {
             "Session".to_string()
@@ -802,6 +805,33 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn logo_key_sits_outside_config_d_so_glob_never_reads_it_twice() {
+        use std::path::Path;
+
+        let sway_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../uis/sway/files/etc/sway");
+        if !sway_dir.exists() {
+            return;
+        }
+        assert!(
+            sway_dir.join("00-logo-key.conf").is_file(),
+            "00-logo-key.conf must live in /etc/sway/, outside config.d/"
+        );
+        assert!(
+            !sway_dir.join("config.d/00-logo-key.conf").exists(),
+            "00-logo-key.conf must not remain in config.d/ where `include config.d/*` re-reads it"
+        );
+        let config = std::fs::read_to_string(sway_dir.join("config")).unwrap();
+        assert!(
+            config.contains("include /etc/sway/00-logo-key.conf"),
+            "/etc/sway/config must include /etc/sway/00-logo-key.conf"
+        );
+        assert_eq!(
+            KeysScreen::category("/etc/sway/00-logo-key.conf"),
+            "Keyboard"
+        );
     }
 
     #[test]
