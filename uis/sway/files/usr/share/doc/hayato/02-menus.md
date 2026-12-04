@@ -74,15 +74,17 @@ down - inside the same window, and each one asks once more with **Cancel**
 selected: a stray Enter answers Cancel. Escape goes back one step (from the
 question to the list, from the list to the menu) before it closes anything.
 
-**The command palette** (`hayato menu palette`) is the same window over every
-row the menu has, plus the commands that need no question: one row per theme
-(*Theme: Nord* sets it), *Next theme* and *Next wallpaper*, and the two things the
-bar otherwise only does on a click: *System monitor* (`btop`) and *Next keyboard
-layout*. Its prompt says so
-(*type a command, theme or setting*), and it uses the same headings, so the
-themes sit under *System* instead of after it. The top right counts entries
-rather than commands (`72 entries`). Typing ranks it the same way. The
-applications join it later, with their icons.
+**The command directory (`hayato menu all`, alias `hayato menu palette`)** and
+**root menu search** (`Alt+Space`, then type) index everything in one place
+across five tiers:
+
+1. **Tools**: every Hayato tool (`ROOT`, `PALETTE_EXTRA`, plus `Browser`, `Find`, `Translate`, `Controller`, `Quake console`, and `Welcome / Tour`).
+2. **Deep links**: hub tabs (`Capture › Record`, `Files › Contents`, `Share › Phone`, ...) and all 54 **Settings** rows (`Settings › Network`, `Settings › Display & Sound`, ...; `Enter` opens Settings straight on that row). Legacy names (`studio`, `lens`, `grep`, `pkg`, `drop`, `connect`, `kill`, `palette`, ...) match through aliases and keywords.
+3. **Applications**: `.desktop` launchers scanned asynchronously when the menu opens (`Alt+Space` finds `firefox`, `tmux`, `lazygit`, ... without a daemon).
+4. **Themes**: every built-in `Theme: <name>` preset.
+5. **Ask fallback**: once you type 3 or more characters, `Ask <agent>: "<query>"` sits at the bottom (and becomes the only row when nothing else matches).
+
+While typing, each row shows its home in the detail column (`System`, `Settings › Network`, `Capture`, `Applications`). Inspect the full static index headlessly with `hayato menu --rows --all`.
 
 **Ask** (the *ai* group, or the **Ask** launcher entry, or `hayato ask` in a
 terminal) is one question to an AI, answered in the same window. The header

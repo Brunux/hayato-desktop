@@ -1,24 +1,24 @@
-Hayato · Palette                                                     20 matches
+Hayato · All tools                                                   24 matches
 ────────────────────────────────────────────────────────────────────────────────
-╭ Everything ──────────────────────────────────────────────────────────────────╮
+╭ All tools ───────────────────────────────────────────────────────────────────╮
 │  theme                                                                      │
 │                                                                              │
-│ ▍   Themes  browse and preview palettes & wallpapers               system █ │
-│     Theme: Nord  the palette and its wallpaper                     system █ │
-│     Theme: Lumon  the palette and its wallpaper                    system █ │
-│     Theme: Omacon  the palette and its wallpaper                   system █ │
-│     Theme Selector  browse themes with live palette & wallpaper pr…       █ │
-│     Theme: Gruvbox  the palette and its wallpaper                  system █ │
-│     Theme: Dracula  the palette and its wallpaper                  system █ │
-│     Theme: Kanagawa  the palette and its wallpaper                 system █ │
-│     Theme: One Dark  the palette and its wallpaper                 system █ │
-│     Theme: Solarized  the palette and its wallpaper                system █ │
-│     Theme: Rose Pine  the palette and its wallpaper                system █ │
-│     Theme: Hackerman  the palette and its wallpaper                system █ │
-│     Theme: Catppuccin  the palette and its wallpaper               system █ │
-│     Theme: Everforest  the palette and its wallpaper               system █ │
-│     Theme: Tokyo Night  the palette and its wallpaper              system │ │
-│     Theme: Matte Black  the palette and its wallpaper              system │ │
-│     Theme: Flexoki Light  the palette and its wallpaper            system │ │
+│ ▍   Themes  System                                                 system █ │
+│     Theme Selector  System                                         system █ │
+│     Next theme  System                                             system █ │
+│     Theme  Settings › Appearance                                 settings █ │
+│     Use theme wallpaper  Settings › Appearance                   settings █ │
+│     Theme: Tokyo Night  Settings › Appearance                       theme █ │
+│     Theme: Solarized  Settings › Appearance                         theme █ │
+│     Theme: Catppuccin  Settings › Appearance                        theme █ │
+│     Theme: Rose Pine  Settings › Appearance                         theme █ │
+│     Theme: Nord  Settings › Appearance                              theme █ │
+│     Theme: Gruvbox  Settings › Appearance                           theme █ │
+│     Theme: Everforest  Settings › Appearance                        theme █ │
+│     Theme: Kanagawa  Settings › Appearance                          theme │ │
+│     Theme: Dracula  Settings › Appearance                           theme │ │
+│     Theme: One Dark  Settings › Appearance                          theme │ │
+│     Theme: Hackerman  Settings › Appearance                         theme │ │
+│     Theme: Lumon  Settings › Appearance                             theme │ │
 ╰──────────────────────────────────────────────────────────────────────────────╯
  [Enter]  open   [type]  filter   [↑↓]  move   [Esc]  close

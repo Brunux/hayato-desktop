@@ -136,6 +136,28 @@ pub fn sections() -> Vec<(&'static str, &'static str, &'static str)> {
         .collect()
 }
 
+/// Every [`rows`] entry paired with its owning Settings section label and glyph,
+/// for unified search (`menu::tools`) and `--row` deep-linking.
+pub fn rows_with_section() -> Vec<(
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    Glyph,
+)> {
+    rows()
+        .into_iter()
+        .map(|(key, label, runs)| {
+            let section = Section::ALL
+                .iter()
+                .find(|s| section_keys(**s).contains(&key))
+                .copied()
+                .unwrap_or(Section::System);
+            (key, label, runs, section.label(), section.glyph())
+        })
+        .collect()
+}
+
 /// The `--status` output (not used as a separate subcommand, but the Settings
 /// row in the menu shows the same probes).
 pub fn status() -> String {
@@ -1823,6 +1845,26 @@ pub fn menu_with_args(
 
     let mut banner: Option<String> = None;
     let mut resume = SettingsResume::default();
+    if let Some(row_key) = args
+        .windows(2)
+        .find(|w| w[0] == "--row")
+        .map(|w| w[1].as_str())
+    {
+        if let Some(idx) = Section::ALL
+            .iter()
+            .position(|section| section_keys(*section).contains(&row_key))
+        {
+            resume.section_idx = idx;
+        }
+        resume.selected_key = Some(row_key.to_string());
+    } else if let Some(sec_key) = args
+        .windows(2)
+        .find(|w| w[0] == "--section")
+        .map(|w| w[1].as_str())
+        && let Some(idx) = Section::ALL.iter().position(|s| s.key() == sec_key)
+    {
+        resume.section_idx = idx;
+    }
 
     loop {
         let mut screen = SettingsScreen::with_resume(resume.clone(), banner.take());

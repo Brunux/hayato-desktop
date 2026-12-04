@@ -13,9 +13,11 @@
 //! restored, which is the order `bar-menu`'s `exec` had.
 
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
 use hayato_ui::app::exit::{ESCAPE, OK};
@@ -29,7 +31,9 @@ use ratatui::layout::Rect;
 use unicode_width::UnicodeWidthStr;
 
 use super::frecency::Frecency;
-use super::{Action, Choice, Context, Entry, SessionAction, Surface, table};
+use super::{
+    Action, Choice, Context, Entry, SearchItem, SearchTier, SessionAction, Surface, table,
+};
 use crate::ask::{self, Agent};
 
 /// What the window decided, for the caller to do once it is gone.
@@ -90,12 +94,24 @@ fn confirm_for(action: SessionAction) -> Confirm {
         .destructive(true)
 }
 
+#[derive(Clone, Debug)]
+enum RowTarget {
+    Item { key: String, action: Choice },
+    AskFallback(String),
+}
+
 pub struct MenuScreen {
     setup: Setup,
+    frecency: Frecency,
+    now: u64,
     entries: Vec<Entry>,
-    /// For each row the list draws, the entry it acts on (`None` for a section
+    indexed: Vec<SearchItem>,
+    desktop_apps: Vec<SearchItem>,
+    apps_rx: Option<Receiver<Vec<crate::system::apps::DesktopEntry>>>,
+    filter: String,
+    /// For each row the list draws, the target it acts on (`None` for a section
     /// heading): the list index includes headings, the entry index does not.
-    row_entries: Vec<Option<usize>>,
+    row_targets: Vec<Option<RowTarget>>,
     list: ListState,
     power: ListState,
     mode: Mode,
@@ -109,30 +125,83 @@ pub struct MenuScreen {
     pub chosen: Option<Picked>,
 }
 
+fn is_subsequence(haystack: &str, needle: &str) -> bool {
+    let mut chars = haystack.chars();
+    for want in needle.chars() {
+        if !chars.any(|ch| ch == want) {
+            return false;
+        }
+    }
+    true
+}
+
+fn match_band(score: u8) -> u8 {
+    match score {
+        7..=10 => 0,
+        4..=6 => 1,
+        _ => 2,
+    }
+}
+
+fn score_search_item(item: &SearchItem, needle: &str) -> Option<u8> {
+    let label = item.label.to_lowercase();
+    if label == needle {
+        return Some(10);
+    }
+    let mut best = if label.starts_with(needle) {
+        9
+    } else if label
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|word| !word.is_empty() && word.starts_with(needle))
+    {
+        7
+    } else if label.contains(needle) {
+        5
+    } else if is_subsequence(&label, needle) {
+        3
+    } else {
+        0
+    };
+
+    if item.key.eq_ignore_ascii_case(needle) {
+        best = best.max(8);
+    }
+    for kw in &item.keywords {
+        let kw_lower = kw.to_lowercase();
+        if kw_lower == needle {
+            best = best.max(8);
+        } else if kw_lower.starts_with(needle) {
+            best = best.max(6);
+        } else if kw_lower.contains(needle) {
+            best = best.max(4);
+        }
+    }
+    if best == 0
+        && (item.home.to_lowercase().contains(needle)
+            || item.detail.to_lowercase().contains(needle)
+            || item.group_label.to_lowercase().contains(needle))
+    {
+        best = 1;
+    }
+    (best > 0).then_some(best)
+}
+
 impl MenuScreen {
     pub fn new(setup: Setup) -> Self {
         let entries = super::entries(setup.surface, &setup.context);
+        let indexed = super::indexed_entries(&setup.context);
         let frecency = Frecency::load(super::frecency_path(&setup.state));
         let now = super::now();
-        let mut list = ListState::new()
-            .with_empty("nothing matches - Backspace widens it")
-            .ranked();
-        // A heading before each group, in the order the table already has
-        // them. It is a label in the list, not an entry: `row_entries` is what
-        // maps the row a person picked back to the entry that acts.
-        let mut rows = Vec::with_capacity(entries.len() + 4);
-        let mut row_entries = Vec::with_capacity(entries.len() + 4);
-        let mut group = None;
-        for (index, entry) in entries.iter().enumerate() {
-            if group != Some(entry.group) {
-                group = Some(entry.group);
-                rows.push(Row::heading(entry.group.heading()));
-                row_entries.push(None);
-            }
-            rows.push(entry.row(frecency.boost(&entry.key, now)));
-            row_entries.push(Some(index));
-        }
-        list.set_rows(rows);
+        let filter = setup.filter.clone().unwrap_or_default();
+
+        let (apps_tx, apps_rx) = mpsc::channel();
+        let vars_for_apps = setup.vars.clone();
+        std::thread::spawn(move || {
+            let scanned = crate::system::apps::scan_desktop_entries(&vars_for_apps);
+            let _ = apps_tx.send(scanned);
+        });
+
+        let list = ListState::new().with_empty("nothing matches - Backspace widens it");
         let mut power = ListState::new();
         let gate = setup.hibernate_gate.clone();
         power.set_rows(
@@ -156,9 +225,6 @@ impl MenuScreen {
         {
             power.set_cursor(index);
         }
-        if let Some(filter) = &setup.filter {
-            list.set_filter(filter.clone());
-        }
         let mode = match (&setup.ask, setup.power) {
             (Some(text), _) => Mode::Ask(Input::with_text(text.clone())),
             (None, Some(Some(action))) => Mode::Confirm(action, confirm_for(action)),
@@ -167,8 +233,14 @@ impl MenuScreen {
         };
         let mut screen = Self {
             setup,
+            frecency,
+            now,
             entries,
-            row_entries,
+            indexed,
+            desktop_apps: Vec::new(),
+            apps_rx: Some(apps_rx),
+            filter,
+            row_targets: Vec::new(),
             list,
             power,
             mode,
@@ -178,8 +250,131 @@ impl MenuScreen {
             power_error: None,
             chosen: None,
         };
+        screen.rebuild_list();
         screen.refresh();
         screen
+    }
+
+    fn ask_fallback_name(&self) -> &str {
+        self.setup
+            .agent
+            .as_ref()
+            .map(|c| c.agent.name())
+            .or(self.setup.context.agent.as_deref())
+            .unwrap_or("Claude")
+    }
+
+    fn poll_apps(&mut self) -> bool {
+        let Some(rx) = &self.apps_rx else {
+            return false;
+        };
+        match rx.try_recv() {
+            Ok(scanned) => {
+                let tool_names: HashSet<String> = self
+                    .indexed
+                    .iter()
+                    .filter(|item| item.tier == SearchTier::Tools)
+                    .map(|item| item.label.to_lowercase())
+                    .collect();
+                self.desktop_apps = scanned
+                    .iter()
+                    .filter(|entry| !tool_names.contains(&entry.name.to_lowercase()))
+                    .filter_map(super::desktop_search_item)
+                    .collect();
+                self.apps_rx = None;
+                true
+            }
+            Err(TryRecvError::Disconnected) => {
+                self.apps_rx = None;
+                false
+            }
+            Err(TryRecvError::Empty) => false,
+        }
+    }
+
+    fn rebuild_list(&mut self) {
+        let trimmed = self.filter.trim();
+        if trimmed.is_empty() {
+            let mut rows = Vec::with_capacity(self.entries.len() + 6);
+            let mut targets = Vec::with_capacity(self.entries.len() + 6);
+            let mut group = None;
+            for entry in &self.entries {
+                if group != Some(entry.group) {
+                    group = Some(entry.group);
+                    rows.push(Row::heading(entry.group.heading()));
+                    targets.push(None);
+                }
+                rows.push(entry.row(self.frecency.boost(&entry.key, self.now)));
+                targets.push(Some(RowTarget::Item {
+                    key: entry.key.clone(),
+                    action: entry.action.clone(),
+                }));
+            }
+            self.row_targets = targets;
+            self.list.set_rows(rows);
+            self.list.set_cursor(0);
+            return;
+        }
+
+        type RankedHit<'a> = (
+            u8,
+            SearchTier,
+            Reverse<u8>,
+            Reverse<u32>,
+            usize,
+            &'a SearchItem,
+        );
+        let needle = trimmed.to_lowercase();
+        let mut hits: Vec<RankedHit<'_>> = self
+            .indexed
+            .iter()
+            .chain(self.desktop_apps.iter())
+            .enumerate()
+            .filter_map(|(idx, item)| {
+                let score = score_search_item(item, &needle)?;
+                let boost = self.frecency.boost(&item.key, self.now);
+                Some((
+                    match_band(score),
+                    item.tier,
+                    Reverse(score),
+                    Reverse(boost),
+                    idx,
+                    item,
+                ))
+            })
+            .collect();
+        hits.sort_by_key(|&(band, tier, score, boost, idx, _)| (band, tier, score, boost, idx));
+
+        let mut rows = Vec::with_capacity(hits.len() + 1);
+        let mut targets = Vec::with_capacity(hits.len() + 1);
+        for (_, _, _, _, _, item) in hits {
+            rows.push(
+                Row::new(item.label.clone())
+                    .glyph(item.glyph)
+                    .detail(item.home.clone())
+                    .value(item.group_label.clone()),
+            );
+            targets.push(Some(RowTarget::Item {
+                key: item.key.clone(),
+                action: item.action.clone(),
+            }));
+        }
+
+        if trimmed.chars().count() >= 3 {
+            let question = trimmed.to_string();
+            let agent = self.ask_fallback_name();
+            rows.push(
+                Row::new(format!("Ask {agent}: \"{question}\""))
+                    .glyph(Glyph::Lightbulb)
+                    .detail("AI \u{00b7} one question")
+                    .value("ask"),
+            );
+            targets.push(Some(RowTarget::AskFallback(question)));
+        }
+
+        self.row_targets = targets;
+        self.list.set_rows(rows);
+        self.list.set_cursor(0);
     }
 
     /// The header and the key bar for the current mode.
@@ -188,9 +383,9 @@ impl MenuScreen {
             Mode::List => (
                 match self.setup.surface {
                     Surface::Root => "Menu",
-                    Surface::Palette => "Palette",
+                    Surface::All => "All tools",
                 },
-                if !self.list.filter().is_empty() {
+                if !self.filter.is_empty() {
                     match self.list.visible_len() {
                         1 => "1 match".to_string(),
                         n => format!("{n} matches"),
@@ -198,7 +393,7 @@ impl MenuScreen {
                 } else {
                     match self.setup.surface {
                         Surface::Root => format!("{} commands", self.entries.len()),
-                        Surface::Palette => format!("{} entries", self.entries.len()),
+                        Surface::All => format!("{} entries", self.entries.len()),
                     }
                 },
                 vec![
@@ -271,38 +466,39 @@ impl MenuScreen {
     }
 
     fn activate(&mut self, index: usize) -> Outcome {
-        let Some(entry) = self
-            .row_entries
-            .get(index)
-            .copied()
-            .flatten()
-            .and_then(|entry| self.entries.get(entry))
-            .cloned()
-        else {
+        let Some(target) = self.row_targets.get(index).cloned().flatten() else {
             return Outcome::Continue;
         };
-        match entry.action {
+        let (key, action) = match target {
+            RowTarget::AskFallback(question) => {
+                super::remember(&self.setup.state, "ask");
+                if self.setup.agent.is_some() {
+                    return self.ask(question);
+                }
+                self.mode = Mode::Ask(Input::with_text(question));
+                return Outcome::Continue;
+            }
+            RowTarget::Item { key, action } => (key, action),
+        };
+        match action {
             Choice::Table(Action::Power) => {
                 self.power.set_cursor(0);
                 self.mode = Mode::Power;
                 Outcome::Continue
             }
             Choice::Table(Action::Ask) => {
-                super::remember(&self.setup.state, &entry.key);
+                super::remember(&self.setup.state, &key);
                 self.mode = Mode::Ask(Input::new());
                 Outcome::Continue
             }
             Choice::Table(Action::Password) => {
-                self.chosen = Some(Picked::Password { key: entry.key });
+                self.chosen = Some(Picked::Password { key });
                 Outcome::Done(OK)
             }
             Choice::Table(Action::Session(_)) => Outcome::Continue,
             choice => match super::argv(choice, &self.setup.vars, &self.setup.exe) {
                 Some(argv) => {
-                    self.chosen = Some(Picked::Run {
-                        key: entry.key,
-                        argv,
-                    });
+                    self.chosen = Some(Picked::Run { key, argv });
                     Outcome::Done(OK)
                 }
                 None => Outcome::Continue,
@@ -377,7 +573,7 @@ impl MenuScreen {
     fn draw_list(&self, ctx: &mut BodyCtx) {
         let title = match self.setup.surface {
             Surface::Root => "Commands",
-            Surface::Palette => "Everything",
+            Surface::All => "All tools",
         };
         draw_card(ctx.buf, ctx.area, ctx.design, Some(title), true);
         let (filter, rows) = Self::list_layout(ctx.area);
@@ -398,14 +594,14 @@ impl MenuScreen {
             ctx.design.style(TextStyle::Body),
         );
         let room = filter.right().saturating_sub(x);
-        if self.list.filter().is_empty() {
+        if self.filter.is_empty() {
             put_trunc(
                 ctx.buf,
                 x,
                 filter.y,
                 match self.setup.surface {
                     Surface::Root => "type to filter: a name, a word of it, or `system`",
-                    Surface::Palette => "type a command, theme or setting",
+                    Surface::All => "type a tool, setting, tab, app or theme",
                 },
                 room,
                 ctx.design.style(TextStyle::Dim),
@@ -415,7 +611,7 @@ impl MenuScreen {
                 ctx.buf,
                 x,
                 filter.y,
-                self.list.filter(),
+                &self.filter,
                 room.saturating_sub(1),
                 ctx.design.style(TextStyle::Body),
             );
@@ -567,15 +763,26 @@ impl Screen for MenuScreen {
         let rows_height = self.rows_height.get();
         let outcome = match &mut self.mode {
             Mode::List => {
-                if key.code == KeyCode::Esc && !self.list.filter().is_empty() {
-                    self.list.set_filter("");
+                if self.poll_apps() && !self.filter.is_empty() {
+                    self.rebuild_list();
+                }
+                if key.code == KeyCode::Esc && !self.filter.is_empty() {
+                    self.filter.clear();
+                    self.rebuild_list();
                     Outcome::Consumed
                 } else {
                     let typed = matches!(key.code, KeyCode::Char(_) | KeyCode::Backspace)
                         && !key.modifiers.contains(KeyModifiers::CONTROL)
                         && !key.modifiers.contains(KeyModifiers::ALT);
                     if typed {
-                        self.list.type_filter(key);
+                        match key.code {
+                            KeyCode::Char(c) => self.filter.push(c),
+                            KeyCode::Backspace => {
+                                self.filter.pop();
+                            }
+                            _ => {}
+                        }
+                        self.rebuild_list();
                         Outcome::Continue
                     } else {
                         match self.list.handle(key, rows_height, design) {
@@ -763,6 +970,7 @@ impl Screen for MenuScreen {
     fn needs_tick(&self) -> Option<Duration> {
         match &self.mode {
             Mode::Answer(answer) => answer.needs_tick(),
+            Mode::List if self.apps_rx.is_some() => Some(Duration::from_millis(50)),
             _ => None,
         }
     }
@@ -770,6 +978,12 @@ impl Screen for MenuScreen {
     fn tick(&mut self) -> Outcome {
         let outcome = match &mut self.mode {
             Mode::Answer(answer) => answer.tick(),
+            Mode::List => {
+                if self.poll_apps() && !self.filter.is_empty() {
+                    self.rebuild_list();
+                }
+                Outcome::Continue
+            }
             _ => Outcome::Continue,
         };
         self.refresh();

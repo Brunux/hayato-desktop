@@ -503,7 +503,7 @@ sudo hayato installer apply --clone --confirm           # headless live-clone in
 
 For Google Hayato emergency recovery or shell debugging, `/usr/libexec/hayato/install-emmc.sh`
 remains preserved intact as a manual fallback. `hayato-installer` resolves to `/usr/bin/hayato`,
-keeping all key bindings, the command palette row (*Install Hayato*, `hayato menu palette`), and `org.hayato.install.desktop`.
+keeping all key bindings, root/all-tools search (*Install Hayato*, `Alt+Space` / `hayato menu all`, legacy `hayato menu palette`), and `org.hayato.install.desktop`.
 
 ### The 6 Wizard Steps
 

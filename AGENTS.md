@@ -538,8 +538,9 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
 29. **A check probes the installed product, not the repo checkout or an old menu
     layout**: `check-desktop.sh` reads `/etc`, `/usr/local/sbin` and `/usr/lib*`
     first and the checkout only as a fallback; menu probes read the root menu
-    *and* `hayato menu palette --rows` (`menu_runs`/`menu_label` over
-    `ALL_MENU_ROWS`), and `tests/menu.rs`
+    *and* `hayato menu --rows --all` (`menu_runs`/`menu_label` over
+    `ALL_MENU_ROWS`, with `menu all` / `menu palette` compatibility), and
+    `tests/menu.rs`
     (`every_row_check_desktop_greps_is_in_the_root_menu_or_the_palette`) pins the
     keys the script greps. Every probe's `mktemp -d` lands under one trap-removed
     parent (`_HC_TMP`); never add a bare `/tmp/...` path. Package postinst steps that
@@ -580,6 +581,18 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
     request fails, never a silent empty list. The key the keybar names is the key
     the handler accepts (`r`/`R`/`F5`, not `R` alone), and
     `screen::tests::the_device_picker_*` pin the row and the key.
+33. **Every tool is reachable from `Alt+Space` by typing; nothing is palette-only**:
+    `hayato-cli/src/tools.rs` holds the canonical alias table (`studio` →
+    `capture:record`, `lens` → `capture:scan`, `pkg` → `software:packages`, …),
+    extra catalog entries, and hub tab deep links. Typing on `Surface::Root`
+    (`Alt+Space`) filters across 5 tiers — Tools, Deep links (hub tabs + all 54
+    `Settings` rows via `hayato menu settings --row <key>`), `.desktop`
+    Applications (scanned asynchronously on open), built-in Themes, and the 3+
+    character `Ask` fallback — showing each hit's home in the detail column.
+    `hayato menu all` replaces `menu palette` (alias kept), `hayato menu --rows`
+    still prints Root, `hayato menu --rows --all` prints every static indexed
+    row, and `Frecency::load` migrates legacy keys through `tools::canonical_key`
+    without bumping `VERSION`.
 
 ## Developer Profile Export
 - `hayato-profile export --include-home` streams the whole home through tar. The single

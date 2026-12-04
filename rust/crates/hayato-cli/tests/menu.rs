@@ -68,6 +68,7 @@ impl Home {
             ("XDG_RUNTIME_DIR", format!("{root}/run")),
             ("XDG_CONFIG_HOME", format!("{root}/.config")),
             ("XDG_DATA_HOME", format!("{root}/.local/share")),
+            ("XDG_DATA_DIRS", String::new()),
         ]
         .into_iter()
         .map(|(k, v)| (k.to_string(), v))
@@ -883,4 +884,154 @@ fn a_filter_typed_for_the_person() {
         "{:?}",
         screen.chosen
     );
+}
+
+#[test]
+fn every_palette_extra_settings_row_hub_tab_and_alias_is_found_from_root() {
+    use hayato_cli::menu::table::PALETTE_EXTRA;
+    use hayato_cli::system::settings;
+    use hayato_cli::tools::{ALIASES, HUB_TABS};
+
+    let home = Home::new("r20-all-found");
+
+    // 1. Every PALETTE_EXTRA item is found by typing its label on Surface::Root.
+    for item in PALETTE_EXTRA {
+        let mut s = setup(&home, Surface::Root, None);
+        s.filter = Some(item.label.to_string());
+        let screen = MenuScreen::new(s);
+        let mut screen = screen;
+        let rendered = render(&mut screen, 152, 45);
+        assert!(
+            rendered.contains(item.label),
+            "PALETTE_EXTRA `{}` not found from Root:\n{rendered}",
+            item.label
+        );
+    }
+
+    // 2. Every Settings row is found from Surface::Root and deep-links with --row.
+    for (row_key, row_label, _) in settings::rows() {
+        let mut s = setup(&home, Surface::Root, None);
+        s.filter = Some(row_label.to_string());
+        let mut screen = MenuScreen::new(s);
+        let rendered = render(&mut screen, 152, 45);
+        assert!(
+            rendered.contains(row_label),
+            "Settings row `{row_key}` (`{row_label}`) not found from Root:\n{rendered}"
+        );
+    }
+    let mut s = setup(&home, Surface::Root, None);
+    s.filter = Some("Firewall (UFW)".to_string());
+    let mut screen = MenuScreen::new(s);
+    assert_eq!(
+        drive(&mut screen, &[press(KeyCode::Enter)]),
+        Outcome::Done(0)
+    );
+    assert_eq!(
+        screen.chosen,
+        Some(Picked::Run {
+            key: "settings:firewall".to_string(),
+            argv: vec![
+                bin().to_string(),
+                "menu".to_string(),
+                "settings".to_string(),
+                "--row".to_string(),
+                "firewall".to_string(),
+            ],
+        })
+    );
+
+    // 3. Every hub tab is found from Surface::Root by its tab name.
+    for tab in HUB_TABS {
+        let mut s = setup(&home, Surface::Root, None);
+        s.filter = Some(tab.label.to_string());
+        let mut screen = MenuScreen::new(s);
+        let rendered = render(&mut screen, 152, 45);
+        assert!(
+            rendered.contains(tab.label),
+            "Hub tab `{}` not found from Root:\n{rendered}",
+            tab.label
+        );
+    }
+
+    // 4. Every legacy alias searches cleanly from Surface::Root.
+    for &(alias, target) in ALIASES {
+        if alias == "palette" {
+            continue;
+        }
+        let mut s = setup(&home, Surface::Root, None);
+        s.filter = Some(alias.to_string());
+        let mut screen = MenuScreen::new(s);
+        let rendered = render(&mut screen, 152, 45);
+        assert!(
+            !rendered.contains("nothing matches"),
+            "alias `{alias}` (-> `{target}`) produced empty results on Root:\n{rendered}"
+        );
+    }
+}
+
+#[test]
+fn root_search_indexes_desktop_apps_and_three_char_ask_fallback() {
+    let home = Home::new("r20-apps-ask");
+    let apps_dir = home.root.join(".local/share/applications");
+    fs::create_dir_all(&apps_dir).unwrap();
+    fs::write(
+        apps_dir.join("demo.desktop"),
+        "[Desktop Entry]\nName=Demo Browser\nExec=demo-browser %u\nComment=Sample web app\nTerminal=false\n",
+    )
+    .unwrap();
+
+    let s = setup(&home, Surface::Root, Some(Agent::Claude));
+    let mut screen = MenuScreen::new(s);
+    // Let the background `.desktop` scanner complete cleanly.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while screen.needs_tick().is_some() && Instant::now() < deadline {
+        let _ = screen.tick();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    // Typing `demo` finds the Tier 3 `.desktop` app and launches its argv without a shell.
+    let mut keys = typed("demo");
+    keys.push(press(KeyCode::Enter));
+    assert_eq!(drive(&mut screen, &keys), Outcome::Done(0));
+    assert_eq!(
+        screen.chosen,
+        Some(Picked::Run {
+            key: "app:demo-browser".to_string(),
+            argv: vec!["demo-browser".to_string()],
+        })
+    );
+
+    // Fewer than 3 chars shows no Ask fallback; 3+ chars offers Ask as the last/only row.
+    let mut screen = MenuScreen::new(setup(&home, Surface::Root, Some(Agent::Claude)));
+    drive(&mut screen, &typed("zx"));
+    let two = render(&mut screen, 80, 24);
+    assert!(two.contains("nothing matches"), "{two}");
+    assert!(!two.contains("Ask Claude"), "{two}");
+
+    drive(&mut screen, &typed("q"));
+    let three = render(&mut screen, 80, 24);
+    assert!(three.contains("Ask Claude Code: \"zxq\""), "{three}");
+
+    // `hayato menu --rows --all` lists tools, hub tabs, settings rows, and themes without opening a UI.
+    let out = Command::new(bin())
+        .args(["menu", "--rows", "--all"])
+        .env("WAYLAND_DISPLAY", "wayland-test")
+        .env_remove("HAYATO_UI")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let rows_all = String::from_utf8(out.stdout).unwrap();
+    for want in [
+        "terminal\t",
+        "capture:record\t",
+        "files:contents\t",
+        "share:phone\t",
+        "settings:firewall\t",
+        "theme-nord\t",
+        "browser\t",
+        "find\t",
+        "translate\t",
+    ] {
+        assert!(rows_all.contains(want), "missing `{want}` in --rows --all");
+    }
 }

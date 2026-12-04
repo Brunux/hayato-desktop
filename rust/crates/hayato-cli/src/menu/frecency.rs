@@ -48,14 +48,23 @@ pub struct Frecency {
 
 impl Frecency {
     /// The history at `path`, or an empty one when the file cannot be used.
+    /// Legacy keys are migrated through [`crate::tools::canonical_key`] without
+    /// bumping `VERSION`, merging counts and keeping the newest timestamp.
     pub fn load(path: impl Into<PathBuf>) -> Self {
         let path = path.into();
-        let entries = std::fs::read(&path)
+        let raw = std::fs::read(&path)
             .ok()
             .and_then(|bytes| serde_json::from_slice::<File>(&bytes).ok())
             .filter(|file| file.version == VERSION)
             .map(|file| file.entries)
             .unwrap_or_default();
+        let mut entries: BTreeMap<String, Entry> = BTreeMap::new();
+        for (key, item) in raw {
+            let canonical = crate::tools::canonical_key(&key).to_string();
+            let slot = entries.entry(canonical).or_default();
+            slot.count = slot.count.saturating_add(item.count);
+            slot.last = slot.last.max(item.last);
+        }
         Self { path, entries }
     }
 
@@ -72,7 +81,10 @@ impl Frecency {
     }
 
     pub fn count(&self, key: &str) -> u32 {
-        self.entries.get(key).map_or(0, |e| e.count)
+        self.entries
+            .get(key)
+            .or_else(|| self.entries.get(crate::tools::canonical_key(key)))
+            .map_or(0, |e| e.count)
     }
 
     /// The boost a ranked list adds to `key` at `now`: zero until the row has
@@ -80,7 +92,11 @@ impl Frecency {
     /// row used a thousand times does not bury every new habit) weighted by how
     /// recent the last one is.
     pub fn boost(&self, key: &str, now: u64) -> u32 {
-        let Some(entry) = self.entries.get(key) else {
+        let Some(entry) = self
+            .entries
+            .get(key)
+            .or_else(|| self.entries.get(crate::tools::canonical_key(key)))
+        else {
             return 0;
         };
         if entry.count < PROMOTE_AFTER {
@@ -91,6 +107,7 @@ impl Frecency {
 
     /// Note a launch of `key` and keep the history within [`CAP`].
     pub fn record(&mut self, key: &str, now: u64) {
+        let key = crate::tools::canonical_key(key);
         let entry = self.entries.entry(key.to_string()).or_default();
         entry.count = entry.count.saturating_add(1);
         entry.last = now;
@@ -260,5 +277,25 @@ mod tests {
         let again = Frecency::load(&path);
         assert_eq!(again.count("power"), 3);
         assert!(!path.with_extension("json.tmp").exists());
+    }
+
+    #[test]
+    fn legacy_keys_migrate_through_alias_table_without_version_bump() {
+        let path = scratch("migrate");
+        let json = serde_json::json!({
+            "version": 1,
+            "entries": {
+                "studio": { "count": 2, "last": NOW - 60 },
+                "capture:record": { "count": 2, "last": NOW },
+                "lens": { "count": 4, "last": NOW - 10 },
+            }
+        });
+        std::fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
+        let loaded = Frecency::load(&path);
+        assert_eq!(loaded.count("capture:record"), 4);
+        assert_eq!(loaded.count("studio"), 4);
+        assert!(loaded.boost("studio", NOW) > 0);
+        assert_eq!(loaded.count("capture:scan"), 4);
+        assert_eq!(loaded.count("lens"), 4);
     }
 }

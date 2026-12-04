@@ -1,14 +1,14 @@
-Hayato · Menu                                                           1 match
+Hayato · Menu                                                         6 matches
 ────────────────────────────────────────────────────────────────────────────────
 ╭ Commands ────────────────────────────────────────────────────────────────────╮
 │  wifi                                                                       │
 │                                                                              │
-│ ▍   Wi-Fi  pick a network                                          system   │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
+│ ▍   Wi-Fi  System                                                  system   │
+│     Wi-Fi networks  Settings › Network                           settings   │
+│     QR code generator  Create, Capture & Share                    capture   │
+│     Share › QR  Share                                               share   │
+│     Wi-Fi radio  Settings › Network                              settings   │
+│     Ask opencode: "wifi"  AI · one question                           ask   │
 │                                                                              │
 │                                                                              │
 │                                                                              │

@@ -53,6 +53,7 @@ pub mod system;
 pub mod task_cmd;
 pub mod term;
 mod theme;
+pub mod tools;
 pub mod version;
 
 use std::collections::BTreeMap;
@@ -265,11 +266,11 @@ fn global(args: &[String]) -> Option<i32> {
 fn query(resolved: &Resolved) -> Option<i32> {
     let args: Vec<&str> = resolved.args.iter().map(String::as_str).collect();
     match (resolved.spec.path, args.as_slice()) {
-        ("menu", ["--rows"]) | ("menu palette", ["--rows"]) => {
+        ("menu", ["--rows"]) | ("menu all", ["--rows"]) | ("menu palette", ["--rows"]) => {
             let surface = if resolved.spec.path == "menu" {
                 menu::Surface::Root
             } else {
-                menu::Surface::Palette
+                menu::Surface::All
             };
             // `key<TAB>group<TAB>label<TAB>runs`, in the order the menu draws them.
             // The table alone, not this machine's context: the check compares rows,
@@ -283,6 +284,22 @@ fn query(resolved: &Resolved) -> Option<i32> {
                     entry.group.label(),
                     entry.label,
                     menu::runs(entry.action)
+                );
+            }
+            Some(EXIT_OK)
+        }
+        ("menu", ["--rows", "--all"])
+        | ("menu", ["--all", "--rows"])
+        | ("menu all", ["--rows", "--all"]) => {
+            let mut out = io::stdout();
+            for item in menu::indexed_entries(&menu::Context::default()) {
+                let _ = writeln!(
+                    out,
+                    "{}\t{}\t{}\t{}",
+                    item.key,
+                    item.group_label,
+                    item.label,
+                    menu::runs(item.action)
                 );
             }
             Some(EXIT_OK)
@@ -669,7 +686,7 @@ fn execute(
         "menu vpn" => system::vpn::menu(terminal, design),
         "menu settings" => system::settings::menu_with_args(&resolved.args, terminal, design),
         "menu ssh" => system::ssh::menu(terminal, design),
-        "menu palette" => session_menu(resolved, terminal, design, menu::Surface::Palette),
+        "menu all" | "menu palette" => session_menu(resolved, terminal, design, menu::Surface::All),
         "ask" => session_menu(resolved, terminal, design, menu::Surface::Root),
         "menu files" => files_menu(resolved, terminal, design),
         "menu find" => find_menu(resolved, terminal, design),
@@ -824,6 +841,7 @@ fn should_run_inline_from_menu(resolved: &Resolved) -> bool {
     ) && !matches!(
         resolved.spec.path,
         "menu"
+            | "menu all"
             | "menu palette"
             | "ask"
             | "menu capture"

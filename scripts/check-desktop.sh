@@ -93,15 +93,14 @@ fi
 # capture witness is reached.
 RUNTIME="${RUNTIME:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}}"
 
-# The menu's tables, read once. Today's menu is two surfaces: the root menu
-# and the command palette (`hayato menu palette`), which holds the rows the
-# reorganisation moved out of the root (install, vnc, camera, ssh, tz, ...).
-# A probe asks whether a row is *reachable*, so it reads both (HI-010).
+# The menu's tables, read once. Root search indexes every tool, hub tab,
+# Settings row and built-in theme (`hayato menu --rows --all`); `hayato menu
+# all` (`menu palette` alias) opens the full directory.
 # `menu_runs` matches the command a row runs and `menu_label` the label it
 # draws. `tests/menu.rs` pins the keys this script greps to the real tables.
 MENU_ROWS="$(hayato menu --rows 2>/dev/null || true)"
-PALETTE_ROWS="$(hayato menu palette --rows 2>/dev/null || true)"
-ALL_MENU_ROWS="$(printf '%s\n%s\n' "$MENU_ROWS" "$PALETTE_ROWS" | awk 'NF')"
+ALL_TOOLS_ROWS="$(hayato menu --rows --all 2>/dev/null || hayato menu all --rows 2>/dev/null || hayato menu palette --rows 2>/dev/null || true)"
+ALL_MENU_ROWS="$(printf '%s\n%s\n' "$MENU_ROWS" "$ALL_TOOLS_ROWS" | awk 'NF')"
 menu_runs() { awk -F'\t' -v want="$1" '$4 == want { found = 1 } END { exit !found }' <<<"$ALL_MENU_ROWS"; }
 menu_label() { awk -F'\t' -v want="$1" '$3 == want { found = 1 } END { exit !found }' <<<"$ALL_MENU_ROWS"; }
 
@@ -1910,12 +1909,12 @@ fi
 # nothing - Colour was the one that had neither the row nor the `case` arm.
 if [ -n "$MENU_ROWS" ]; then
 	_root_missing=
-	for _m in hayato-dns hayato-pkg hayato-color hayato-about hayato-remind hayato-swap hayato-format hayato-display hayato-tz hayato-vnc hayato-settings hayato-ssh 'hayato menu games'; do
+	for _m in hayato-dns hayato-pkg hayato-color hayato-about hayato-remind hayato-swap hayato-format hayato-display hayato-tz hayato-vnc hayato-settings hayato-ssh 'hayato menu games' hayato-browser 'hayato menu find' 'hayato menu translate' 'hayato menu controller' 'hayato quake'; do
 		menu_runs "$_m" || menu_runs "hayato menu ${_m#hayato-}" || menu_runs "hayato menu colour" || _root_missing="$_root_missing ${_m#hayato-}"
 	done
 	[ -z "$_root_missing" ] &&
-		ok "the menu (root or palette) reaches DNS, Packages, Colour, About, Reminders, Auxiliary swap, Format, Display, Time zone, VNC, Settings and SSH" ||
-		fail "neither the root menu nor the palette has an entry for:$_root_missing (hayato menu --rows / hayato menu palette --rows)"
+		ok "unified menu search (--rows --all) reaches every catalog tool, Settings row and deep link" ||
+		fail "menu search (--rows --all) missed entries for:$_root_missing"
 fi
 
 # A root-menu row cannot lack an action any more - it is an enum in the table

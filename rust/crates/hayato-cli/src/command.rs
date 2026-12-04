@@ -207,11 +207,16 @@ pub const COMMANDS: &[CommandSpec] = &[
         installed: &["hayato-ssh"],
     },
     CommandSpec {
-        // Every row the menu has, plus the commands that need no question and
-        // the built-in themes, under the same ranking. Spec 012 adds the
-        // `.desktop` entries and gives it a key.
+        path: "menu all",
+        summary: "all tools, deep links and themes, grouped and searchable (R20)",
+        shape: Shape::Pick,
+        symlinks: &[],
+        installed: &[],
+    },
+    CommandSpec {
+        // Legacy alias for `hayato menu all` (`menu palette` kept for scripts).
         path: "menu palette",
-        summary: "the command palette: every row, ranked as you type (spec 007)",
+        summary: "alias for `menu all`: every tool, deep link and theme, ranked as you type",
         shape: Shape::Pick,
         symlinks: &[],
         installed: &[],
