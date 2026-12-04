@@ -74,3 +74,17 @@ hardware media keys (`XF86AudioPlay`, `Next`, `Prev`) and `playerctl` control it
    standard input, never on its command line, so other accounts cannot read them from `ps`.
    The sign-in page on `127.0.0.1:8898` only accepts the answer that carries the random
    `state` Cassette sent; any other request to that port is ignored.
+
+## Audio Output / Device Picker
+
+Press **`d`** to choose where Spotify plays. The picker asks Spotify for the current device
+list as soon as it opens, so a stale or empty list fixes itself without leaving the card.
+
+- **This Device** (`Hayato Cassette`) is listed as soon as its receiver is ready, even before
+  Spotify has registered it — an offline start or a receiver that just came up always leaves
+  something to choose.
+- **`r`** (or **`R`**, or **`F5`**) asks Spotify again and keeps the picker open. The card shows
+  `Refreshing…`, and if the request fails it shows the reason instead of an empty list.
+- **`Enter`** switches playback to the highlighted device; **`e`** enables This Device audio.
+- An empty card means Spotify genuinely lists no Connect devices: start playback somewhere, or
+  press **`r`** once the network is back.
