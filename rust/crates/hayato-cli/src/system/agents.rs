@@ -819,216 +819,222 @@ pub fn menu(
             return Ok(1);
         };
 
-        match action.as_str() {
-            act if act.starts_with("set-default:") => {
-                let bin = &act["set-default:".len()..];
-                let _ = set_default_agent(bin);
-                status_note = Some(format!("Default agent set to {bin}"));
-            }
-            "console" => {
-                let _ = super::quake::toggle();
-                return Ok(0);
-            }
-            "shell" => {
-                let home = std::env::var("HOME").unwrap_or_else(|_| "/root".to_string());
-                let work = Path::new(&home).join("Work");
-                let cwd = if work.is_dir() {
-                    work
-                } else {
-                    PathBuf::from(home)
-                };
-                crate::system::spawn_detached(&format!(
-                    "exec foot -T Work --working-directory '{}'",
-                    cwd.display()
-                ));
-                return Ok(0);
-            }
-            "default" => {
-                let mut inst_rows = Vec::new();
-                let mut inst_keys = Vec::new();
-                for agent in AGENTS {
-                    if is_installed(agent.binary) {
-                        inst_rows.push(row(agent.name, agent.binary, Glyph::Code));
-                        inst_keys.push(agent.binary.to_string());
-                    }
-                }
-                if inst_rows.is_empty() {
-                    status_note = Some("No agent CLI is installed yet".to_string());
-                    continue;
-                }
-                let mut pick_def = Picker::new(
-                    "Default agent",
-                    vec![Question::choose(
-                        "Default agent",
-                        "Enter selects as default · Escape goes back",
-                        inst_rows,
-                        inst_keys,
-                    )],
-                );
-                let c = crate::run_screen(terminal, design, "Default agent", &mut pick_def)?;
-                if c == 0 {
-                    if let Some(chosen) = pick_def.answers().first() {
-                        let _ = set_default_agent(chosen);
-                        status_note = Some(format!("Default agent set to {chosen}"));
-                    }
-                }
-            }
-            act if act.starts_with("launch:") => {
-                let bin = &act[7..];
-                if let Some(agent) = AGENTS.iter().find(|a| a.binary == bin) {
-                    let mut acc = None;
-                    if !agent.envvar.is_empty() {
-                        let def_acc_file = data_dir().join(agent.binary).join("default");
-                        if let Ok(content) = fs::read_to_string(def_acc_file) {
-                            let l = content.trim().to_string();
-                            if !l.is_empty() {
-                                acc = Some(l);
-                            }
-                        }
-                    }
-                    launch(agent, acc.as_deref());
-                }
-                return Ok(0);
-            }
-            act if act.starts_with("install:") => {
-                let bin = &act[8..];
-                if let Some(agent) = AGENTS.iter().find(|a| a.binary == bin) {
-                    let npm = agent.npm.to_string();
-                    let name = agent.name.to_string();
-                    let home = std::env::var("HOME").unwrap_or_else(|_| "/root".to_string());
-                    let prefix = format!("{home}/.local");
-                    let allow = format!("--allow-scripts={npm}");
-                    let cmd = vec![
-                        "npm".to_string(),
-                        "install".to_string(),
-                        "-g".to_string(),
-                        "--prefix".to_string(),
-                        prefix,
-                        allow,
-                        npm.clone(),
-                    ];
-                    let id = format!("agent-install-{}", std::process::id());
-                    let task = Task::start_steps(
-                        &id,
-                        format!("Installing {name}"),
-                        vec![format!("Install {npm} into ~/.local")],
-                        false,
-                        vec![cmd],
-                    )
-                    .map_err(|e| {
-                        crate::Failure::new("Agents", format!("Could not start installer: {e}"))
-                    })?;
-                    let mut view = TaskView::new(task);
-                    let _ = crate::run_screen(
-                        terminal,
-                        design,
-                        &format!("Install {}", agent.name),
-                        &mut view,
-                    )?;
-                    status_note = Some(if view.task().state == TaskState::Done {
-                        format!("Installed {}", agent.name)
-                    } else {
-                        format!("Install of {} did not complete", agent.name)
-                    });
-                }
-            }
-            act if act.starts_with("accounts:") => {
-                let bin = &act[9..];
-                let Some(agent) = AGENTS.iter().find(|a| a.binary == bin) else {
-                    continue;
-                };
-                let dir = data_dir().join(agent.binary);
-                let _ = fs::create_dir_all(&dir);
-
-                let mut acc_rows = Vec::new();
-                let mut acc_keys = Vec::new();
-
-                if let Ok(entries) = fs::read_dir(&dir) {
-                    for entry in entries.flatten() {
-                        if let Ok(ft) = entry.file_type() {
-                            if ft.is_dir() {
-                                let name = entry.file_name().to_string_lossy().to_string();
-                                acc_rows.push(row(&name, "account profile", Glyph::People));
-                                acc_keys.push(format!("use:{name}"));
-                            }
-                        }
-                    }
-                }
-
-                acc_rows.push(row("New account…", "create profile", Glyph::People));
-                acc_keys.push("new".to_string());
-
-                let mut acc_picker = Picker::new(
-                    &format!("Accounts · {}", agent.name),
-                    vec![Question::choose(
-                        format!("Accounts · {}", agent.name),
-                        "Enter selects · Escape goes back",
-                        acc_rows,
-                        acc_keys,
-                    )],
-                );
-                let c = crate::run_screen(
-                    terminal,
-                    design,
-                    &format!("Accounts · {}", agent.name),
-                    &mut acc_picker,
-                )?;
-                if c == 0 {
-                    if let Some(chosen) = acc_picker.answers().first() {
-                        if chosen == "new" {
-                            let mut new_picker = Picker::new(
-                                "New Account",
-                                vec![Question::input(
-                                    "Account name",
-                                    "Enter account name (e.g. work, personal)",
-                                    "account_name",
-                                    false,
-                                )],
-                            );
-                            let nc = crate::run_screen(
-                                terminal,
-                                design,
-                                "New Account",
-                                &mut new_picker,
-                            )?;
-                            if nc == 0 {
-                                if let Some(name) = new_picker.answers().first() {
-                                    let safe_name: String = name
-                                        .chars()
-                                        .map(|c| {
-                                            if c.is_alphanumeric()
-                                                || c == '.'
-                                                || c == '_'
-                                                || c == '-'
-                                            {
-                                                c
-                                            } else {
-                                                '_'
-                                            }
-                                        })
-                                        .collect();
-                                    if !safe_name.is_empty() {
-                                        let new_dir = dir.join(&safe_name);
-                                        let _ = fs::create_dir_all(&new_dir);
-                                        let _ = fs::write(dir.join("default"), &safe_name);
-                                        status_note = Some(format!(
-                                            "{}: account {safe_name} created & selected",
-                                            agent.name
-                                        ));
-                                    }
-                                }
-                            }
-                        } else if let Some(acc) = chosen.strip_prefix("use:") {
-                            let _ = fs::write(dir.join("default"), acc);
-                            status_note =
-                                Some(format!("{}: active account set to {acc}", agent.name));
-                        }
-                    }
-                }
-            }
-            _ => {}
+        match dispatch_choice(&action, terminal, design)? {
+            Some(note) => status_note = Some(note),
+            None => return Ok(0),
         }
     }
+}
+
+/// Execute one choice returned by `AgentsScreen::chosen`.
+/// Returns `Ok(None)` when the session should close, or `Ok(Some(note))` to
+/// reopen with a banner status note.
+pub(crate) fn dispatch_choice(
+    action: &str,
+    terminal: &mut Terminal<CrosstermBackend<std::io::Stdout>>,
+    design: &Design,
+) -> Result<Option<String>, crate::Failure> {
+    let mut status_note: Option<String> = None;
+    match action {
+        act if act.starts_with("set-default:") => {
+            let bin = &act["set-default:".len()..];
+            let _ = set_default_agent(bin);
+            status_note = Some(format!("Default agent set to {bin}"));
+        }
+        "console" => {
+            let _ = super::quake::toggle();
+            return Ok(None);
+        }
+        "shell" => {
+            let home = std::env::var("HOME").unwrap_or_else(|_| "/root".to_string());
+            let work = Path::new(&home).join("Work");
+            let cwd = if work.is_dir() {
+                work
+            } else {
+                PathBuf::from(home)
+            };
+            crate::system::spawn_detached(&format!(
+                "exec foot -T Work --working-directory '{}'",
+                cwd.display()
+            ));
+            return Ok(None);
+        }
+        "default" => {
+            let mut inst_rows = Vec::new();
+            let mut inst_keys = Vec::new();
+            for agent in AGENTS {
+                if is_installed(agent.binary) {
+                    inst_rows.push(row(agent.name, agent.binary, Glyph::Code));
+                    inst_keys.push(agent.binary.to_string());
+                }
+            }
+            if inst_rows.is_empty() {
+                return Ok(Some("No agent CLI is installed yet".to_string()));
+            }
+            let mut pick_def = Picker::new(
+                "Default agent",
+                vec![Question::choose(
+                    "Default agent",
+                    "Enter selects as default · Escape goes back",
+                    inst_rows,
+                    inst_keys,
+                )],
+            );
+            let c = crate::run_screen(terminal, design, "Default agent", &mut pick_def)?;
+            if c == 0 {
+                if let Some(chosen) = pick_def.answers().first() {
+                    let _ = set_default_agent(chosen);
+                    status_note = Some(format!("Default agent set to {chosen}"));
+                }
+            }
+        }
+        act if act.starts_with("launch:") => {
+            let bin = &act[7..];
+            if let Some(agent) = AGENTS.iter().find(|a| a.binary == bin) {
+                let mut acc = None;
+                if !agent.envvar.is_empty() {
+                    let def_acc_file = data_dir().join(agent.binary).join("default");
+                    if let Ok(content) = fs::read_to_string(def_acc_file) {
+                        let l = content.trim().to_string();
+                        if !l.is_empty() {
+                            acc = Some(l);
+                        }
+                    }
+                }
+                launch(agent, acc.as_deref());
+            }
+            return Ok(None);
+        }
+        act if act.starts_with("install:") => {
+            let bin = &act[8..];
+            if let Some(agent) = AGENTS.iter().find(|a| a.binary == bin) {
+                let npm = agent.npm.to_string();
+                let name = agent.name.to_string();
+                let home = std::env::var("HOME").unwrap_or_else(|_| "/root".to_string());
+                let prefix = format!("{home}/.local");
+                let allow = format!("--allow-scripts={npm}");
+                let cmd = vec![
+                    "npm".to_string(),
+                    "install".to_string(),
+                    "-g".to_string(),
+                    "--prefix".to_string(),
+                    prefix,
+                    allow,
+                    npm.clone(),
+                ];
+                let id = format!("agent-install-{}", std::process::id());
+                let task = Task::start_steps(
+                    &id,
+                    format!("Installing {name}"),
+                    vec![format!("Install {npm} into ~/.local")],
+                    false,
+                    vec![cmd],
+                )
+                .map_err(|e| {
+                    crate::Failure::new("Agents", format!("Could not start installer: {e}"))
+                })?;
+                let mut view = TaskView::new(task);
+                let _ = crate::run_screen(
+                    terminal,
+                    design,
+                    &format!("Install {}", agent.name),
+                    &mut view,
+                )?;
+                status_note = Some(if view.task().state == TaskState::Done {
+                    format!("Installed {}", agent.name)
+                } else {
+                    format!("Install of {} did not complete", agent.name)
+                });
+            }
+        }
+        act if act.starts_with("accounts:") => {
+            let bin = &act[9..];
+            let Some(agent) = AGENTS.iter().find(|a| a.binary == bin) else {
+                return Ok(Some(String::new()));
+            };
+            let dir = data_dir().join(agent.binary);
+            let _ = fs::create_dir_all(&dir);
+
+            let mut acc_rows = Vec::new();
+            let mut acc_keys = Vec::new();
+
+            if let Ok(entries) = fs::read_dir(&dir) {
+                for entry in entries.flatten() {
+                    if let Ok(ft) = entry.file_type() {
+                        if ft.is_dir() {
+                            let name = entry.file_name().to_string_lossy().to_string();
+                            acc_rows.push(row(&name, "account profile", Glyph::People));
+                            acc_keys.push(format!("use:{name}"));
+                        }
+                    }
+                }
+            }
+
+            acc_rows.push(row("New account…", "create profile", Glyph::People));
+            acc_keys.push("new".to_string());
+
+            let mut acc_picker = Picker::new(
+                &format!("Accounts · {}", agent.name),
+                vec![Question::choose(
+                    format!("Accounts · {}", agent.name),
+                    "Enter selects · Escape goes back",
+                    acc_rows,
+                    acc_keys,
+                )],
+            );
+            let c = crate::run_screen(
+                terminal,
+                design,
+                &format!("Accounts · {}", agent.name),
+                &mut acc_picker,
+            )?;
+            if c == 0 {
+                if let Some(chosen) = acc_picker.answers().first() {
+                    if chosen == "new" {
+                        let mut new_picker = Picker::new(
+                            "New Account",
+                            vec![Question::input(
+                                "Account name",
+                                "Enter account name (e.g. work, personal)",
+                                "account_name",
+                                false,
+                            )],
+                        );
+                        let nc =
+                            crate::run_screen(terminal, design, "New Account", &mut new_picker)?;
+                        if nc == 0 {
+                            if let Some(name) = new_picker.answers().first() {
+                                let safe_name: String = name
+                                    .chars()
+                                    .map(|c| {
+                                        if c.is_alphanumeric() || c == '.' || c == '_' || c == '-' {
+                                            c
+                                        } else {
+                                            '_'
+                                        }
+                                    })
+                                    .collect();
+                                if !safe_name.is_empty() {
+                                    let new_dir = dir.join(&safe_name);
+                                    let _ = fs::create_dir_all(&new_dir);
+                                    let _ = fs::write(dir.join("default"), &safe_name);
+                                    status_note = Some(format!(
+                                        "{}: account {safe_name} created & selected",
+                                        agent.name
+                                    ));
+                                }
+                            }
+                        }
+                    } else if let Some(acc) = chosen.strip_prefix("use:") {
+                        let _ = fs::write(dir.join("default"), acc);
+                        status_note = Some(format!("{}: active account set to {acc}", agent.name));
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(status_note.or_else(|| Some(String::new())))
 }
 
 #[cfg(test)]

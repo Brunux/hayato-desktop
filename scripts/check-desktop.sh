@@ -1929,6 +1929,11 @@ if hayato menu files --tab places --rows 2>/dev/null | grep -q '^places	Mounted 
 else
 	fail "hayato menu files --tab places --rows did not list places Mounted drives (R26)"
 fi
+if hayato menu agents --tab local --rows 2>/dev/null | grep -q '^local	Open Local model chat'; then
+	ok "Agents hub exposes headless --tab local --rows"
+else
+	fail "hayato menu agents --tab local --rows did not list local model chat (R29)"
+fi
 if [ -r "$HOME/.config/waybar/config.jsonc" ] &&
 	grep -qs '"on-click-right": "hayato menu all"' "$HOME/.config/waybar/config.jsonc" &&
 	grep -qs '"on-click": "hayato menu files --tab places"' "$HOME/.config/waybar/config.jsonc" &&

@@ -556,6 +556,15 @@ fn query(resolved: &Resolved) -> Option<i32> {
             println!("{}", system::notes::notes_dir().display());
             Some(EXIT_OK)
         }
+        ("menu agents", _) if resolved.args.iter().any(|a| a == "--rows" || a == "rows") => {
+            let tab = system::agents_hub::parse_tab_arg(&resolved.args)
+                .unwrap_or(system::agents_hub::AgentsTab::Agents);
+            let mut out = io::stdout();
+            for label in system::agents_hub::rows(tab) {
+                let _ = writeln!(out, "{}\t{label}", tab.slug());
+            }
+            Some(EXIT_OK)
+        }
         ("menu agents", ["--default"]) => Some(system::agents::cli_default()),
         ("menu agents", ["--env", agent, account]) => Some(system::agents::cli_env(agent, account)),
         ("menu agents", ["--new", agent]) => Some(system::agents::cli_new(agent)),
@@ -747,7 +756,7 @@ fn execute(
         "menu about" => system::help::menu_tab(system::help::HelpTab::About, terminal, design),
         "menu net" => system::net::menu(terminal, design),
         "menu notes" => system::notes::menu(terminal, design),
-        "menu agents" => system::agents::menu(terminal, design),
+        "menu agents" => system::agents_hub::menu(&resolved.args, terminal, design),
         "menu places" => system::places::menu_with_args(&resolved.args, terminal, design),
         "menu clean" => system::clean::menu(terminal, design),
         "menu kill" => system::kill::menu(terminal, design),

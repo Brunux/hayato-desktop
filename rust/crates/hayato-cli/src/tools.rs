@@ -639,7 +639,12 @@ pub const HUB_TABS: &[DeepLink] = &[
         home: "Agents",
         keywords: &["agents", "claude", "codex", "opencode", "hayato-agents"],
         glyph: Glyph::People,
-        action: session("hayato-agents"),
+        action: hayato(&[
+            Arg::Lit("menu"),
+            Arg::Lit("agents"),
+            Arg::Lit("--tab"),
+            Arg::Lit("agents"),
+        ]),
     },
     DeepLink {
         key: "agents:console",
@@ -647,7 +652,12 @@ pub const HUB_TABS: &[DeepLink] = &[
         home: "Agents",
         keywords: &["quake", "console", "dropdown", "hayato-quake"],
         glyph: Glyph::Terminal,
-        action: hayato(&[Arg::Lit("quake")]),
+        action: hayato(&[
+            Arg::Lit("menu"),
+            Arg::Lit("agents"),
+            Arg::Lit("--tab"),
+            Arg::Lit("console"),
+        ]),
     },
     DeepLink {
         key: "agents:local-model",
@@ -655,7 +665,12 @@ pub const HUB_TABS: &[DeepLink] = &[
         home: "Agents",
         keywords: &["model", "local model", "ollama", "llama", "hayato-model"],
         glyph: Glyph::Chip,
-        action: session("hayato-model"),
+        action: hayato(&[
+            Arg::Lit("menu"),
+            Arg::Lit("agents"),
+            Arg::Lit("--tab"),
+            Arg::Lit("local"),
+        ]),
     },
     // Software hub
     DeepLink {

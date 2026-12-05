@@ -657,6 +657,12 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
     `drives` → eject, `backlight` → toggle night light, `battery` →
     `Settings › Power & Idle`). `tests/keys_contract.rs` enforces the contract
     on `config.jsonc`.
+41. **Agents hub owns Agents, Console, and Local model**: `AgentsHubScreen`
+    (`hayato menu agents [--tab agents|console|local]`) unifies `AgentsScreen`
+    (`Agents`), the drop-down `hayato-quake` console (`Console`), and the
+    offline Qwen3.5-0.8B model (`Local model`) behind one `AgentsTab` enum
+    (`Ctrl+1..3`, `Ctrl+PgDn/PgUp`, `F23`, clickable pills) while preserving
+    `--default`, `--env`, and `--new` CLI flags (`tests/agents_hub.rs`, `07-agents.md`).
 
 ## Developer Profile Export
 - `hayato-profile export --include-home` streams the whole home through tar. The single
