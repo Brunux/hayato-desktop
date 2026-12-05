@@ -519,7 +519,23 @@ impl<'a> App<'a> {
                     return Outcome::Continue;
                 }
                 if let Some(screen) = self.screen.as_mut() {
-                    match screen.key(key, &design) {
+                    let outcome = match screen.key(key, &design) {
+                        Outcome::Continue if key.code == KeyCode::F(21) => {
+                            // Gamepad Options (F21) falls back to Tab (row actions / strip focus)
+                            // on every screen that did not claim F21 for itself.
+                            screen.key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE), &design)
+                        }
+                        Outcome::Continue if key.code == KeyCode::F(23) => {
+                            // Gamepad Next-tab (F23) falls back to Ctrl+PageDown on every
+                            // tabbed screen that did not claim F23 for itself.
+                            screen.key(
+                                KeyEvent::new(KeyCode::PageDown, KeyModifiers::CONTROL),
+                                &design,
+                            )
+                        }
+                        other => other,
+                    };
+                    match outcome {
                         Outcome::Continue => {}
                         Outcome::Consumed => {
                             let current = Design::for_session(

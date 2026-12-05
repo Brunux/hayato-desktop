@@ -146,3 +146,38 @@ fn screen_headers_match_tools_registry() {
     assert_header(&VpnScreen::for_snapshot(), ToolId::Vpn);
     assert_header(&WindowScreen::new(), ToolId::Windows);
 }
+
+#[test]
+fn manual_chapters_01_through_12_exist_and_have_headings() {
+    let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let doc_dir = manifest_dir
+        .join("../../../uis/sway/files/usr/share/doc/hayato")
+        .canonicalize()
+        .expect("doc/hayato exists");
+
+    let mut chapters: Vec<String> = std::fs::read_dir(&doc_dir)
+        .expect("read doc/hayato")
+        .filter_map(|e| e.ok())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| n.ends_with(".md"))
+        .collect();
+    chapters.sort();
+
+    assert_eq!(
+        chapters.len(),
+        12,
+        "expected 12 manual chapters (01..12), found: {chapters:?}"
+    );
+    for idx in 1..=12usize {
+        let prefix = format!("{idx:02}-");
+        let file = chapters
+            .iter()
+            .find(|n| n.starts_with(&prefix))
+            .unwrap_or_else(|| panic!("missing chapter starting with `{prefix}` in {chapters:?}"));
+        let body = std::fs::read_to_string(doc_dir.join(file)).expect("read chapter");
+        assert!(
+            body.lines().any(|l| l.starts_with("# ")),
+            "chapter `{file}` is missing a top-level `# ` heading"
+        );
+    }
+}

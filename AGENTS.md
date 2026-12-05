@@ -674,6 +674,17 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
     Waybar's `custom/sysmon` left-click opens **Activity** (`hayato menu kill`),
     which offers **Open btop** (`Ctrl+B` / `ActionStrip`) inside the Hayato
     surface (`tests/keys_contract.rs`, `05-system.md`, `03-shortcuts.md`).
+44. **Manual ships numbered chapters `01`–`12` with top-level headings**:
+    `LearnScreen` (`Help · Manual`) discovers all 12 numbered chapters in
+    `/usr/share/doc/hayato/` (`01`–`12`), and `tests/names.rs` +
+    `check-desktop.sh` + `scripts/check-agents.sh` enforce the chapter count
+    and heading presence.
+45. **The gamepad reaches Enter/Tab/Esc/?/tabs on every screen (`F21`/`F22`/`F23`)**:
+    `hayato_ui::App::handle` translates unhandled `F21` to `Tab` (row actions /
+    action strip), handles `F22` as the `?` help overlay toggle, and translates
+    unhandled `F23` to `Ctrl+PageDown` (next tab), while screens that claim
+    those keys directly (such as Games) keep priority (`tests/pad_verbs.rs`,
+    `03-shortcuts.md`).
 
 ## Developer Profile Export
 - `hayato-profile export --include-home` streams the whole home through tar. The single

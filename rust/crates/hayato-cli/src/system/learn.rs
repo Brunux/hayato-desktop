@@ -1398,7 +1398,7 @@ impl LearnScreen {
             ("HAYATO // FIELD MANUAL", TextStyle::Title),
             ("", TextStyle::Dim),
             (
-                "  [1] Manual   — browse chapters 01..08 with live preview",
+                "  [1] Manual   — browse chapters 01..12 with live preview",
                 TextStyle::Body,
             ),
             (

@@ -434,3 +434,12 @@ hub tab), and **right-click** performs the one quick action named in its tooltip
 | `sysmon` | Activity (`hayato menu kill`, `^B` opens `btop`) | Free space (`ncdu ~`) |
 | `battery` / `backlight` | Power / Displays | Settings › Power & Idle / toggle night light |
 | `keyboard-layout` | next layout | Settings › Input |
+
+## Gamepad verbs (`F21` / `F22` / `F23`)
+
+`hayato gamepad` maps controller buttons to the standard Hayato window verbs
+handled by `hayato-ui` on every screen:
+
+* **`F21`** (Options) — row actions / action strip (`Tab`)
+* **`F22`** (Manual) — toggle the **`?`** in-window key help overlay
+* **`F23`** (Next tab) — advance to the next hub tab (`Ctrl+PgDn`)

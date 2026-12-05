@@ -1939,6 +1939,14 @@ if hayato menu software --tab packages --rows 2>/dev/null | grep -q '^packages	S
 else
 	fail "hayato menu software --tab packages --rows did not list APT packages (R30)"
 fi
+if [ -d /usr/share/doc/hayato ]; then
+	_doc_count=$(find /usr/share/doc/hayato -maxdepth 1 -name '[0-9][0-9]-*.md' | wc -l)
+	if [ "$_doc_count" -ge 12 ]; then
+		ok "manual ships all 12 numbered chapters (01-12)"
+	else
+		fail "expected 12 numbered manual chapters in /usr/share/doc/hayato, found $_doc_count (R32)"
+	fi
+fi
 if [ -r "$HOME/.config/waybar/config.jsonc" ] &&
 	grep -qs '"on-click-right": "hayato menu all"' "$HOME/.config/waybar/config.jsonc" &&
 	grep -qs '"on-click": "hayato menu files --tab places"' "$HOME/.config/waybar/config.jsonc" &&
