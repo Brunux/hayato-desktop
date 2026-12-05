@@ -324,25 +324,44 @@ impl AudioScreen {
     }
 
     fn reload(&mut self, preserve: bool) {
-        self.default_sink = out(&["pactl", "get-default-sink"])
-            .unwrap_or_default()
-            .trim()
-            .to_string();
-        let raw_sinks = out(&["pactl", "list", "sinks"]).unwrap_or_default();
+        let (default_sink, raw_sinks, default_source, raw_sources, raw_inputs) =
+            std::thread::scope(|scope| {
+                let h_ds = scope.spawn(|| {
+                    out(&["pactl", "get-default-sink"])
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string()
+                });
+                let h_sinks = scope.spawn(|| out(&["pactl", "list", "sinks"]).unwrap_or_default());
+                let h_dsrc = scope.spawn(|| {
+                    out(&["pactl", "get-default-source"])
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string()
+                });
+                let h_srcs = scope.spawn(|| out(&["pactl", "list", "sources"]).unwrap_or_default());
+                let h_ins =
+                    scope.spawn(|| out(&["pactl", "list", "sink-inputs"]).unwrap_or_default());
+                (
+                    h_ds.join().unwrap_or_default(),
+                    h_sinks.join().unwrap_or_default(),
+                    h_dsrc.join().unwrap_or_default(),
+                    h_srcs.join().unwrap_or_default(),
+                    h_ins.join().unwrap_or_default(),
+                )
+            });
+        self.default_sink = default_sink;
         self.sinks = parse_sinks(&raw_sinks, &self.default_sink);
-        self.default_source = out(&["pactl", "get-default-source"])
-            .unwrap_or_default()
-            .trim()
-            .to_string();
-        let raw_sources = out(&["pactl", "list", "sources"]).unwrap_or_default();
+        self.default_source = default_source;
         self.sources = parse_sources(&raw_sources, &self.default_source);
-        let raw_inputs = out(&["pactl", "list", "sink-inputs"]).unwrap_or_default();
         self.inputs = parse_sink_inputs(&raw_inputs);
-        self.source_volume = out(&["pactl", "get-source-volume", "@DEFAULT_SOURCE@"])
-            .and_then(|s| parse_volume_percent(&s))
-            .unwrap_or(0);
-        self.source_muted = out(&["pactl", "get-source-mute", "@DEFAULT_SOURCE@"])
-            .is_some_and(|s| s.contains("yes"));
+        if let Some(src) = self.sources.iter().find(|s| s.is_default) {
+            self.source_volume = src.volume;
+            self.source_muted = src.muted;
+        } else {
+            self.source_volume = 0;
+            self.source_muted = false;
+        }
         self.build_rows(preserve);
         self.header = Header::new("Hayato")
             .subtitle(crate::tools::name(crate::tools::ToolId::Sound))

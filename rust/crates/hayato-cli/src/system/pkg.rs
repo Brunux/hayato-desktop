@@ -172,14 +172,17 @@ impl PkgScreen {
         self.query = query.to_string();
         self.stage = PkgStage::Results;
 
-        let output = Command::new("apt-cache")
-            .args(["search", "--", query])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .output();
-
-        let installed = Self::load_installed();
+        let (output, installed) = std::thread::scope(|scope| {
+            let inst_handle = scope.spawn(Self::load_installed);
+            let out = Command::new("apt-cache")
+                .args(["search", "--", query])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .output();
+            let inst = inst_handle.join().unwrap_or_default();
+            (out, inst)
+        });
         let mut packages = Vec::new();
 
         if let Ok(output) = output

@@ -39,6 +39,7 @@ pub struct AboutScreen {
     content_scroll: Cell<u16>,
     detail_keyhints: Vec<KeyHint>,
     status_note: Option<String>,
+    probe_rx: Option<std::sync::mpsc::Receiver<Vec<Fact>>>,
 }
 
 /// A fact row.
@@ -86,9 +87,15 @@ pub enum AboutMode {
 
 impl AboutScreen {
     pub fn new() -> Self {
-        let facts = Self::load_facts();
-        let mut list = ListState::new().with_empty("no facts available").ranked();
-        list.set_rows(facts.iter().map(Self::fact_row).collect());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = std::thread::Builder::new()
+            .name("hayato-about-probe".into())
+            .spawn(move || {
+                let _ = tx.send(Self::load_facts());
+            });
+        let list = ListState::new()
+            .with_empty("reading system facts\u{2026}")
+            .ranked();
         let strip = ActionStrip::new(vec![
             ActionItem::new("copy", "^Y", "Copy summary").glyph(Glyph::Clipboard),
             ActionItem::new("errors", "^E", "Errors").glyph(Glyph::Bug),
@@ -98,7 +105,7 @@ impl AboutScreen {
         ]);
 
         Self {
-            facts,
+            facts: Vec::new(),
             list,
             strip,
             header: Header::new("Hayato").subtitle("About"),
@@ -120,7 +127,31 @@ impl AboutScreen {
                 KeyHint::new("c/^Y", "copy"),
                 KeyHint::new("Esc", "back"),
             ],
-            status_note: None,
+            status_note: Some("Reading system facts\u{2026}".to_string()),
+            probe_rx: Some(rx),
+        }
+    }
+
+    fn poll_probes(&mut self) -> bool {
+        let Some(rx) = &self.probe_rx else {
+            return false;
+        };
+        match rx.try_recv() {
+            Ok(facts) => {
+                self.facts = facts;
+                self.list = ListState::new().with_empty("no facts available").ranked();
+                self.list
+                    .set_rows(self.facts.iter().map(Self::fact_row).collect());
+                self.status_note = None;
+                self.probe_rx = None;
+                true
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => false,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.probe_rx = None;
+                self.status_note = None;
+                true
+            }
         }
     }
 
@@ -626,7 +657,22 @@ impl AboutScreen {
 }
 
 impl Screen for AboutScreen {
+    fn needs_tick(&self) -> Option<std::time::Duration> {
+        self.probe_rx
+            .is_some()
+            .then_some(std::time::Duration::from_millis(50))
+    }
+
+    fn tick(&mut self) -> Outcome {
+        if self.poll_probes() {
+            Outcome::Consumed
+        } else {
+            Outcome::Continue
+        }
+    }
+
     fn draw(&mut self, ctx: &mut BodyCtx) {
+        self.poll_probes();
         let title = match self.view_mode {
             AboutMode::List => "This machine",
             AboutMode::Detail => self.detail_title.as_str(),

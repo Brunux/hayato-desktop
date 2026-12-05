@@ -357,7 +357,12 @@ impl Watch {
         }
         let input_wd = add_watch(fd, std::path::Path::new("/dev/input"), INPUT_MASK);
         let config_wd = match Bindings::path() {
-            Some(path) => watch_parent(fd, &path),
+            Some(path) => {
+                if let Some(parent) = path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                watch_parent(fd, &path)
+            }
             None => -1,
         };
         Some(Self {

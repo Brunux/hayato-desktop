@@ -187,7 +187,7 @@
     "custom/rec": {
         "exec": "hayato menu studio --bar",
         "return-type": "json",
-        "interval": 5,
+        "interval": 30,
         "signal": 8,
         "tooltip": true,
         "on-click": "hayato menu studio --hud",
@@ -196,7 +196,7 @@
     "custom/cassette": {
         "exec": "hayato-cassette --bar",
         "return-type": "json",
-        "interval": 5,
+        "interval": 15,
         "signal": 8,
         "tooltip": true,
         "on-click": "hayato-cassette --toggle",
@@ -207,7 +207,7 @@
     "custom/busy": {
         "exec": "~/.config/bin/bar-busy",
         "return-type": "json",
-        "interval": 1,
+        "interval": 30,
         "signal": 8,
         "tooltip": true,
         "on-click": "~/.config/bin/bar-busy stop"
@@ -237,7 +237,7 @@
     "custom/vnc": {
         "exec": "~/.config/bin/hayato-vnc status --bar",
         "return-type": "json",
-        "interval": 30,
+        "interval": 60,
         "signal": 8,
         "tooltip": true,
         "on-click": "~/.config/bin/hayato-vnc",
@@ -246,7 +246,7 @@
     "custom/drives": {
         "exec": "~/.config/bin/hayato-places --bar",
         "return-type": "json",
-        "interval": 30,
+        "interval": 60,
         "signal": 8,
         "tooltip": true,
         "on-click": "hayato menu files --tab places",
@@ -255,7 +255,7 @@
     "custom/keyboard-layout": {
         "exec": "~/.config/bin/bar-key",
         "return-type": "json",
-        "interval": 10,
+        "interval": 60,
         "signal": 8,
         "tooltip": true,
         "on-click": "~/.config/bin/bar-key next",
@@ -264,7 +264,7 @@
     "custom/bluetooth": {
         "exec": "~/.config/bin/bar-bt status",
         "return-type": "json",
-        "interval": 30,
+        "interval": 60,
         "signal": 8,
         "tooltip": true,
         "on-click": "~/.config/bin/bar-bt",
@@ -273,7 +273,7 @@
     "custom/vpn": {
         "exec": "hayato menu vpn --bar",
         "return-type": "json",
-        "interval": 30,
+        "interval": 60,
         "signal": 8,
         "tooltip": true,
         "on-click": "hayato menu vpn",
@@ -282,7 +282,7 @@
     "custom/connect": {
         "exec": "hayato connect --bar",
         "return-type": "json",
-        "interval": 30,
+        "interval": 60,
         "signal": 8,
         "tooltip": true,
         "on-click": "hayato share --tab phone",
@@ -339,7 +339,6 @@
     "backlight": {
         "format": "<span font_desc='JetBrains Mono 13'>\uf185</span>",
         "tooltip-format": "╭─ DISP // {percent}%\n│ LUM  panel backlight\n╰─ [LMB] displays · [RMB] night light · [SCR] ±5%",
-        "interval": 5,
         "on-click": "~/.config/bin/hayato-display",
         "on-click-right": "sh -c 'case \"$(~/.config/bin/night-light status)\" in on*) ~/.config/bin/night-light stop;; *) ~/.config/bin/night-light start;; esac'",
         "on-scroll-up": "brightnessctl set 5%+",

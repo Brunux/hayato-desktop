@@ -1113,6 +1113,8 @@ fn build_rows(section: Section) -> (Vec<hayato_ui::Row>, Vec<String>) {
 
 const HIT_SECTION_BASE: usize = 20_000;
 
+type SectionProbe = (usize, Vec<hayato_ui::Row>, Vec<String>);
+
 /// Master-Detail Settings Control Center.
 ///
 /// Wide terminals (`>= 84` cols) render a persistent left section rail paired
@@ -1133,6 +1135,8 @@ pub struct SettingsScreen {
     rows_height: Cell<u16>,
     section_hits: RefCell<Vec<(usize, Rect)>>,
     static_mode: bool,
+    probe_rx: Option<std::sync::mpsc::Receiver<SectionProbe>>,
+    pending_probes: usize,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1168,12 +1172,27 @@ impl SettingsScreen {
 
     fn with_resume(resume: SettingsResume, banner: Option<String>) -> Self {
         let idx = resume.section_idx.min(Section::ALL.len().saturating_sub(1));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let total_sections = Section::ALL.len();
+        let _ = std::thread::Builder::new()
+            .name("hayato-settings-probe".into())
+            .spawn(move || {
+                std::thread::scope(|scope| {
+                    for (i, &section) in Section::ALL.iter().enumerate() {
+                        let tx_i = tx.clone();
+                        scope.spawn(move || {
+                            let (rows, keys) = build_rows(section);
+                            let _ = tx_i.send((i, rows, keys));
+                        });
+                    }
+                });
+            });
         let mut screen = Self {
             active_section: idx,
             focus_rail: resume.focus_rail,
             global_search: false,
             dual_pane: Cell::new(true),
-            cache: vec![None; Section::ALL.len()],
+            cache: vec![None; total_sections],
             keys: Vec::new(),
             list: ListState::new().with_empty("no matching settings"),
             banner,
@@ -1183,6 +1202,8 @@ impl SettingsScreen {
             rows_height: Cell::new(18),
             section_hits: RefCell::new(Vec::new()),
             static_mode: false,
+            probe_rx: Some(rx),
+            pending_probes: total_sections,
         };
         if resume.filter.is_empty() {
             screen.load_section(idx);
@@ -1234,6 +1255,8 @@ impl SettingsScreen {
             rows_height: Cell::new(18),
             section_hits: RefCell::new(Vec::new()),
             static_mode: true,
+            probe_rx: None,
+            pending_probes: 0,
         };
         screen.load_section(0);
         screen.sync_keybar();
@@ -1258,35 +1281,103 @@ impl SettingsScreen {
         }
     }
 
-    fn ensure_section_cached(&mut self, idx: usize) {
+    fn placeholder_rows(section: Section) -> (Vec<hayato_ui::Row>, Vec<String>) {
+        let mut rows = Vec::new();
+        let mut keys = Vec::new();
+        for &k in section_keys(section) {
+            rows.push(row(k, "loading\u{2026}", section.glyph()));
+            keys.push(k.to_string());
+        }
+        (rows, keys)
+    }
+
+    fn section_rows(&mut self, idx: usize) -> (Vec<hayato_ui::Row>, Vec<String>) {
         let idx = idx.min(Section::ALL.len().saturating_sub(1));
-        if self.cache[idx].is_none() {
-            let section = Section::ALL[idx];
-            if self.static_mode {
-                let mut rows = Vec::new();
-                let mut keys = Vec::new();
-                for &k in section_keys(section) {
-                    rows.push(row(k, "", section.glyph()));
-                    keys.push(k.to_string());
+        if let Some(cached) = &self.cache[idx] {
+            return cached.clone();
+        }
+        let section = Section::ALL[idx];
+        if self.static_mode {
+            let mut rows = Vec::new();
+            let mut keys = Vec::new();
+            for &k in section_keys(section) {
+                rows.push(row(k, "", section.glyph()));
+                keys.push(k.to_string());
+            }
+            self.cache[idx] = Some((rows.clone(), keys.clone()));
+            return (rows, keys);
+        }
+        if self.probe_rx.is_some() {
+            return Self::placeholder_rows(section);
+        }
+        let built = build_rows(section);
+        self.cache[idx] = Some(built.clone());
+        built
+    }
+
+    fn poll_probes(&mut self) -> bool {
+        let mut changed = false;
+        let mut done = false;
+        let mut active_updated = false;
+        if let Some(rx) = &self.probe_rx {
+            loop {
+                match rx.try_recv() {
+                    Ok((idx, rows, keys)) => {
+                        if idx < self.cache.len() {
+                            self.cache[idx] = Some((rows, keys));
+                            changed = true;
+                            if idx == self.active_section {
+                                active_updated = true;
+                            }
+                        }
+                        self.pending_probes = self.pending_probes.saturating_sub(1);
+                        if self.pending_probes == 0 {
+                            done = true;
+                            break;
+                        }
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        done = true;
+                        break;
+                    }
                 }
-                self.cache[idx] = Some((rows, keys));
-            } else {
-                self.cache[idx] = Some(build_rows(section));
             }
         }
+        if done {
+            self.probe_rx = None;
+            self.pending_probes = 0;
+        }
+        if changed {
+            let prev_key = self.current_selected_key();
+            if self.global_search {
+                let filter = self.list.filter().to_string();
+                self.rebuild_global_search(&filter);
+                if let Some(k) = prev_key.as_deref() {
+                    self.restore_selection(k);
+                }
+            } else if active_updated
+                && let Some((rows, keys)) = self.cache[self.active_section].clone()
+            {
+                self.keys = keys;
+                self.list.set_rows(rows);
+                if let Some(k) = prev_key.as_deref() {
+                    self.restore_selection(k);
+                }
+            }
+        }
+        changed
     }
 
     fn load_section(&mut self, idx: usize) {
         let idx = idx.min(Section::ALL.len().saturating_sub(1));
         self.active_section = idx;
         self.global_search = false;
-        self.ensure_section_cached(idx);
-        if let Some((rows, keys)) = self.cache[idx].clone() {
-            self.keys = keys;
-            self.list.set_filter("");
-            self.list.set_rows(rows);
-            self.list.set_cursor(0);
-        }
+        let (rows, keys) = self.section_rows(idx);
+        self.keys = keys;
+        self.list.set_filter("");
+        self.list.set_rows(rows);
+        self.list.set_cursor(0);
         let sec = Section::ALL[idx];
         self.header = Header::new("Hayato").subtitle("Settings").status(format!(
             "{} · {}",
@@ -1296,27 +1387,31 @@ impl SettingsScreen {
         self.sync_keybar();
     }
 
+    fn rebuild_global_search(&mut self, filter: &str) {
+        let mut all_rows = Vec::new();
+        let mut all_keys = Vec::new();
+        for idx in 0..Section::ALL.len() {
+            let (rows, keys) = self.section_rows(idx);
+            all_rows.push(hayato_ui::Row::heading(Section::ALL[idx].label()));
+            all_keys.push(String::new());
+            all_rows.extend(rows);
+            all_keys.extend(keys);
+        }
+        self.keys = all_keys;
+        self.list.set_rows(all_rows);
+        self.global_search = true;
+        self.header = Header::new("Hayato")
+            .subtitle("Settings")
+            .status("All sections");
+        self.list.set_filter(filter);
+    }
+
     fn enter_global_search(&mut self, filter: &str) {
         if !self.global_search {
-            let mut all_rows = Vec::new();
-            let mut all_keys = Vec::new();
-            for idx in 0..Section::ALL.len() {
-                self.ensure_section_cached(idx);
-                if let Some((rows, keys)) = &self.cache[idx] {
-                    all_rows.push(hayato_ui::Row::heading(Section::ALL[idx].label()));
-                    all_keys.push(String::new());
-                    all_rows.extend(rows.iter().cloned());
-                    all_keys.extend(keys.iter().cloned());
-                }
-            }
-            self.keys = all_keys;
-            self.list.set_rows(all_rows);
-            self.global_search = true;
-            self.header = Header::new("Hayato")
-                .subtitle("Settings")
-                .status("All sections");
+            self.rebuild_global_search(filter);
+        } else {
+            self.list.set_filter(filter);
         }
-        self.list.set_filter(filter);
         self.sync_keybar();
     }
 
@@ -1418,7 +1513,22 @@ impl Screen for SettingsScreen {
         Some((960, 620))
     }
 
+    fn needs_tick(&self) -> Option<std::time::Duration> {
+        self.probe_rx
+            .is_some()
+            .then_some(std::time::Duration::from_millis(50))
+    }
+
+    fn tick(&mut self) -> Outcome {
+        if self.poll_probes() {
+            Outcome::Consumed
+        } else {
+            Outcome::Continue
+        }
+    }
+
     fn draw(&mut self, ctx: &mut BodyCtx) {
+        self.poll_probes();
         let (left, right) = Self::split_panes(ctx.area);
         let was_dual = self.dual_pane.replace(right.is_some());
         if right.is_none() {

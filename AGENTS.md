@@ -858,8 +858,14 @@ Add a probe when a new state is introduced.
      hinted for anything but cancel, a copy off `Ctrl+Y`, `Ctrl+R`/`Ctrl+Q`/`Ctrl+S`/`Ctrl+Y` with
      another verb, `Ctrl+X` notation in a key bar, a hinted `^X` with no `Char('x')` handler in its
      module, and an ALL CAPS or `BRAND // SURFACE` card title.
-5. **Master-detail navigation contract (`hayato menu settings`, etc.)**:
-   - Two-pane master-detail layouts use spatial `Left`/`Right` (`Tab`/`BackTab`) to cross between section rail and active item list without closing the window, keep cursor navigation (`Up`/`Down`/`Ctrl+P`/`Ctrl+N`) functional in both panes, support `[` / `]` and `Ctrl+1..N` section jumping, preserve section/item/filter/focus cursor state across spawned sub-panels (`SettingsResume`), and switch to grouped cross-section filtering when typing a search query.
+5. **Master-detail navigation contract (`hayato menu settings`, `hayato menu setup`, etc.)**:
+   - Two-pane master-detail layouts use spatial `Left`/`Right` to cross between section/step rail and active item list without closing the window, keep cursor navigation (`Up`/`Down`/`Ctrl+P`/`Ctrl+N`) functional in both panes, support `Tab`/`BackTab`, `[` / `]`, and `Ctrl+1..N` section jumping, preserve section/item/filter/focus cursor state across spawned sub-panels (`SettingsResume`), and switch to grouped cross-section filtering when typing a search query.
+6. **Terminal protocol & session launcher contracts**:
+   - `term::Session::enter()` (and inline shell-out re-enters in `setup/mod.rs` and `vpn.rs`) pushes Kitty keyboard enhancement (`DISAMBIGUATE_ESCAPE_CODES` / `CSI > 1 u`) and `term::RESTORE` pops it (`CSI < u`) so `foot` delivers `Ctrl+1..N` cleanly instead of legacy VT bytes (`Ctrl+3` → `0x1B` `Esc`).
+   - Any wrapper that opens its own `foot` window and runs `hayato` inside it (e.g. `hayato-welcome`) must export `HAYATO_UI=1` so `host::plan()` runs inline instead of spawning a nested `foot` and exiting `0` immediately.
+   - `build-hayato.sh` `as_user_logged()` passes `-- _ "$@"` to `su -s /bin/sh "$_user" -c "$_cmd"` because `su` consumes `--` itself and passes the first operand as `$0`.
+   - Heavy multi-probe screens (`SettingsScreen`, `AboutScreen`) pre-warm in background threads using `std::thread::scope` across CPU cores and deliver results via `tick()` (stopping ticks once complete for zero idle wakeups), while `SetupSnapshot::collect`, `AudioScreen::reload`, `PlacesScreen::collect_places`, and `PkgScreen::search` fan out independent queries via `std::thread::scope` (`PlacesScreen` uses `libc::statvfs` instead of `df`).
+   - Release builds use `[profile.release]` (`opt-level = 3`, `lto = "thin"`, `codegen-units = 1`, `panic = "abort"`, `strip = "symbols"`); `/etc/environment` sets `MALLOC_ARENA_MAX=2`; interactive terminals share one `foot --server` via `footclient` (falling back to `foot`).
 
 ## Feature Witnesses
 Every user-facing change ships with:

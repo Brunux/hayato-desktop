@@ -17,6 +17,13 @@ members = [
 [workspace.package]
 rust-version = "1.85"
 
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
 # The spike is a validation tool, not a shipped binary: it exists to prove that
 # foot + ratatui-image draw a theme PNG and a thumbnail through the sixel
 # protocol on this device before anything depends on it (docs/plan-ui.md §16).
