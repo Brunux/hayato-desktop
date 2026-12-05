@@ -1,0 +1,45 @@
+# Obsidian - Hayato Noir
+#
+# True #000000 OLED canvas, razor-thin #262626 hairline borders, pure white
+# primary text, muted graphite secondary text, and one surgical accent for
+# active/live state.
+name = "Obsidian"
+author = "Hayato"
+source = "https://omarchy.org"
+
+wallpapers = ["obsidian-layers-deep.jpg", "obsidian-twisted-stairs.jpg", "obsidian-layers-stacked.jpg"]
+motion = "full"
+
+[colors]
+background = "#000000"
+foreground = "#fafafa"
+regular0 = "#141414"
+regular1 = "#ef4444"
+regular2 = "#22c55e"
+regular3 = "#f59e0b"
+regular4 = "#38bdf8"
+regular5 = "#a855f7"
+regular6 = "#22d3ee"
+regular7 = "#d4d4d4"
+bright0 = "#737373"
+bright1 = "#f87171"
+bright2 = "#4ade80"
+bright3 = "#fbbf24"
+bright4 = "#7dd3fc"
+bright5 = "#c084fc"
+bright6 = "#67e8f9"
+bright7 = "#ffffff"
+
+[roles]
+surface = "#0a0a0a"
+surface_alt = "#111111"
+hover = "#141414"
+selection = "#1a1a1a"
+border = "#262626"
+border_focus = "#ffffff"
+text = "#fafafa"
+strong = "#ffffff"
+dim = "#737373"
+faint = "#525252"
+accent = "#ffffff"
+accent_alt = "#38bdf8"

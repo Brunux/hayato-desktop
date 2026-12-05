@@ -1036,6 +1036,7 @@ pub fn rows() -> Vec<(&'static str, &'static str, &'static str)> {
         ("hackerman", "Hackerman", "built-in Omarchy"),
         ("lumon", "Lumon", "built-in Omarchy"),
         ("matte-black", "Matte Black", "built-in Omarchy"),
+        ("obsidian", "Obsidian", "built-in OLED noir"),
         ("omacon", "Omacon", "built-in Omarchy"),
         ("flexoki-light", "Flexoki Light", "built-in Steph Ango"),
         ("one-dark", "One Dark", "built-in Atom / GitHub"),

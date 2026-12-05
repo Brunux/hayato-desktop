@@ -56,7 +56,7 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
    whether it needs a visual/interaction spec. If it does, delegate the design to a specialized
    **UI/UX Designer** subagent **before writing implementation code** and pass the full context
    bundle: this file (`desktop/AGENTS.md`), `hayato-ui` primitives (`widgets.rs`, `design.rs`,
-   `glyphs.rs`), `hayato-theme` 16-theme dark/light contrast rules, the closest existing Hayato
+   `glyphs.rs`), `hayato-theme` 17-theme dark/light contrast rules, the closest existing Hayato
    exemplars (e.g. `dns.rs`/`display.rs` studios, `vpn.rs`/`installer/ui.rs` multi-field forms,
    `hayato-filer` GTK4, `waybar/config.jsonc` indicators), and dual-grid/dual-density constraints
    (`80×24` & `152×45`, normal & tablet). The spec must explicitly evaluate the best UX paradigm

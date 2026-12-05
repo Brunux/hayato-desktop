@@ -14,10 +14,10 @@ Hayato · Themes
 │     ○ Hackerman         ││  Wallpaper: tokyo-night-sunset-lake.jpg (3 pre…  │
 │     ○ Lumon             ││                                                  │
 │     ○ Matte Black       ││  Terminal Palette (16 ANSI Swatches)             │
-│     ○ Omacon            ││   0    1    2    3    4    5    6    7           │
-│     ○ Catppuccin Latte  ││   8    9    10   11   12   13   14   15          │
-│     ○ Flexoki Light     ││                                                  │
-│                          ││  Semantic Roles                                  │
+│     ○ Obsidian          ││   0    1    2    3    4    5    6    7           │
+│     ○ Omacon            ││   8    9    10   11   12   13   14   15          │
+│     ○ Catppuccin Latte  ││                                                  │
+│     ○ Flexoki Light     ││  Semantic Roles                                  │
 │                          ││  ██ Accent: #7aa2f7  ██ Surface: #1f2335         │
 │                          ││  ██ Border: #7aa2f7  ██ Ok: #9ece6a              │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯

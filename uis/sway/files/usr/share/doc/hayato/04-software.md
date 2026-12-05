@@ -763,8 +763,11 @@ hayato theme validate       # parse every built-in and check its contrast
 hayato theme diff           # is every file still what the theme says?
 ```
 
-Tokyo Night Dark is the default and the brand; the others are Catppuccin Mocha,
-Tokyo Night, Rose Pine, Nord, Gruvbox, Everforest Dark and Kanagawa.
+Tokyo Night is the default and the brand; Hayato ships 17 built-in themes
+including Solarized, Catppuccin Mocha, Rose Pine, Nord, Gruvbox, Everforest,
+Kanagawa, Dracula, One Dark, Hackerman, Lumon, Matte Black, **Obsidian** (a true
+`#000000` OLED noir palette with hairline `#262626` borders and surgical white
+focus accents), Omacon, Catppuccin Latte, and Flexoki Light.
 
 **The Visual Theme Selector (`hayato menu theme` / `Alt+Shift+T` / `hayato-theme-picker`).**
 An interactive, dual-pane Ratatui surface for exploring themes with zero friction:
