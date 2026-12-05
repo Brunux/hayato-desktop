@@ -1227,22 +1227,18 @@ else
 	fail "launcher incomplete: hayato binary is missing"
 fi
 
-# The Search key is the launcher and Alt+Search is the file search; they used to
-# be the other way around, so a key that goes back to the other menu no longer
-# does what the manual says. The file search needs both press paths of the
-# chord (keyd turns Alt-first into F20; the release binding catches
-# Search-first); the --search mode itself is the binary's (spec 009, checked
-# with the other file surfaces below).
-if grep -qs 'Super_L exec .*\$launcher' "$HOME/.config/sway/config"; then
-	ok "the Search key opens the applications launcher (\$launcher)"
+# The Search key (Super_L tap) opens the Menu (hardware alias of Alt+Space, R27).
+# F20, Super_L+Mod1, and Super_L+Shift are intentionally left unbound for one
+# release after folding file search into Files · Find (Alt+Ctrl+G).
+if grep -qs 'Super_L exec .*bar-menu' "$HOME/.config/sway/config"; then
+	ok "the Search key opens the Menu (bar-menu, hardware alias of Alt+Space)"
 else
-	fail "the Search key does not run '\$launcher' in ~/.config/sway/config (it opens the file search, or nothing)"
+	fail "the Search key does not run 'bar-menu' in ~/.config/sway/config (R27)"
 fi
-if grep -qs 'F20 exec .*hayato-files --search' "$HOME/.config/sway/config" &&
-	grep -qs 'Super_L+Mod1 exec .*hayato-files --search' "$HOME/.config/sway/config"; then
-	ok "Alt+Search opens the file search (hayato-files --search)"
+if grep -qs 'F20 exec \|Super_L+Mod1 exec \|Super_L+Shift exec ' "$HOME/.config/sway/config"; then
+	fail "freed Search chords (F20 / Super_L+Mod1 / Super_L+Shift) must stay unbound in ~/.config/sway/config (R27)"
 else
-	fail "Alt+Search is missing its F20 press binding or its Super_L+Mod1 release fallback in ~/.config/sway/config"
+	ok "freed Search chords stay unbound (R27)"
 fi
 
 # Alt+D stays the launcher even though the Search key opens the same menu: an
@@ -1299,11 +1295,11 @@ else
 	fail "$_fs_cache is not writable: the file preview can never show a picture"
 fi
 
-# Search+Shift is the walk: every file under $HOME, filtered while fd runs.
-if grep -qs 'Super_L+Shift exec .*hayato-find' "$HOME/.config/sway/config"; then
-	ok "Search+Shift opens the terminal file search (hayato-find)"
+# Files · Find (Alt+Ctrl+G) replaces Search+Shift as the global file search key (R27).
+if grep -qs 'Ctrl+g exec .*hayato menu files --tab find' /etc/sway/config.d/24-keys.conf; then
+	ok "Alt+Ctrl+G opens Files · Find (R27)"
 else
-	fail "no 'Super_L+Shift exec ...hayato-find' binding in ~/.config/sway/config: the key does nothing"
+	fail "Alt+Ctrl+G is not bound to 'hayato menu files --tab find' in /etc/sway/config.d/24-keys.conf"
 fi
 if [ -f /etc/keyd/default.conf ]; then
 	if grep -qs '^leftmeta = f20$' /etc/keyd/default.conf; then
@@ -1576,17 +1572,14 @@ if [ -x "$HOME/.config/bin/hayato-profile" ]; then
 	rm -rf "$_dev_tmp"
 fi
 
-# Three places reach the menu and one is enough to lose: the root menu's row
-# (`hayato menu --rows`), the key (24-keys.conf) and the launcher entry (whose
-# Exec is a $HOME script, so its execute bit is also part of it).
+# Developer is reached from Menu / All tools and the launcher (Alt+Ctrl+D freed in R27).
 _dev_reach=ok
 menu_runs hayato-dev || menu_runs "hayato menu dev" || _dev_reach=
-grep -rqs 'Ctrl+d exec .*hayato-dev' /etc/sway/config.d/ || _dev_reach=
 [ -r /usr/share/applications/org.hayato.dev.desktop ] || _dev_reach=
 if [ -n "$_dev_reach" ]; then
-	ok "the Developer menu is reachable three ways (root menu, Alt+Ctrl+D, launcher)"
+	ok "the Developer menu is reachable (Menu / All tools + launcher)"
 else
-	fail "the Developer menu lost the root-menu row, the Alt+Ctrl+D binding or org.hayato.dev.desktop"
+	fail "the Developer menu lost the Menu/All tools row or org.hayato.dev.desktop"
 fi
 grep -qs 'Icon=applications-development' /usr/share/applications/org.hayato.dev.desktop 2>/dev/null &&
 	[ -r /usr/share/icons/Hayato/48x48/apps/applications-development.png ] &&
@@ -3342,9 +3335,6 @@ have llama-cli || _lm_missing="$_lm_missing llama-cli"
 	_lm_missing="$_lm_missing .config/hayato/models.sha256(pins)"
 grep -qs 'app_id="hayato-model"' /etc/sway/config.d/34-local-model.conf 2>/dev/null ||
 	_lm_missing="$_lm_missing 34-local-model.conf(no-float-rule)"
-grep -qs 'bindsym \$mod+Ctrl+m exec .*/hayato-model' \
-	/etc/sway/config.d/24-keys.conf 2>/dev/null ||
-	_lm_missing="$_lm_missing 24-keys.conf(no-binding)"
 menu_runs hayato-model ||
 	_lm_missing="$_lm_missing root-menu(no-row: hayato menu --rows)"
 [ -r /usr/share/applications/org.hayato.model.desktop ] ||

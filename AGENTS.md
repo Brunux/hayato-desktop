@@ -639,6 +639,14 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
     `Contents` drops its background `fd`/`rg` walker cleanly. Standalone
     aliases (`menu find`, `menu grep`, `menu places`) remain valid; `Filer`
     (`hayato-filer`) remains the GTK4 companion (`tests/files_hub.rs`, `10-files.md`).
+39. **Global key cleanup and zero-collision contract**: nine legacy bindings
+    (`$mod+Ctrl+m`, `$mod+Ctrl+d`, `$mod+Shift+p`, `$mod+Ctrl+s`,
+    `$mod+Ctrl+Shift+s`, `$mod+Ctrl+Escape`, `F20`, `Super_L+Mod1`,
+    `Super_L+Shift`) stay unbound for one release. `Super_L` tap opens Menu
+    (`bar-menu`, hardware alias of `Alt+Space`), while `Alt+Ctrl+G` opens
+    `Files · Find`, `Alt+I` opens `Capture · Scan`, and `Alt+Ctrl+R` opens
+    `Capture · Record`. `tests/keys_contract.rs` parses every Sway config file
+    to enforce zero freed-key regressions and zero duplicate top-level bindings.
 
 ## Developer Profile Export
 - `hayato-profile export --include-home` streams the whole home through tar. The single

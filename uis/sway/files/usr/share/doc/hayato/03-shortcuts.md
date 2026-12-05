@@ -85,39 +85,21 @@ mapped.
 | Alt+grave | agent console: the default coding agent in a drop-down terminal (the same key hides it) |
 | Alt+R | resize mode (arrows, Return or Escape to leave) |
 
-The **Search key** and **Alt+D** open the same launcher: every application, one
-row each, narrowed as you type. The Search key is the magnifier; Alt+D is the
-other way to the same menu, so a keyboard that is not this Chromebook's can still
-reach it.
+The **Search key** (`Super_L` tap) opens **Menu** (`bar-menu`), the hardware
+alias of **Alt+Space**: search tools, settings, apps, or ask a question from one
+place. **Alt+D** opens **Applications** (`.desktop` entries only).
 
-**Alt+Search is the file search.** It opens `hayato-files --search`: one `fd` run
-over your home (queues, caches and build trees left out), capped at 500 rows,
-listed with the same icons the file browser draws, so typing `invoice` finds the
-file by its name wherever it is. Enter opens the choice with the program that
-fits it, Enter on a folder browses there, and Escape closes the list without
-opening anything.
+**Alt+Ctrl+G** opens **Files · Find** (`hayato menu files --tab find`) for live
+filename search across `$HOME`; press **Ctrl+3** inside the window to switch to
+**Contents** (`rg` text search inside files), or **Ctrl+1** for **Browse** and
+**Ctrl+4** for **Places**.
 
-Press **Alt first, then Search**: keyd turns that chord into `F20`, so the list
-opens on the press. Pressing Search first also works - it reaches sway as the
-Search key, and releasing it while Alt is still down opens the same list - but
-the Alt-first order is the one that does not depend on which key comes up first.
-
-**Search+Shift is the same key with Shift held: every file, while it is found.**
-It opens the walk (`hayato-find`, now `hayato menu find`): `fd` over every file
-under your home - the same four exclusions, but with the dotfiles included, since
-the whole tree is the pool and `~/.config` is a place people look for things. The
-rows appear as they are found and narrow as you type, and the pane on the right
-previews the row under the cursor: text is read in place, a picture or the first
-page of a PDF is made once and drawn as a picture, anything else is named by its
-type and size. Enter opens the choice with the same rules the file list uses
-(text in `bat`, a picture in `imv`, a video in `mpv`, a PDF in the reader);
-**Ctrl+Y** copies its path instead, and Escape stops the walk and closes it.
-
-The two searches answer different questions. Alt+Search is the *newest 500* -
-one bounded run over the tree, sorted by date, ready before you can type.
-Search+Shift *filters everything*, uncapped, while the walk is still running.
-Both show the file beside the list before you open it.
-Neither stays resident: one process while its window is open.
+**Alt+I** opens **Capture · Scan** (`hayato capture --tab scan`), **Alt+Ctrl+R**
+opens **Capture · Record** (`hayato capture --tab record`), and **Alt+Shift+S**
+takes a quick area screenshot. Nine legacy duplicate or rare chords
+(`Alt+Ctrl+M`, `Alt+Ctrl+D`, `Alt+Shift+P`, `Alt+Ctrl+S`, `Alt+Ctrl+Shift+S`,
+`Alt+Ctrl+Esc`, `F20`, `Search+Alt`, `Search+Shift`) are intentionally left
+unbound for one release.
 
 **Alt+Shift+F opens the file manager in a window** (**Hayato Files**), the Shift
 variant of the Files key (`Alt+Ctrl+F` above) and the same window the root menu
