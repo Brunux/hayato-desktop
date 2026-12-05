@@ -359,8 +359,19 @@ pub fn collect_places() -> Vec<PlaceEntry> {
         glyph: Glyph::Globe,
     });
 
-    // Mounted removable devices
-    let mounted = mounted_drives();
+    // Mounted removable devices & unmounted devices in parallel across cores.
+    let (mounted, lsblk_raw) = std::thread::scope(|scope| {
+        let h_lsblk = scope.spawn(|| {
+            if have("udisksctl") {
+                out(&["lsblk", "-rno", "NAME,TYPE,FSTYPE,LABEL,MOUNTPOINT"]).unwrap_or_default()
+            } else {
+                String::new()
+            }
+        });
+        let mounted = mounted_drives();
+        let lsblk_raw = h_lsblk.join().unwrap_or_default();
+        (mounted, lsblk_raw)
+    });
     for d in &mounted {
         list.push(PlaceEntry {
             key: format!("open:{}", d.mountpoint),
@@ -379,9 +390,7 @@ pub fn collect_places() -> Vec<PlaceEntry> {
     }
 
     // Unmounted devices
-    if have("udisksctl") {
-        let lsblk_raw =
-            out(&["lsblk", "-rno", "NAME,TYPE,FSTYPE,LABEL,MOUNTPOINT"]).unwrap_or_default();
+    if !lsblk_raw.is_empty() {
         for (label, dev) in parse_lsblk(&lsblk_raw) {
             list.push(PlaceEntry {
                 key: format!("mount:{dev}"),
@@ -446,24 +455,78 @@ struct DiskUsage {
     fstype: String,
 }
 
+fn format_human_bytes(bytes: u128) -> String {
+    const UNITS: [&str; 5] = ["B", "K", "M", "G", "T"];
+    let mut val = bytes as f64;
+    let mut idx = 0usize;
+    while val >= 1024.0 && idx + 1 < UNITS.len() {
+        val /= 1024.0;
+        idx += 1;
+    }
+    if idx == 0 {
+        format!("{bytes}B")
+    } else if val >= 100.0 {
+        format!("{val:.0}{}", UNITS[idx])
+    } else {
+        format!("{val:.1}{}", UNITS[idx])
+    }
+}
+
+fn fstype_for_path(path: &str) -> String {
+    let target = std::fs::canonicalize(path)
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| path.to_string());
+    let Ok(mounts) = std::fs::read_to_string("/proc/mounts") else {
+        return "fs".to_string();
+    };
+    let mut best_len = 0usize;
+    let mut best_fs = "fs".to_string();
+    for line in mounts.lines() {
+        let mut cols = line.split_whitespace();
+        let _dev = cols.next();
+        let Some(mp) = cols.next() else { continue };
+        let Some(fs) = cols.next() else { continue };
+        let matches = mp == "/"
+            || target == mp
+            || target
+                .strip_prefix(mp)
+                .is_some_and(|rest| rest.starts_with('/'));
+        if matches && mp.len() >= best_len {
+            best_len = mp.len();
+            best_fs = fs.to_string();
+        }
+    }
+    best_fs
+}
+
 fn read_disk_usage(path: &str) -> Option<DiskUsage> {
-    let raw = out(&["df", "-hT", path])?;
-    let line = raw.lines().nth(1)?;
-    let parts: Vec<&str> = line.split_whitespace().collect();
-    if parts.len() < 6 {
+    let c_path = std::ffi::CString::new(path).ok()?;
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    let rc = unsafe { libc::statvfs(c_path.as_ptr(), &mut st) };
+    if rc != 0 {
         return None;
     }
-    let fstype = parts[1].to_string();
-    let total = parts[2].to_string();
-    let used = parts[3].to_string();
-    let avail = parts[4].to_string();
-    let pct_num: f64 = parts[5].trim_end_matches('%').parse().unwrap_or(0.0);
+    let frsize = if st.f_frsize > 0 {
+        st.f_frsize as u128
+    } else {
+        st.f_bsize as u128
+    };
+    let total_b = (st.f_blocks as u128).saturating_mul(frsize);
+    let free_b = (st.f_bfree as u128).saturating_mul(frsize);
+    let avail_b = (st.f_bavail as u128).saturating_mul(frsize);
+    let used_b = total_b.saturating_sub(free_b);
+    let denom = used_b.saturating_add(avail_b);
+    let pct = if denom > 0 {
+        (used_b as f64 / denom as f64).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     Some(DiskUsage {
-        used,
-        avail,
-        total,
-        pct: (pct_num / 100.0).clamp(0.0, 1.0),
-        fstype,
+        used: format_human_bytes(used_b),
+        avail: format_human_bytes(avail_b),
+        total: format_human_bytes(total_b),
+        pct,
+        fstype: fstype_for_path(path),
     })
 }
 

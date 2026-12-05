@@ -28,7 +28,7 @@ On first boot, `hayato-welcome` opens the **Personal Setup Assistant** (`hayato 
 
 Useful navigation & CLI flags:
 
-* **Steps & Actions:** `Tab` / `Right` / `l` / `]` advances (wrapping 8→1) and `Shift+Tab` / `Left` / `h` / `[` goes back (1→8); `1`–`8` jumps directly; `Up`/`Down`/`j`/`k`/`Ctrl+P`/`Ctrl+N` or mouse wheel scrolls rows; `Enter`/`Space` runs the selected action; `d` marks the step done, `s` skips it, `f` finishes first-run setup, and `Esc` pauses without losing progress (`q` is reserved for closing external previews such as the camera window).
+* **Steps & Actions:** On wide screens, `Left`/`h` focuses the left step rail and `Right`/`l` (or `Enter` on the rail) returns focus to the right action list, with `Up`/`Down`/`j`/`k`/`Ctrl+P`/`Ctrl+N` moving whichever pane is focused. On compact screens, `Left`/`Right` switch the top step chips directly. From either pane, `Tab`/`]` advances (wrapping 8→1), `Shift+Tab`/`[` goes back (1→8), and `1`–`8` (or `Ctrl+1`–`Ctrl+8`) jumps directly; `Enter`/`Space` runs the selected action; `d` marks the step done, `s` skips it, `f` finishes first-run setup, and `Esc` pauses without losing progress (`q` is reserved for closing external previews such as the camera window).
 * `hayato menu setup --step <name>` — jump straight to a step (`welcome`, `security`, `connectivity`, `personalization`, `hardware`, `software`, `privacy`, `protection`).
 * `hayato menu setup --status` — print a one-line progress summary (`X/8 steps done`).
 * `hayato menu welcome --briefing` — open the classic 4-tab Mission Briefing reference card.

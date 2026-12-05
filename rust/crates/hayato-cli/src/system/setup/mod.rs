@@ -137,6 +137,11 @@ pub struct SetupScreen {
     rows_height: Cell<u16>,
     rows_area: Cell<Rect>,
     step_hits: RefCell<Vec<(usize, Rect)>>,
+    /// Whether the left step rail currently holds keyboard focus in wide (dual-pane) layout.
+    focus_rail: bool,
+    /// Updated on each draw from `layout.wide` so `←`/`→` switch panes on wide screens
+    /// and switch top step chips on compact screens.
+    dual_pane: Cell<bool>,
     /// True when running in deterministic test mode (skips disk writes / probes).
     silent_test: bool,
 }
@@ -186,6 +191,8 @@ impl SetupScreen {
             rows_height: Cell::new(12),
             rows_area: Cell::new(Rect::default()),
             step_hits: RefCell::new(Vec::new()),
+            focus_rail: false,
+            dual_pane: Cell::new(false),
             silent_test: false,
         };
         screen.rebuild_rows();
@@ -222,6 +229,8 @@ impl SetupScreen {
             rows_height: Cell::new(12),
             rows_area: Cell::new(Rect::default()),
             step_hits: RefCell::new(Vec::new()),
+            focus_rail: false,
+            dual_pane: Cell::new(false),
             silent_test: true,
         };
         screen.rebuild_rows();
@@ -1153,15 +1162,25 @@ impl Screen for SetupScreen {
             return;
         };
 
+        self.dual_pane.set(layout.wide);
+        if !layout.wide {
+            self.focus_rail = false;
+        }
+
         if layout.wide {
             let progress = self.state.summary_badge();
             let rail_title = format!("Steps · {progress}");
+            let rail_border = if self.focus_rail {
+                ColorRole::Accent
+            } else {
+                ColorRole::SurfaceAlt
+            };
             let rail = draw_card_with(
                 ctx.buf,
                 layout.left,
                 ctx.design,
                 Some(&rail_title),
-                ColorRole::SurfaceAlt,
+                rail_border,
                 ctx.design.style(TextStyle::Title),
             );
             debug_assert_eq!(rail, layout.rail_inner);
@@ -1211,12 +1230,17 @@ impl Screen for SetupScreen {
                 self.state.summary_badge()
             )
         };
+        let card_border = if layout.wide && self.focus_rail {
+            ColorRole::SurfaceAlt
+        } else {
+            ColorRole::Accent
+        };
         let card = draw_card_with(
             ctx.buf,
             layout.right,
             ctx.design,
             Some(&pane_title),
-            ColorRole::Accent,
+            card_border,
             ctx.design.style(TextStyle::Title),
         );
         debug_assert_eq!(card, layout.card_inner);
@@ -1306,8 +1330,12 @@ impl Screen for SetupScreen {
         self.rows_area.set(layout.rows_area);
         self.rows_height.set(layout.rows_area.height);
         if layout.rows_area.height > 0 {
-            self.list
-                .render(layout.rows_area, ctx.buf, ctx.design, true);
+            self.list.render(
+                layout.rows_area,
+                ctx.buf,
+                ctx.design,
+                !(layout.wide && self.focus_rail),
+            );
         }
 
         if let (Some(msg), Some(ty)) = (&self.status_msg, layout.toast_y) {
@@ -1347,9 +1375,11 @@ impl Screen for SetupScreen {
         if r >= 1000 {
             if let Some(&step) = StepId::ALL.get(r - 1000) {
                 self.go_step(step);
+                self.focus_rail = false;
             }
             return Outcome::Consumed;
         }
+        self.focus_rail = false;
         self.list.set_cursor(r);
         self.execute_selected()
     }
@@ -1379,6 +1409,8 @@ impl Screen for SetupScreen {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        let dual = self.dual_pane.get();
+        let on_rail = dual && self.focus_rail;
         match key.code {
             KeyCode::Esc => {
                 // Pause for later without setting dismissed_first_run.
@@ -1393,20 +1425,35 @@ impl Screen for SetupScreen {
                 self.go_step(self.step.prev_wrap());
                 Outcome::Consumed
             }
-            KeyCode::Tab | KeyCode::Right | KeyCode::Char('l') | KeyCode::Char(']')
-                if !ctrl && !alt =>
-            {
+            KeyCode::Tab | KeyCode::Char(']') if !ctrl && !alt => {
                 self.go_step(self.step.next_wrap());
                 Outcome::Consumed
             }
-            KeyCode::Left | KeyCode::Char('h') | KeyCode::Char('[') if !ctrl && !alt => {
+            KeyCode::Char('[') if !ctrl && !alt => {
                 self.go_step(self.step.prev_wrap());
                 Outcome::Consumed
             }
-            KeyCode::Char(c @ '1'..='8') if !ctrl && !alt => {
+            KeyCode::Left | KeyCode::Char('h') if !ctrl && !alt => {
+                if dual {
+                    self.focus_rail = true;
+                } else {
+                    self.go_step(self.step.prev_wrap());
+                }
+                Outcome::Consumed
+            }
+            KeyCode::Right | KeyCode::Char('l') if !ctrl && !alt => {
+                if dual {
+                    self.focus_rail = false;
+                } else {
+                    self.go_step(self.step.next_wrap());
+                }
+                Outcome::Consumed
+            }
+            KeyCode::Char(c @ '1'..='8') if !alt => {
                 let idx = (c as usize) - ('1' as usize);
                 if let Some(&step) = StepId::ALL.get(idx) {
                     self.go_step(step);
+                    self.focus_rail = false;
                 }
                 Outcome::Consumed
             }
@@ -1440,23 +1487,80 @@ impl Screen for SetupScreen {
                 self.save_state();
                 Outcome::Done(hayato_ui::app::exit::OK)
             }
-            KeyCode::Enter => self.execute_selected(),
-            KeyCode::Char(' ') if !ctrl && !alt => self.execute_selected(),
-            KeyCode::Up
-            | KeyCode::Down
-            | KeyCode::PageUp
-            | KeyCode::PageDown
-            | KeyCode::Home
-            | KeyCode::End => {
+            KeyCode::Enter => {
+                if on_rail {
+                    self.focus_rail = false;
+                    Outcome::Consumed
+                } else {
+                    self.execute_selected()
+                }
+            }
+            KeyCode::Char(' ') if !ctrl && !alt => {
+                if on_rail {
+                    self.focus_rail = false;
+                    Outcome::Consumed
+                } else {
+                    self.execute_selected()
+                }
+            }
+            KeyCode::Up => {
+                if on_rail {
+                    self.go_step(self.step.prev_wrap());
+                } else {
+                    let _ = self.list.handle(key, self.rows_height.get().max(1), design);
+                }
+                Outcome::Consumed
+            }
+            KeyCode::Down => {
+                if on_rail {
+                    self.go_step(self.step.next_wrap());
+                } else {
+                    let _ = self.list.handle(key, self.rows_height.get().max(1), design);
+                }
+                Outcome::Consumed
+            }
+            KeyCode::Home if on_rail => {
+                self.go_step(StepId::Welcome);
+                Outcome::Consumed
+            }
+            KeyCode::End if on_rail => {
+                self.go_step(StepId::Protection);
+                Outcome::Consumed
+            }
+            KeyCode::PageUp | KeyCode::PageDown | KeyCode::Home | KeyCode::End => {
                 let _ = self.list.handle(key, self.rows_height.get().max(1), design);
                 Outcome::Consumed
             }
-            KeyCode::Char('j' | 'k') if !ctrl && !alt => {
-                let _ = self.list.handle(key, self.rows_height.get().max(1), design);
+            KeyCode::Char('k') if !ctrl && !alt => {
+                if on_rail {
+                    self.go_step(self.step.prev_wrap());
+                } else {
+                    let _ = self.list.handle(key, self.rows_height.get().max(1), design);
+                }
                 Outcome::Consumed
             }
-            KeyCode::Char('p' | 'n') if ctrl && !alt => {
-                let _ = self.list.handle(key, self.rows_height.get().max(1), design);
+            KeyCode::Char('j') if !ctrl && !alt => {
+                if on_rail {
+                    self.go_step(self.step.next_wrap());
+                } else {
+                    let _ = self.list.handle(key, self.rows_height.get().max(1), design);
+                }
+                Outcome::Consumed
+            }
+            KeyCode::Char('p') if ctrl && !alt => {
+                if on_rail {
+                    self.go_step(self.step.prev_wrap());
+                } else {
+                    let _ = self.list.handle(key, self.rows_height.get().max(1), design);
+                }
+                Outcome::Consumed
+            }
+            KeyCode::Char('n') if ctrl && !alt => {
+                if on_rail {
+                    self.go_step(self.step.next_wrap());
+                } else {
+                    let _ = self.list.handle(key, self.rows_height.get().max(1), design);
+                }
                 Outcome::Consumed
             }
             _ => Outcome::Continue,
@@ -1710,6 +1814,7 @@ fn run_interactive_cmd(
     let _ = ratatui::crossterm::terminal::disable_raw_mode();
     let _ = ratatui::crossterm::execute!(
         terminal.backend_mut(),
+        ratatui::crossterm::event::PopKeyboardEnhancementFlags,
         ratatui::crossterm::event::DisableMouseCapture,
         ratatui::crossterm::cursor::Show,
         ratatui::crossterm::terminal::LeaveAlternateScreen
@@ -1725,6 +1830,9 @@ fn run_interactive_cmd(
         terminal.backend_mut(),
         ratatui::crossterm::terminal::EnterAlternateScreen,
         ratatui::crossterm::event::EnableMouseCapture,
+        ratatui::crossterm::event::PushKeyboardEnhancementFlags(
+            ratatui::crossterm::event::KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+        ),
         ratatui::crossterm::cursor::Hide
     );
     let _ = ratatui::crossterm::terminal::enable_raw_mode();
@@ -1800,5 +1908,53 @@ mod tests {
         assert_eq!(s.hit(area, 3, 1, &design), Some(1000));
         // Clicking the status toast row on the bottom inner line must NOT hit a row.
         assert_eq!(s.hit(area, 5, area.bottom() - 2, &design), None);
+    }
+
+    #[test]
+    fn setup_dual_pane_rail_focus_uses_up_down_and_left_right() {
+        let design = Design::solarized();
+        let mut s = SetupScreen::for_snapshot();
+        let area = Rect::new(0, 0, 120, 30);
+        let mut buf = Buffer::empty(area);
+        let mut ctx = BodyCtx {
+            area,
+            buf: &mut buf,
+            design: &design,
+        };
+        s.draw(&mut ctx);
+        assert!(s.dual_pane.get());
+        assert!(!s.focus_rail);
+
+        // Left focuses the vertical step rail without changing steps.
+        assert_eq!(s.key(k(KeyCode::Left), &design), Outcome::Consumed);
+        assert!(s.focus_rail);
+        assert_eq!(s.step, StepId::Welcome);
+
+        // Up/Down on the rail walk the vertical step list (with wrap).
+        assert_eq!(s.key(k(KeyCode::Down), &design), Outcome::Consumed);
+        assert_eq!(s.step, StepId::Security);
+        assert_eq!(s.key(k(KeyCode::Up), &design), Outcome::Consumed);
+        assert_eq!(s.step, StepId::Welcome);
+        assert_eq!(s.key(k(KeyCode::Up), &design), Outcome::Consumed);
+        assert_eq!(s.step, StepId::Protection);
+
+        // Right or Enter moves focus back to the right-hand action list.
+        assert_eq!(s.key(k(KeyCode::Right), &design), Outcome::Consumed);
+        assert!(!s.focus_rail);
+        assert_eq!(s.key(k(KeyCode::Down), &design), Outcome::Consumed);
+        assert_eq!(s.list.selected_index(), Some(1));
+
+        // Ctrl+3 jumps straight to Step 3 (Connectivity) and focuses actions.
+        assert_eq!(s.key(k(KeyCode::Left), &design), Outcome::Consumed);
+        assert!(s.focus_rail);
+        assert_eq!(
+            s.key(
+                KeyEvent::new(KeyCode::Char('3'), KeyModifiers::CONTROL),
+                &design
+            ),
+            Outcome::Consumed
+        );
+        assert_eq!(s.step, StepId::Connectivity);
+        assert!(!s.focus_rail);
     }
 }

@@ -144,7 +144,12 @@ impl SetupSnapshot {
             .map(|t| t.trim().to_string())
             .filter(|t| !t.is_empty())
             .unwrap_or_else(|| "hayato".to_string());
-        s.kernel = run_out("uname", &["-r"]).unwrap_or_else(|| "linux".to_string());
+        s.kernel = fs::read_to_string("/proc/sys/kernel/osrelease")
+            .ok()
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+            .or_else(|| run_out("uname", &["-r"]))
+            .unwrap_or_else(|| "linux".to_string());
         s.memory_gib = read_mem_gib();
         let (board, boot_type) = read_device_info();
         s.board = board;
@@ -153,17 +158,9 @@ impl SetupSnapshot {
         s.provisioning = prov;
         s.installed_fresh = installed_fresh;
 
-        // ── Step 2: Security ──────────────────────────────────────────────
         s.username = std::env::var("USER").unwrap_or_else(|_| "brunux".to_string());
         s.default_password_risk =
             !installed_fresh && !state.password_verified && s.username == "brunux";
-        let (enc, fstype) = probe_root_fs();
-        s.root_encrypted = enc;
-        s.root_fstype = fstype;
-        // ufw.conf first, `sudo -n` only as the never-prompting fallback.
-        s.ufw_active = crate::system::settings::firewall_enabled().unwrap_or(false);
-        s.ssh_enabled =
-            run_out("systemctl", &["is-enabled", "ssh"]).is_some_and(|out| out.trim() == "enabled");
         let home = home_dir();
         s.ssh_keys_count = fs::read_to_string(home.join(".ssh/authorized_keys"))
             .map(|t| {
@@ -172,26 +169,9 @@ impl SetupSnapshot {
                     .count()
             })
             .unwrap_or(0);
-        s.vnc_running = run_out("pgrep", &["-x", "wayvnc"]).is_some_and(|o| !o.trim().is_empty());
-
-        // ── Step 3: Connectivity ──────────────────────────────────────────
-        let (online, conn_summary) = probe_connectivity();
-        s.online = online;
-        s.connection_summary = conn_summary;
         s.bt_present = fs::read_dir("/sys/class/bluetooth")
             .map(|rd| rd.flatten().next().is_some())
             .unwrap_or(false);
-        s.bt_powered = s.bt_present
-            && run_out("bluetoothctl", &["show"]).is_some_and(|o| o.contains("Powered: yes"));
-        s.vpn_count = run_out("nmcli", &["-t", "-f", "TYPE", "connection", "show"])
-            .map(|o| {
-                o.lines()
-                    .filter(|l| matches!(l.trim(), "wireguard" | "vpn"))
-                    .count()
-            })
-            .unwrap_or(0);
-
-        // ── Step 4: Personalization ───────────────────────────────────────
         s.locale = std::env::var("LANG")
             .ok()
             .filter(|v| !v.is_empty())
@@ -201,30 +181,7 @@ impl SetupSnapshot {
             .map(|t| t.trim().to_string())
             .filter(|t| !t.is_empty())
             .unwrap_or_else(|| "UTC".to_string());
-        s.ntp_synced = run_out("timedatectl", &["show", "-p", "NTPSynchronized", "--value"])
-            .is_some_and(|v| v.trim() == "yes");
-        s.keymap = crate::system::layout::active_layout().unwrap_or_else(|| "us".to_string());
         s.theme_name = crate::system::appearance::theme_name();
-        let (touchpad, touch) = probe_sway_inputs();
-        s.touchpad_present = touchpad;
-        s.touch_present = touch;
-
-        // ── Step 5: Hardware ──────────────────────────────────────────────
-        let (sink, dummy, mic_muted) = probe_audio();
-        s.audio_sink = sink;
-        s.audio_is_dummy = dummy;
-        s.mic_muted = mic_muted;
-        s.webcam_device = crate::system::studio::v4l2::find_webcam().map(|w| w.device);
-        let (disp_count, disp_summary) = probe_displays();
-        s.display_count = disp_count;
-        s.display_summary = disp_summary;
-
-        // ── Step 6 & 7: Software & Privacy ────────────────────────────────
-        s.root_free_gb = free_gb(Path::new("/"));
-        s.default_browser = run_out("xdg-settings", &["get", "default-web-browser"])
-            .unwrap_or_else(|| "chromium.desktop".to_string())
-            .trim_end_matches(".desktop")
-            .to_string();
         s.local_llm_present = crate::ask::local_model_path().is_some_and(|p| p.is_file());
         s.whisper_present = home
             .join(".local/share/hayato/whisper/ggml-tiny.en.bin")
@@ -232,8 +189,6 @@ impl SetupSnapshot {
             || home
                 .join(".local/share/hayato/whisper/ggml-base.en.bin")
                 .is_file();
-        let installed_pkgs = bundles::installed_dpkg_set();
-        s.bundles = bundles::probe_all(&installed_pkgs, s.local_llm_present, s.whisper_present);
         s.default_agent = fs::read_to_string(config_dir().join("hayato/agents/default"))
             .ok()
             .map(|t| t.trim().to_string())
@@ -260,8 +215,96 @@ impl SetupSnapshot {
             })
             .unwrap_or(true);
 
+        // Fan out independent subprocess probe groups across CPU cores.
+        let bt_present = s.bt_present;
+        let (sec, conn, pers, hw, sw, backup_drives) = std::thread::scope(|scope| {
+            let h_sec = scope.spawn(|| {
+                let (enc, fstype) = probe_root_fs();
+                let ufw = crate::system::settings::firewall_enabled().unwrap_or(false);
+                let ssh = run_out("systemctl", &["is-enabled", "ssh"])
+                    .is_some_and(|out| out.trim() == "enabled");
+                let vnc = run_out("pgrep", &["-x", "wayvnc"]).is_some_and(|o| !o.trim().is_empty());
+                (enc, fstype, ufw, ssh, vnc)
+            });
+            let h_conn = scope.spawn(move || {
+                let (online, conn_summary) = probe_connectivity();
+                let bt_powered = bt_present
+                    && run_out("bluetoothctl", &["show"])
+                        .is_some_and(|o| o.contains("Powered: yes"));
+                let vpn_count = run_out("nmcli", &["-t", "-f", "TYPE", "connection", "show"])
+                    .map(|o| {
+                        o.lines()
+                            .filter(|l| matches!(l.trim(), "wireguard" | "vpn"))
+                            .count()
+                    })
+                    .unwrap_or(0);
+                (online, conn_summary, bt_powered, vpn_count)
+            });
+            let h_pers = scope.spawn(|| {
+                let ntp_synced =
+                    run_out("timedatectl", &["show", "-p", "NTPSynchronized", "--value"])
+                        .is_some_and(|v| v.trim() == "yes");
+                let keymap =
+                    crate::system::layout::active_layout().unwrap_or_else(|| "us".to_string());
+                let (touchpad, touch) = probe_sway_inputs();
+                (ntp_synced, keymap, touchpad, touch)
+            });
+            let h_hw = scope.spawn(|| {
+                let (sink, dummy, mic_muted) = probe_audio();
+                let webcam = crate::system::studio::v4l2::find_webcam().map(|w| w.device);
+                let (disp_count, disp_summary) = probe_displays();
+                (sink, dummy, mic_muted, webcam, disp_count, disp_summary)
+            });
+            let h_sw = scope.spawn(|| {
+                let root_free = free_gb(Path::new("/"));
+                let browser = run_out("xdg-settings", &["get", "default-web-browser"])
+                    .unwrap_or_else(|| "chromium.desktop".to_string())
+                    .trim_end_matches(".desktop")
+                    .to_string();
+                let installed_pkgs = bundles::installed_dpkg_set();
+                (root_free, browser, installed_pkgs)
+            });
+            let h_bak = scope.spawn(probe_backup_drives);
+
+            (
+                h_sec.join().unwrap_or_default(),
+                h_conn.join().unwrap_or_default(),
+                h_pers.join().unwrap_or_default(),
+                h_hw.join().unwrap_or_default(),
+                h_sw.join().unwrap_or_default(),
+                h_bak.join().unwrap_or_default(),
+            )
+        });
+
+        s.root_encrypted = sec.0;
+        s.root_fstype = sec.1;
+        s.ufw_active = sec.2;
+        s.ssh_enabled = sec.3;
+        s.vnc_running = sec.4;
+
+        s.online = conn.0;
+        s.connection_summary = conn.1;
+        s.bt_powered = conn.2;
+        s.vpn_count = conn.3;
+
+        s.ntp_synced = pers.0;
+        s.keymap = pers.1;
+        s.touchpad_present = pers.2;
+        s.touch_present = pers.3;
+
+        s.audio_sink = hw.0;
+        s.audio_is_dummy = hw.1;
+        s.mic_muted = hw.2;
+        s.webcam_device = hw.3;
+        s.display_count = hw.4;
+        s.display_summary = hw.5;
+
+        s.root_free_gb = sw.0;
+        s.default_browser = sw.1;
+        s.bundles = bundles::probe_all(&sw.2, s.local_llm_present, s.whisper_present);
+
         // ── Step 8: Protection ────────────────────────────────────────────
-        s.backup_drives = probe_backup_drives();
+        s.backup_drives = backup_drives;
         s.existing_backup_found = has_existing_backup(&home, &s.backup_drives);
         s.aux_swap_configured = fs::read_to_string("/etc/fstab")
             .map(|t| t.contains("hayato_swap") || t.lines().any(|l| l.contains(" swap ")))

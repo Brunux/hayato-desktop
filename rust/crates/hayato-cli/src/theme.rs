@@ -266,14 +266,22 @@ pub fn apply_theme(
         let _ = std::fs::write(&state, wp);
     }
 
-    // Generate the wallpaper and thumbnail for the theme (spec 013).
-    let _ = wallpaper::get_or_generate(
-        &theme,
+    // Ensure the procedural wallpaper exists on disk (spec 013) without reading
+    // cached PNG bytes into RAM or rendering a discarded thumbnail.
+    let wp_cached = wallpaper::cached_path(
         slug,
         hayato_theme::wallpaper::DEFAULT_WIDTH,
         hayato_theme::wallpaper::DEFAULT_HEIGHT,
-    );
-    let _ = wallpaper::generate_thumbnail(&theme, slug);
+    )
+    .is_ok_and(|p| p.exists());
+    if !wp_cached {
+        let _ = wallpaper::get_or_generate(
+            &theme,
+            slug,
+            hayato_theme::wallpaper::DEFAULT_WIDTH,
+            hayato_theme::wallpaper::DEFAULT_HEIGHT,
+        );
+    }
 
     let mut written = 0;
     let mut unchanged = 0;

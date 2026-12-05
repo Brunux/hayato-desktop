@@ -3229,6 +3229,7 @@ fn run_interactive_apt_install(terminal: &mut Terminal<CrosstermBackend<io::Stdo
     let _ = ratatui::crossterm::terminal::disable_raw_mode();
     let _ = ratatui::crossterm::execute!(
         terminal.backend_mut(),
+        ratatui::crossterm::event::PopKeyboardEnhancementFlags,
         ratatui::crossterm::terminal::LeaveAlternateScreen
     );
     let _ = Command::new("sh")
@@ -3242,7 +3243,10 @@ fn run_interactive_apt_install(terminal: &mut Terminal<CrosstermBackend<io::Stdo
         .status();
     let _ = ratatui::crossterm::execute!(
         terminal.backend_mut(),
-        ratatui::crossterm::terminal::EnterAlternateScreen
+        ratatui::crossterm::terminal::EnterAlternateScreen,
+        ratatui::crossterm::event::PushKeyboardEnhancementFlags(
+            ratatui::crossterm::event::KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+        )
     );
     let _ = ratatui::crossterm::terminal::enable_raw_mode();
     let _ = terminal.clear();

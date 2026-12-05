@@ -25,15 +25,17 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use ratatui::crossterm::cursor;
-use ratatui::crossterm::event::EnableMouseCapture;
+use ratatui::crossterm::event::{
+    EnableMouseCapture, KeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+};
 use ratatui::crossterm::execute;
 use ratatui::crossterm::terminal::{EnterAlternateScreen, disable_raw_mode, enable_raw_mode};
 
 /// The bytes that undo everything the UI turns on, in the reverse order it was
-/// turned on. Mouse tracking is disabled first (a stale `?1003h` makes every
-/// pointer move a byte on the shell's stdin), then colours, then the cursor,
-/// then the screen.
-pub const RESTORE: &str = "\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\
+/// turned on. Kitty keyboard enhancement is popped first (`CSI < u`), then
+/// mouse tracking is disabled (a stale `?1003h` makes every pointer move a byte
+/// on the shell's stdin), then colours, then the cursor, then the screen.
+pub const RESTORE: &str = "\x1b[<u\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\
                            \x1b[0m\x1b[?25h\x1b[?1049l";
 
 static SAVED_TERMIOS: OnceLock<libc::termios> = OnceLock::new();
@@ -65,6 +67,7 @@ impl Session {
             io::stdout(),
             EnterAlternateScreen,
             EnableMouseCapture,
+            PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES),
             cursor::Hide
         )?;
         ACTIVE.store(true, Ordering::Relaxed);
@@ -141,9 +144,16 @@ mod tests {
 
     #[test]
     fn the_restore_sequence_undoes_everything_in_the_right_order() {
+        let undo_kbd = RESTORE
+            .find("\x1b[<u")
+            .expect("kitty keyboard enhancement is popped");
         let undo_mouse = RESTORE.find("1003l").expect("mouse motion is turned off");
         let undo_screen = RESTORE.find("1049l").expect("the alternate screen is left");
         let show_cursor = RESTORE.find("25h").expect("the cursor comes back");
+        assert!(
+            undo_kbd < undo_screen,
+            "keyboard enhancement popped before leaving the alternate screen"
+        );
         assert!(
             undo_mouse < show_cursor,
             "mouse off before the cursor shows"
@@ -156,6 +166,7 @@ mod tests {
     fn the_restore_sequence_does_not_enable_anything() {
         // A restore that turns something *on* is how a terminal ends up with a
         // hidden cursor after a crash: only the `l` (off) forms may appear.
+        assert!(!RESTORE.contains("\x1b[>"));
         assert!(!RESTORE.contains("1003h"));
         assert!(!RESTORE.contains("1049h"));
         assert!(!RESTORE.contains("?25l"));

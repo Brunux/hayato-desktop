@@ -175,8 +175,11 @@ postinst_log() {
 }
 as_user_logged() {
 	_what=$1
-	shift
-	if ! _out=$(su -s /bin/sh "$_user" -c "$@" 2>&1); then
+	_cmd=$2
+	shift 2
+	# `su` consumes `--` itself and passes the first remaining operand as `$0`
+	# to `/bin/sh -c`, so pass a dummy `_` so callers' `$1`, `$2`, ... align.
+	if ! _out=$(su -s /bin/sh "$_user" -c "$_cmd" -- _ "$@" 2>&1); then
 		postinst_log "$_user: $_what failed: $(printf '%s' "$_out" | tail -n 3 | tr '\n' ' ')"
 	fi
 }
@@ -299,7 +302,7 @@ if [ -n "$_user" ] && [ -d "$_home" ] && [ -d /usr/share/hayato/skel ]; then
 	done
 	if [ -x /usr/bin/hayato-games ]; then
 		as_user_logged "hayato-games --ensure-layout" \
-			'HOME="$1" /usr/bin/hayato-games --ensure-layout' -- "$_home"
+			'HOME="$1" /usr/bin/hayato-games --ensure-layout' "$_home"
 	fi
 	if [ -x /usr/bin/hayato ] && [ -f "$_home/.local/state/hayato/theme" ]; then
 		_slug="$(tr -d ' \t\r\n' <"$_home/.local/state/hayato/theme" 2>/dev/null || true)"
@@ -307,7 +310,7 @@ if [ -n "$_user" ] && [ -d "$_home" ] && [ -d /usr/share/hayato/skel ]; then
 			'' | *[!a-z0-9-]*) ;;
 			*)
 				as_user_logged "theme set $_slug" \
-					'HOME="$1" /usr/bin/hayato theme set "$2" --headless --force' -- "$_home" "$_slug"
+					'HOME="$1" /usr/bin/hayato theme set "$2" --headless --force' "$_home" "$_slug"
 				;;
 		esac
 	elif [ -x /usr/bin/hayato ]; then
@@ -316,7 +319,7 @@ if [ -n "$_user" ] && [ -d "$_home" ] && [ -d /usr/share/hayato/skel ]; then
 		# default without --force: a surface the person already edited stays
 		# theirs and the step is logged instead.
 		as_user_logged "theme set tokyo-night" \
-			'HOME="$1" /usr/bin/hayato theme set tokyo-night --headless' -- "$_home"
+			'HOME="$1" /usr/bin/hayato theme set tokyo-night --headless' "$_home"
 	fi
 fi
 exit 0
