@@ -166,7 +166,7 @@ pub fn menu(
     }
 }
 
-fn pick_path_to_send(
+pub(crate) fn pick_path_to_send(
     terminal: &mut Terminal<CrosstermBackend<std::io::Stdout>>,
     design: &Design,
     folder_only: bool,

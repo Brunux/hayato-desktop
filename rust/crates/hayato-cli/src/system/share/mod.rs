@@ -250,7 +250,7 @@ pub fn open_with_preset(
     crate::run_screen(terminal, design, "Hayato Share", &mut screen)
 }
 
-fn parse_cli(args: &[String]) -> Result<(SharePayload, SharePreset), String> {
+pub(crate) fn parse_cli(args: &[String]) -> Result<(SharePayload, SharePreset), String> {
     let mut i = 0;
     let mut files: Vec<PathBuf> = Vec::new();
     while i < args.len() {

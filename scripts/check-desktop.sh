@@ -1926,6 +1926,11 @@ if hayato capture --tab scan --rows 2>/dev/null | grep -q '^scan:ocr	'; then
 else
 	fail "hayato capture --tab scan --rows did not list scan:ocr (R24)"
 fi
+if hayato share --tab phone --rows 2>/dev/null | grep -q '^phone	Overview'; then
+	ok "Share hub exposes headless --tab phone --rows"
+else
+	fail "hayato share --tab phone --rows did not list phone Overview (R25)"
+fi
 
 # A root-menu row cannot lack an action any more - it is an enum in the table
 # (spec 007), and a test refuses one without a program - but the program it

@@ -143,7 +143,7 @@ impl ShareScreen {
         Ok(screen)
     }
 
-    #[cfg(test)]
+    #[doc(hidden)]
     pub fn for_test(payload: SharePayload) -> Self {
         let (badge, badge_role, summary_title, summary_meta) = describe_payload(&payload);
         let mut screen = Self {

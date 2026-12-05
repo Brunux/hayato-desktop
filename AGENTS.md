@@ -621,6 +621,15 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
     Standalone aliases (`hayato menu record|camera|lens|colour`) remain valid;
     `CaptureScreen` keeps only Snapshot + Library (+ active recording stop) so OCR/QR
     and Record are never duplicated (`tests/capture.rs`, `11-capture.md`).
+37. **Share hub owns Send, Receive, Phone, and QR with zero-daemon teardown**:
+    `ShareHubScreen` (`hayato share [--tab send|receive|phone|qr]`) unifies
+    `ShareScreen` (`Send`, `Receive`), `ConnectScreen` (`Phone`), and `QrScreen`
+    (`QR`) behind one `ShareTab` enum (`Ctrl+1..4`, `Ctrl+PgDn/PgUp`, `F23`,
+    clickable pills). Listeners (`ShareServer`, `PeerScanner`, `ConnectServer`)
+    are created lazily only for the active tab and dropped immediately when
+    leaving `Send`, `Receive`, or an idle `Phone` tab (`ConnectScreen::is_session_live`
+    keeps an active transfer/pairing alive until completion or close;
+    `tests/share_hub.rs`, `12-share.md`).
 
 ## Developer Profile Export
 - `hayato-profile export --include-home` streams the whole home through tar. The single
@@ -793,7 +802,7 @@ Add a probe when a new state is introduced.
 ## Feature Witnesses
 Every user-facing change ships with:
 1. Automated test(s) in `rust/crates/*/tests/` and/or a probe in `scripts/check-desktop.sh`.
-2. User documentation in `uis/sway/files/usr/share/doc/hayato/` (`01`–`11`).
+2. User documentation in `uis/sway/files/usr/share/doc/hayato/` (`01`–`12`).
 3. A note in this file when adding or altering an architectural contract.
 
 ## Tests

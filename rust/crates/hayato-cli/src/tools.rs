@@ -580,7 +580,7 @@ pub const HUB_TABS: &[DeepLink] = &[
         home: "Share",
         keywords: &["share", "send", "localsend", "lan", "hayato-share"],
         glyph: Glyph::Qr,
-        action: hayato(&[Arg::Lit("share")]),
+        action: hayato(&[Arg::Lit("share"), Arg::Lit("--tab"), Arg::Lit("send")]),
     },
     DeepLink {
         key: "share:receive",
@@ -588,7 +588,7 @@ pub const HUB_TABS: &[DeepLink] = &[
         home: "Share",
         keywords: &["drop", "receive", "upload", "hayato-drop"],
         glyph: Glyph::Download,
-        action: hayato(&[Arg::Lit("menu"), Arg::Lit("drop")]),
+        action: hayato(&[Arg::Lit("share"), Arg::Lit("--tab"), Arg::Lit("receive")]),
     },
     DeepLink {
         key: "share:phone",
@@ -602,7 +602,7 @@ pub const HUB_TABS: &[DeepLink] = &[
             "hayato-connect",
         ],
         glyph: Glyph::Wifi,
-        action: hayato(&[Arg::Lit("connect")]),
+        action: hayato(&[Arg::Lit("share"), Arg::Lit("--tab"), Arg::Lit("phone")]),
     },
     DeepLink {
         key: "share:qr",
@@ -610,7 +610,7 @@ pub const HUB_TABS: &[DeepLink] = &[
         home: "Share",
         keywords: &["qr", "qrcode", "wifi qr", "hayato-qr"],
         glyph: Glyph::Qr,
-        action: hayato(&[Arg::Lit("menu"), Arg::Lit("qr")]),
+        action: hayato(&[Arg::Lit("share"), Arg::Lit("--tab"), Arg::Lit("qr")]),
     },
     // Agents hub
     DeepLink {

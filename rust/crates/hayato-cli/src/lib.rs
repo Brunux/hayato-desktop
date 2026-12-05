@@ -520,6 +520,15 @@ fn query(resolved: &Resolved) -> Option<i32> {
         ("menu lens", []) => Some(system::lens::capture_and_launch(false)),
         ("menu lens", ["--detach"]) => Some(system::lens::detach_capture()),
         ("menu lens", ["--after-menu"]) => Some(system::lens::capture_and_launch(true)),
+        ("share", _) if resolved.args.iter().any(|a| a == "--rows" || a == "rows") => {
+            let tab = system::share_hub::parse_tab_arg(&resolved.args)
+                .unwrap_or(system::share_hub::ShareTab::Send);
+            let mut out = io::stdout();
+            for label in system::share_hub::rows(tab) {
+                let _ = writeln!(out, "{}\t{label}", tab.slug());
+            }
+            Some(EXIT_OK)
+        }
         ("share", _) => system::share::try_capture_stdin(&resolved.args),
         ("connect", _) => system::connect::try_query(&resolved.args),
         ("sysmon", ["--bar"] | ["bar"]) => {
@@ -710,7 +719,7 @@ fn execute(
         "menu qr" => system::qr::menu_with_args(&resolved.args, terminal, design),
         "menu lens" => system::lens::menu(&resolved.args, terminal, design),
         "menu drop" => system::drop::menu(&resolved.args, terminal, design),
-        "share" => system::share::menu(&resolved.args, terminal, design),
+        "share" => system::share_hub::menu(&resolved.args, terminal, design),
         "connect" => system::connect::menu(&resolved.args, terminal, design),
         "menu remind" => system::remind::menu(terminal, design),
         "menu calc" => system::calc::menu(terminal, design),
