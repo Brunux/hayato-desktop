@@ -533,7 +533,7 @@ pub const HUB_TABS: &[DeepLink] = &[
         home: "Capture",
         keywords: &["capture", "screenshot", "area", "window", "annotate"],
         glyph: Glyph::Capture,
-        action: hayato(&[Arg::Lit("menu"), Arg::Lit("capture")]),
+        action: hayato(&[Arg::Lit("capture"), Arg::Lit("--tab"), Arg::Lit("shot")]),
     },
     DeepLink {
         key: "capture:record",
@@ -547,7 +547,7 @@ pub const HUB_TABS: &[DeepLink] = &[
             "hayato-studio",
         ],
         glyph: Glyph::Video,
-        action: hayato(&[Arg::Lit("menu"), Arg::Lit("studio")]),
+        action: hayato(&[Arg::Lit("capture"), Arg::Lit("--tab"), Arg::Lit("record")]),
     },
     DeepLink {
         key: "capture:camera",
@@ -555,7 +555,7 @@ pub const HUB_TABS: &[DeepLink] = &[
         home: "Capture",
         keywords: &["camera", "webcam", "photo", "hayato-camera"],
         glyph: Glyph::Camera,
-        action: session("hayato-camera"),
+        action: hayato(&[Arg::Lit("capture"), Arg::Lit("--tab"), Arg::Lit("camera")]),
     },
     DeepLink {
         key: "capture:scan",
@@ -563,7 +563,7 @@ pub const HUB_TABS: &[DeepLink] = &[
         home: "Capture",
         keywords: &["lens", "ocr", "qr", "translate", "hayato-lens"],
         glyph: Glyph::Eye,
-        action: hayato(&[Arg::Lit("menu"), Arg::Lit("lens"), Arg::Lit("--detach")]),
+        action: hayato(&[Arg::Lit("capture"), Arg::Lit("--tab"), Arg::Lit("scan")]),
     },
     DeepLink {
         key: "capture:colour",
@@ -571,7 +571,7 @@ pub const HUB_TABS: &[DeepLink] = &[
         home: "Capture",
         keywords: &["colour", "color", "picker", "hex", "hayato-color"],
         glyph: Glyph::Brush,
-        action: hayato(&[Arg::Lit("menu"), Arg::Lit("colour")]),
+        action: hayato(&[Arg::Lit("capture"), Arg::Lit("--tab"), Arg::Lit("colour")]),
     },
     // Share hub
     DeepLink {

@@ -1921,6 +1921,11 @@ if [ -r /usr/share/doc/hayato/06-troubleshooting.md ]; then
 		ok "06-troubleshooting.md carries the canonical renamed-tools table" ||
 		fail "06-troubleshooting.md is missing the canonical renamed-tools table (R22)"
 fi
+if hayato capture --tab scan --rows 2>/dev/null | grep -q '^scan:ocr	'; then
+	ok "Capture hub exposes headless --tab scan --rows"
+else
+	fail "hayato capture --tab scan --rows did not list scan:ocr (R24)"
+fi
 
 # A root-menu row cannot lack an action any more - it is an enum in the table
 # (spec 007), and a test refuses one without a program - but the program it

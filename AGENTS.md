@@ -612,6 +612,15 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
     (`hayato menu help [--tab manual|keys|tour|about]`, aliases `menu learn`/`keys`/
     `about`/`welcome --briefing`) unifies Manual, Keys, Tour, and About behind one
     `HelpTab` enum with `Ctrl+1..4`, `Ctrl+PgDn/PgUp`, `F23`, and clickable pills.
+36. **Capture hub owns Shot, Record, Camera, Scan, and Colour**: `CaptureHubScreen`
+    (`hayato capture [--tab shot|record|camera|scan|colour]`, alias `hayato menu capture`)
+    unifies screenshot (`CaptureScreen`), screen recording (`StudioScreen::Screen`),
+    camera (`StudioScreen::Photo`), OCR/QR scanning (`ScanTabScreen`, delegating to
+    `lens` subcommands), and colour picker (`ColourScreen`) behind one `CaptureTab`
+    enum with `Ctrl+1..5`, `Ctrl+PgDn/PgUp`, `F23`, and clickable tab pills.
+    Standalone aliases (`hayato menu record|camera|lens|colour`) remain valid;
+    `CaptureScreen` keeps only Snapshot + Library (+ active recording stop) so OCR/QR
+    and Record are never duplicated (`tests/capture.rs`, `11-capture.md`).
 
 ## Developer Profile Export
 - `hayato-profile export --include-home` streams the whole home through tar. The single
@@ -784,7 +793,7 @@ Add a probe when a new state is introduced.
 ## Feature Witnesses
 Every user-facing change ships with:
 1. Automated test(s) in `rust/crates/*/tests/` and/or a probe in `scripts/check-desktop.sh`.
-2. User documentation in `uis/sway/files/usr/share/doc/hayato/` (`01`–`10`).
+2. User documentation in `uis/sway/files/usr/share/doc/hayato/` (`01`–`11`).
 3. A note in this file when adding or altering an architectural contract.
 
 ## Tests

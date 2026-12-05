@@ -304,6 +304,14 @@ fn query(resolved: &Resolved) -> Option<i32> {
             }
             Some(EXIT_OK)
         }
+        ("capture", _) | ("menu capture", _) if args.contains(&"--rows") => {
+            let tab = system::capture_hub::parse_tab_arg(&resolved.args);
+            let mut out = io::stdout();
+            for (key, label, detail) in system::capture_hub::rows(tab) {
+                let _ = writeln!(out, "{key}\t{label}\t{detail}");
+            }
+            Some(EXIT_OK)
+        }
         ("menu games", ["--rows"]) => {
             for row in system::games::rows() {
                 println!("{row}");
@@ -697,7 +705,7 @@ fn execute(
         "menu notify" => system::notify::menu(terminal, design),
         "menu clip" => system::clip::menu(terminal, design),
         "menu emoji" => system::emoji::menu(terminal, design),
-        "menu capture" => system::capture::menu(terminal, design),
+        "capture" | "menu capture" => system::capture_hub::menu(&resolved.args, terminal, design),
         "menu studio" => system::studio::menu(&resolved.args, terminal, design),
         "menu qr" => system::qr::menu_with_args(&resolved.args, terminal, design),
         "menu lens" => system::lens::menu(&resolved.args, terminal, design),

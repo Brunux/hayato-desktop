@@ -94,6 +94,7 @@ pub mod audio;
 pub mod bluetooth;
 pub mod calc;
 pub mod capture;
+pub mod capture_hub;
 pub mod clean;
 pub mod clip;
 pub mod colour;

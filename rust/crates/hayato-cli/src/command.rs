@@ -393,6 +393,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         installed: &["hayato-emoji"],
     },
     CommandSpec {
+        // Capture hub: Shot, Record, Camera, Scan, Colour (R24).
+        path: "capture",
+        summary: "Capture hub: Shot, Record, Camera, Scan, Colour (R24)",
+        shape: Shape::Pick,
+        symlinks: &[],
+        installed: &[],
+    },
+    CommandSpec {
         // Capture: screenshots, OCR, QR, recording (spec 011).
         path: "menu capture",
         summary: "screenshot, annotate, OCR, QR, record (spec 011)",

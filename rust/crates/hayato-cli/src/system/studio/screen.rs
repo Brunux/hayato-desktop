@@ -99,7 +99,7 @@ impl StudioScreen {
         s
     }
 
-    #[cfg(test)]
+    #[doc(hidden)]
     pub fn for_test(mode: StudioMode) -> Self {
         let mut s = Self {
             mode,
