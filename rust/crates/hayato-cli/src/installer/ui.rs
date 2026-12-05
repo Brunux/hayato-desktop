@@ -2782,7 +2782,19 @@ impl InstallerScreen {
             );
             y += 1;
         }
-        y += if compact { 1 } else { 3 };
+        if !compact && y + 3 < card.bottom() {
+            y += 1;
+            put_trunc(
+                buf,
+                card.x + 4,
+                y,
+                "First boot: the Setup Assistant will greet you to connect Wi-Fi, pick a theme & enable the firewall.",
+                card.width.saturating_sub(8),
+                design.style(TextStyle::Dim),
+            );
+            y += 1;
+        }
+        y += if compact { 1 } else { 2 };
         let btn_y = y.min(card.bottom().saturating_sub(1));
 
         let reboot_style = if self.complete_focus == CompleteFocus::Reboot {

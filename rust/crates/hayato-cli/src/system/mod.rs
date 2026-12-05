@@ -123,6 +123,7 @@ pub mod kill;
 pub mod layout;
 pub mod learn;
 pub mod lens;
+pub mod live_welcome;
 pub mod locale;
 pub mod manual;
 pub mod media;

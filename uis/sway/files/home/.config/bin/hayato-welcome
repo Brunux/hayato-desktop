@@ -73,9 +73,9 @@ fi
 command -v foot >/dev/null 2>&1 || exit 0
 
 mkdir -p "$marker_dir"
-# Launch the System Tour (`hayato menu welcome --briefing`) on live SD/USB media
-# (no `/etc/hayato/installation`) and the Personal Setup Assistant
-# (`hayato menu setup`) on the first boot of an installed system.
+# Launch the interactive Live Welcome cockpit (`hayato menu welcome --live`) on
+# live SD/USB media (no `/etc/hayato/installation`) and the Personal Setup
+# Assistant (`hayato menu setup`) on the first boot of an installed system.
 # Falls back to the plain-ASCII pager if `hayato` is not yet installed.
 # HAYATO_UI=1 tells `hayato` this `foot` window IS the UI so it runs inline
 # and blocks until the user closes it instead of spawning a second `foot` and
@@ -92,7 +92,7 @@ if foot --app-id=hayato-welcome --title="$welcome_title" \
 		if [ "$2" = installed ]; then
 			exec env HAYATO_UI=1 hayato menu setup
 		else
-			exec env HAYATO_UI=1 hayato menu welcome --briefing
+			exec env HAYATO_UI=1 hayato menu welcome --live
 		fi
 	else
 		"$1" --print

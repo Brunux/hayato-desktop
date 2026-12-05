@@ -779,7 +779,9 @@ fn execute(
         "menu greeter" => greeter::settings::menu(terminal, design),
         "menu setup" => system::setup::menu(&resolved.args, terminal, design),
         "menu welcome" => {
-            if resolved.args.iter().any(|a| a == "--briefing") {
+            if resolved.args.iter().any(|a| a == "--live") {
+                system::live_welcome::menu(terminal, design)
+            } else if resolved.args.iter().any(|a| a == "--briefing") {
                 system::help::menu_tab(system::help::HelpTab::Tour, terminal, design)
             } else {
                 system::setup::menu(&resolved.args, terminal, design)

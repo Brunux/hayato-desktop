@@ -11,32 +11,34 @@ targets. On **Hayato** and **Kukui**, hardware support comes from our tuned
 ARM64 targets, Debian's packaged `linux-image-arm64` drives the hardware and Debian
 supplies everything above the kernel.
 
-## The Personal Setup Assistant
+## Live Welcome & Personal Setup Assistant
 
-On a live SD/USB boot (no `/etc/hayato/installation`), `hayato-welcome` opens the **System Tour** (`hayato menu welcome --briefing`, `Help · Tour`) so you can explore Hayato and run the installer. On the first boot of an installed system (`/etc/hayato/installation` present), `hayato-welcome` opens the **Personal Setup Assistant** (`hayato menu setup`, also reachable via `hayato menu welcome`, **Settings → System → Setup Assistant**, or the command palette). Every step is **optional, recoverable, and resumable** — close it anytime with `Esc` and pick up where you left off later. Progress is stored in `~/.local/state/hayato/setup.json` keyed to `/etc/machine-id` and `/etc/hayato/installation`.
+On a live SD/USB boot (no `/etc/hayato/installation`), `hayato-welcome` opens the interactive **Live Welcome** cockpit (`hayato menu welcome --live`): a cyber-decode `Hayato_` + Golden Eagle hero, live CPU/RAM HUD, live 17-theme morphing (`t` / `T` with `tachyonfx` palette wipe), glitch Easter egg (`x` or click the eagle), and 1-key launches into **Install Hayato** (`Enter`), **Local AI Console** (`c`), **Games Shelf** (`g`), **Setup Live Session** (`s`), or **Help & Manual** (`h`). On the first boot of an installed system (`/etc/hayato/installation` present), `hayato-welcome` opens the **Personal Setup Assistant** (`hayato menu setup`, also reachable via `hayato menu welcome`, **Settings → System → Setup Assistant**, or the command palette). Every step is **optional, recoverable, and resumable** — close it anytime with `Esc` and pick up where you left off later. Progress is stored in `~/.local/state/hayato/setup.json` keyed to `/etc/machine-id` and `/etc/hayato/installation`.
 
 | Step | What you can configure |
 |---|---|
-| **1. Welcome** | Machine identification, install provenance (fresh install vs. pre-built image), and a live "Ready vs. Needs Attention" checklist |
-| **2. Security** | Change account password (`chpasswd`), default-password risk check, disk encryption status, UFW firewall toggle, SSH/VNC remote access, and idle lock |
-| **3. Connectivity** | Wi-Fi networks, Bluetooth devices, DNS resolvers, and VPN (`nmtui`) |
-| **4. Personalization** | Live Theme & Wallpaper picker, timezone/NTP, language & locale, keyboard layout, and touchpad preferences |
+| **1. Welcome** | Machine identification, install provenance, quick Theme & Local AI Console (`Alt+\``) launches, and a live "Ready vs. Needs Attention" checklist |
+| **2. Security** | Change account password (`chpasswd`), `/etc/hayato/default-password` risk check (with Cancel-first guard on Finish), disk encryption status, UFW firewall toggle, SSH/VNC remote access, and idle lock |
+| **3. Connectivity** | Wi-Fi networks, Bluetooth devices, DNS resolvers, and VPN (WireGuard / OpenVPN) |
+| **4. Personalization** | Live 17-Theme & Wallpaper picker, timezone/NTP, language & locale, keyboard layout, and touchpad preferences |
 | **5. Hardware** | Speaker stereo chime test, 3 s microphone record + playback test, webcam preview, touchscreen tap verification, external display, and audio mixer |
-| **6. Software** | Curated capability bundles (Office, Media & Creative, Developer Toolkit, Games & Emulation, Offline AI & Voice Models) with `dpkg` detection, APT browser, and default apps |
+| **6. Software** | Curated capability bundles (Office, Media & Creative, Developer Toolkit, Terminal & Media Utils, Offline AI & Voice Models) with `dpkg` detection, Software Catalog & Updates, and default apps |
 | **7. Privacy** | Local-only vs. Cloud AI posture, clipboard history toggle & wipe, default microphone mute, USB auto-mount, and notification / DND settings |
 | **8. Protection** | Encrypted profile backup (`hayato-profile`), full bare-metal system image backup (`backup-system.sh`), boot-type recovery guidance, auxiliary swap, and free space cleanup |
 
 Useful navigation & CLI flags:
 
-* **Steps & Actions:** On wide screens, `Left`/`h` focuses the left step rail and `Right`/`l` (or `Enter` on the rail) returns focus to the right action list, with `Up`/`Down`/`j`/`k`/`Ctrl+P`/`Ctrl+N` moving whichever pane is focused. On compact screens, `Left`/`Right` switch the top step chips directly. From either pane, `Tab`/`]` advances (wrapping 8→1), `Shift+Tab`/`[` goes back (1→8), and `1`–`8` (or `Ctrl+1`–`Ctrl+8`) jumps directly; `Enter`/`Space` runs the selected action; `d` marks the step done, `s` skips it, `f` finishes first-run setup, and `Esc` pauses without losing progress (`q` is reserved for closing external previews such as the camera window).
+* **Steps & Actions:** On wide screens, `Left`/`h` focuses the left step rail and `Right`/`l` (or `Enter` on the rail) returns focus to the right action list, with `Up`/`Down`/`j`/`k`/`Ctrl+P`/`Ctrl+N` moving whichever pane is focused. On compact screens, `Left`/`Right` switch the top step chips directly. From either pane, `Tab`/`]`/`Ctrl+PageDown` (gamepad `F23`) advances (wrapping 8→1), `Shift+Tab`/`[`/`Ctrl+PageUp` goes back (1→8), and `1`–`8` (or `Ctrl+1`–`Ctrl+8`) jumps directly; `Enter`/`Space` runs the selected action; `d` marks the step done, `s` skips it, `f` finishes first-run setup, and `Esc` pauses without losing progress (`q` is reserved for closing external previews such as the camera window).
+* `hayato menu welcome --live` — open the interactive Live Welcome cockpit directly.
 * `hayato menu setup --step <name>` — jump straight to a step (`welcome`, `security`, `connectivity`, `personalization`, `hardware`, `software`, `privacy`, `protection`).
 * `hayato menu setup --status` — print a one-line progress summary (`X/8 steps done`).
-* `hayato menu welcome --briefing` — open the classic 4-tab Mission Briefing reference card.
+* `hayato menu welcome --briefing` — open the 4-tab Mission Briefing reference card (`Help · Tour`).
 
 ## The first five minutes
 
-* Log in with the user account the image was built with (`brunux` by default,
-  password `debian`). Change the password now: `passwd`.
+* Log in with the live user account (`brunux` by default — no password, just
+  press **Enter**). The installer asks you to set your own password when
+  installing to disk, or run `passwd` anytime.
 * On the live image `sudo` does not ask for a password. An installed system
   does: Hayato windows ask once in their own **Admin password** card, and a
   terminal asks the usual way (see *Administrator password* in the System

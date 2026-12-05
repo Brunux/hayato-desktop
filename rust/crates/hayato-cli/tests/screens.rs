@@ -609,3 +609,11 @@ fn the_agent_console_renders_at_both_grids() {
         Box::new(AgentConsoleScreen::for_snapshot())
     });
 }
+
+#[test]
+fn the_live_welcome_renders_at_both_grids() {
+    use hayato_cli::system::live_welcome::LiveWelcomeScreen;
+    golden("live-welcome", || {
+        Box::new(LiveWelcomeScreen::for_snapshot())
+    });
+}

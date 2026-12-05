@@ -1,17 +1,17 @@
 Hayato · Setup                                                                  
 ────────────────────────────────────────────────────────────────────────────────
-╭ Step 1/8: Welcome · 0/8 ready ───────────────────────────────────────────────╮
+╭ Step 1/8: Welcome · 0/8 done ────────────────────────────────────────────────╮
 │   1○Wel   2!Sec   3●Net   4○Thm   5○HW   6○App   7○Prv   8○Saf               │
 │  Identify this machine & see what needs attention                            │
 │  Lenovo IdeaPad Duet 3 (google-asurada) (hayato) · Linux 6.12.0-arm64 · 3.…  │
 │  Provisioning: Pre-built Release Image · Boot: depthcharge · Hayato x.y.z    │
 │  Every step is optional & resumable. Press Tab for next, or Enter to run a…  │
 │                                                                              │
-│  ▍   Continue to Security (Step 2)  recommended first step                  │
-│      Open Interactive Learn Manual  shortcuts, gestures & Hayato tools      │
+│  ▍   Continue to Security (Step 2)  attention: change default password & …  │
+│      Pick Theme & Wallpaper  active: Tokyo Night (17 built-in themes)       │
+│      Try Local AI Console (Alt+`)  drop-down local AI console (0.8B downl…  │
+│      Open Help & Manual  shortcuts, studios & 12-chapter guide              │
 │      Finish & Enter Desktop  dismiss first-run (reopen anytime in Setting…  │
-│                                                                              │
-│                                                                              │
 │                                                                              │
 │                                                                              │
 │                                                                              │

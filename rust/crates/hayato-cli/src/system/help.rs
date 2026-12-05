@@ -408,5 +408,20 @@ pub fn menu_tab(
     design: &Design,
 ) -> Result<i32, crate::Failure> {
     let mut screen = HelpScreen::new(tab, design.clone());
-    crate::run_screen(terminal, design, "Help", &mut screen)
+    let code = crate::run_screen(terminal, design, "Help", &mut screen)?;
+    if let Some(action) = screen.tour.as_ref().and_then(|t| t.pending_launch) {
+        match action {
+            crate::system::welcome::LaunchAction::Learn => {
+                return menu_tab(HelpTab::Manual, terminal, design);
+            }
+            crate::system::welcome::LaunchAction::Theme => {
+                return crate::system::theme_picker::menu(terminal, design);
+            }
+            crate::system::welcome::LaunchAction::Settings => {
+                return crate::system::settings::menu(terminal, design);
+            }
+            crate::system::welcome::LaunchAction::EnterDesktop => {}
+        }
+    }
+    Ok(code)
 }

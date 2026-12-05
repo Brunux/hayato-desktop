@@ -1,0 +1,45 @@
+Hayato · Welcome                                                                                                                          LIVE · v0.8.0 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ Welcome to Hayato ─────────────────────────────────────────────────────────────────────────────────────────────────── Theme: Tokyo Night (1/17) [t] ─╮
+│                                                                                                                                                      │
+│                                              ▗▟██▙▖          █   █                     ▄                                                             │
+│                                           ▗▟███▛▀▀███▙▖      █▄▄▄█  ▀▀▀▄ █   █  ▀▀▀▄ ▀▀█▀▀ ▄▀▀▀▄                                                     │
+│                                          ▟██▛▀      ▀██▙     █   █ ▄▀▀▀█ ▀▄▄▄█ ▄▀▀▀█   █   █   █                                                     │
+│                                         ▜██▙▄  ▟██▙  ▄██▛    ▀   ▀  ▀▀▀▀  ▄▄▄▀  ▀▀▀▀    ▀▀  ▀▀▀  ▀▀▀▀                                                │
+│                                          ▀███▙██████▟██▀         :: light. fast. fun. ::                                                             │
+│                                            ▀▀████████▀▀      Keyboard-first · Zero bloat · Local AI · Yours                                          │
+│                                              ▟█▛▜█▙          [ OK ] SwayFX compositor & statusline online                                            │
+│                                             ▝▀   ▀▘          [ OK ] Internal storage: /dev/mmcblk0 (58.2 GiB eMMC)                                   │
+│                                                              [ OK ] Local AI (Qwen3.5-0.8B) ready · Games armed                                      │
+│                                                                                                                                                      │
+│  ╭ Mission dock ──────────────────────────────────────────────────────────────╮  ╭ Live cyber-HUD ────────────────────────────────────────────────╮  │
+│  │                                                                            │  │                                                                │  │
+│  │  ▍   Install Hayato to internal storage                         [Enter]   │  │  BOARD    Google Hayato (google-asurada)                       │  │
+│  │       Guided install to eMMC/NVMe (sets account, locale & boot)            │  │  KERNEL   7.2.7-mt81                                           │  │
+│  │                                                                            │  │  THEME    Theme: Tokyo Night (1/17) [t]                        │  │
+│  │      Try local AI console (Qwen3.5-0.8B)                            [c]   │  │  SESSION  Live SD/USB · user brunux (Enter)                    │  │
+│  │       Drop into the offline Quake agent terminal with voice dictation      │  │  CPU      ▂▃▄▃▆▅▄▃▂▃▄▅▃▂▃▄  14%                                │  │
+│  │                                                                            │  │  MEMORY   ▕███░░░░░░░░░░░░░▕  16% 0.6 / 3.8 GiB…               │  │
+│  │      Play built-in games shelf                                      [g]   │  │                                                                │  │
+│  │       HTML5 & retro arcade shelf — prove "light. fast. fun." now           │  │  ─ 4 magic keys ─────────────────────────────────────────────  │  │
+│  │                                                                            │  │  Alt+Space  Root menu (search everything)                      │  │
+│  │      Configure this live session                                    [s]   │  │  Alt+`      Drop-down AI console (Quake)                       │  │
+│  │       Running off SD/USB? Set password, Wi-Fi, theme & firewall            │  │  Alt+Return Terminal (foot) · Alt+Q close                      │  │
+│  │                                                                            │  │  Alt+/      Searchable keys · Alt+I scan                       │  │
+│  │      Quick tour, keys & manual                                      [h]   │  │                                                                │  │
+│  │       Browse all 12 manual chapters, studios & live keybindings            │  │                                                                │  │
+│  │                                                                            │  │                                                                │  │
+│  │                                                                            │  │                                                                │  │
+│  │                                                                            │  │                                                                │  │
+│  │                                                                            │  │                                                                │  │
+│  │                                                                            │  │                                                                │  │
+│  │                                                                            │  │                                                                │  │
+│  │                                                                            │  │                                                                │  │
+│  │                                                                            │  │                                                                │  │
+│  │                                                                            │  │                                                                │  │
+│  │                                                                            │  │  Tip: click the Golden Eagle or press [x] to replay decode.    │  │
+│  ╰────────────────────────────────────────────────────────────────────────────╯  ╰────────────────────────────────────────────────────────────────╯  │
+│                                                                                                                                                      │
+│   Enter Install Hayato   t Next theme   c AI console   g Games   s Setup live   Esc Desktop                                           [Tab] actions  │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ [↑↓]  select   [Enter]  open   [t]  theme   [c]  AI   [g]  games   [x]  glitch   [?]  keys   [Esc]  desktop                                            

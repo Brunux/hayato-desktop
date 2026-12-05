@@ -1,14 +1,16 @@
 Hayato · Setup                                                                                                                                          
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ Steps · 0/8 ready ────────────╮ ╭ Step 1/8: Welcome ─────────────────────────────────────────────────────────────────────────────────────────────────╮
+╭ Steps · 0/8 done ─────────────╮ ╭ Step 1/8: Welcome ─────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ ▎ ○ 1 Welcome                 │ │  Identify this machine & see what needs attention                                                                  │
 │   ! 2 Security                │ │  Lenovo IdeaPad Duet 3 (google-asurada) (hayato) · Linux 6.12.0-arm64 · 3.8 GiB RAM                                │
 │   ● 3 Connectivity            │ │  Provisioning: Pre-built Release Image · Boot: depthcharge · Hayato x.y.z                                          │
 │   ○ 4 Personalization         │ │  Every step is optional & resumable. Press Tab for next, or Enter to run an action.                                │
 │   ○ 5 Hardware                │ │                                                                                                                    │
-│   ○ 6 Software                │ │  ▍   Continue to Security (Step 2)  recommended first step                                                        │
-│   ○ 7 Privacy                 │ │      Open Interactive Learn Manual  shortcuts, gestures & Hayato tools                                            │
-│   ○ 8 Protection              │ │      Finish & Enter Desktop  dismiss first-run (reopen anytime in Settings)                                       │
+│   ○ 6 Software                │ │  ▍   Continue to Security (Step 2)  attention: change default password & enable firewall                          │
+│   ○ 7 Privacy                 │ │      Pick Theme & Wallpaper  active: Tokyo Night (17 built-in themes)                                             │
+│   ○ 8 Protection              │ │      Try Local AI Console (Alt+`)  drop-down local AI console (0.8B downloadable)                                 │
+│                               │ │      Open Help & Manual  shortcuts, studios & 12-chapter guide                                                    │
+│                               │ │      Finish & Enter Desktop  dismiss first-run (reopen anytime in Settings)                                       │
 │                               │ │                                                                                                                    │
 │                               │ │                                                                                                                    │
 │                               │ │                                                                                                                    │
@@ -35,11 +37,9 @@ Hayato · Setup
 │                               │ │                                                                                                                    │
 │                               │ │                                                                                                                    │
 │                               │ │                                                                                                                    │
-│                               │ │                                                                                                                    │
-│                               │ │                                                                                                                    │
-│                               │ │                                                                                                                    │
-│                               │ │                                                                                                                    │
-│                               │ │                                                                                                                    │
+│  ● 1 ready  ! 1 warn          │ │                                                                                                                    │
+│  – 0 skipped                  │ │                                                                                                                    │
+│  Esc pause · f finish         │ │                                                                                                                    │
 │                               │ │                                                                                                                    │
 ╰───────────────────────────────╯ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  [Enter]  run   [Tab]  step   [d]  done   [s]  skip   [f]  finish   [Esc]  pause                                                                        

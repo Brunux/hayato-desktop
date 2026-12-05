@@ -308,7 +308,7 @@ impl SetupState {
         if done + skipped == total {
             format!("{done}/{total} configured")
         } else {
-            format!("{done}/{total} ready")
+            format!("{done}/{total} done")
         }
     }
 }

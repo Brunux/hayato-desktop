@@ -160,7 +160,7 @@ impl SetupSnapshot {
 
         s.username = std::env::var("USER").unwrap_or_else(|_| "brunux".to_string());
         s.default_password_risk =
-            !installed_fresh && !state.password_verified && s.username == "brunux";
+            !state.password_verified && crate::system::ssh::default_password_set();
         let home = home_dir();
         s.ssh_keys_count = fs::read_to_string(home.join(".ssh/authorized_keys"))
             .map(|t| {

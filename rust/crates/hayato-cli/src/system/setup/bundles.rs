@@ -45,11 +45,11 @@ pub const BUNDLES: &[CapabilityBundle] = &[
         action: BundleAction::Apt(&["git", "python3", "build-essential", "podman", "tmux"]),
     },
     CapabilityBundle {
-        id: "games",
-        name: "Games & Emulation",
-        summary: "RetroArch + classic console cores",
-        est_mb: 160,
-        action: BundleAction::Apt(&["retroarch"]),
+        id: "media-tools",
+        name: "Terminal & Media Utils",
+        summary: "ffmpeg, jq & imagemagick (Hayato games & retro cores are built-in)",
+        est_mb: 95,
+        action: BundleAction::Apt(&["ffmpeg", "jq", "imagemagick"]),
     },
     CapabilityBundle {
         id: "local-ai",
@@ -191,11 +191,13 @@ mod tests {
     #[test]
     fn probes_partial_and_complete_bundles() {
         let mut installed = HashSet::new();
-        installed.insert("retroarch".to_string());
+        installed.insert("ffmpeg".to_string());
+        installed.insert("jq".to_string());
+        installed.insert("imagemagick".to_string());
         installed.insert("git".to_string());
         let statuses = probe_all(&installed, true, false);
-        let games = statuses.iter().find(|s| s.id == "games").unwrap();
-        assert!(games.is_complete());
+        let media = statuses.iter().find(|s| s.id == "media-tools").unwrap();
+        assert!(media.is_complete());
         let dev = statuses.iter().find(|s| s.id == "dev").unwrap();
         assert_eq!(dev.label(), "Partial (1/5)");
         let ai = statuses.iter().find(|s| s.id == "local-ai").unwrap();
@@ -204,8 +206,10 @@ mod tests {
 
     #[test]
     fn builds_batched_install_script() {
-        let script = build_install_script(&["games", "local-ai"]).unwrap();
-        assert!(script.contains("apt-get install -y --no-install-recommends retroarch"));
+        let script = build_install_script(&["media-tools", "local-ai"]).unwrap();
+        assert!(
+            script.contains("apt-get install -y --no-install-recommends ffmpeg jq imagemagick")
+        );
         assert!(script.contains("hayato-model"));
     }
 }

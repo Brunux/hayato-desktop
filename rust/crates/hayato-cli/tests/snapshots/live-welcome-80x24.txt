@@ -1,0 +1,24 @@
+Hayato · Welcome                                                  LIVE · v0.8.0 
+────────────────────────────────────────────────────────────────────────────────
+╭ > Hayato _  :: light. fast. fun. :: ───────── Theme: Tokyo Night (1/17) [t] ─╮
+│   ▝▜█▛▘  Google Hayato (google-asurada) · 7.2.7-mt81 · CPU ▂▃▄▃▆▅▄▃ 14%      │
+│   ▗▄█▄▖  Live SD/USB (brunux · Enter) · RAM 0.6 / 3.8 GiB + zram · /dev/mm…  │
+│                                                                              │
+│  ▍   Install Hayato to internal storage                           [Enter]   │
+│      Try local AI console (Qwen3.5-0.8B)                              [c]   │
+│      Play built-in games shelf                                        [g]   │
+│      Configure this live session                                      [s]   │
+│      Quick tour, keys & manual                                        [h]   │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│  Keys: Alt+Space Menu · Alt+` AI · Alt+Return Term · Alt+/ Keys              │
+│    Install   t Theme   c AI   g Games   Esc Desk              [Tab] actions  │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ [↑↓]  select   [Enter]  open   [t]  theme   [c]  AI   [g]  games[Esc]  desktop 

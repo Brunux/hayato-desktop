@@ -62,6 +62,7 @@ pub enum DelegateAction {
     OpenClean,
     ChangePassword,
     OpenVpn,
+    OpenAiConsole,
     InstallBundles(Vec<&'static str>),
     SystemBackup(PathBuf),
 }
@@ -86,10 +87,10 @@ enum RowAction {
     FinishSetup,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SetupPhase {
     Probing,
     Interactive,
+    ConfirmFinish(hayato_ui::widgets::Confirm),
 }
 
 enum SetupJobMsg {
@@ -256,6 +257,35 @@ impl SetupScreen {
         self.rebuild_rows();
     }
 
+    pub fn start_async_probe(&mut self) {
+        if self.silent_test {
+            return;
+        }
+        let state_copy = self.state.clone();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(SetupSnapshot::collect(&state_copy));
+        });
+        self.probe_rx = Some(rx);
+        self.phase = SetupPhase::Probing;
+    }
+
+    fn request_finish(&mut self) -> Outcome {
+        if self.snap.default_password_risk {
+            let confirm = hayato_ui::widgets::Confirm::new(
+                "Finish without a password?",
+                "This account still uses the live passwordless login. You can set a password now in Step 2 (Security) or finish anyway.",
+            )
+            .with_options(&["Go back", "Finish anyway"])
+            .destructive(true);
+            self.phase = SetupPhase::ConfirmFinish(confirm);
+            return Outcome::Consumed;
+        }
+        self.state.dismissed_first_run = true;
+        self.save_state();
+        Outcome::Done(hayato_ui::app::exit::OK)
+    }
+
     fn poll_probes(&mut self) -> bool {
         let mut changed = false;
         if let Some(rx) = &self.probe_rx {
@@ -347,13 +377,35 @@ impl SetupScreen {
             StepId::Welcome => {
                 push(
                     "Continue to Security (Step 2)".to_string(),
-                    "recommended first step".to_string(),
+                    if self.snap.default_password_risk {
+                        "attention: change default password & enable firewall".to_string()
+                    } else if !self.snap.ufw_active {
+                        "recommended: review firewall & SSH".to_string()
+                    } else {
+                        "recommended first step".to_string()
+                    },
                     Glyph::Next,
                     RowAction::NextStep,
                 );
                 push(
-                    "Open Interactive Learn Manual".to_string(),
-                    "shortcuts, gestures & Hayato tools".to_string(),
+                    "Pick Theme & Wallpaper".to_string(),
+                    format!("active: {} (17 built-in themes)", self.snap.theme_name),
+                    Glyph::Palette,
+                    RowAction::Delegate(DelegateAction::OpenThemePicker),
+                );
+                push(
+                    "Try Local AI Console (Alt+`)".to_string(),
+                    if self.snap.local_llm_present {
+                        "Qwen3.5-0.8B ready · offline chat, MCP & voice".to_string()
+                    } else {
+                        "drop-down local AI console (0.8B downloadable)".to_string()
+                    },
+                    Glyph::Terminal,
+                    RowAction::Delegate(DelegateAction::OpenAiConsole),
+                );
+                push(
+                    "Open Help & Manual".to_string(),
+                    "shortcuts, studios & 12-chapter guide".to_string(),
                     Glyph::Book,
                     RowAction::Delegate(DelegateAction::OpenLearn),
                 );
@@ -603,8 +655,8 @@ impl SetupScreen {
                     RowAction::InstallSelectedBundles,
                 );
                 push(
-                    "Browse All Debian Packages".to_string(),
-                    "search & install via APT".to_string(),
+                    "Open Software Catalog & Updates".to_string(),
+                    "curated apps, installed packages & APT updates".to_string(),
                     Glyph::Search,
                     RowAction::Delegate(DelegateAction::OpenPkg),
                 );
@@ -888,11 +940,11 @@ impl SetupScreen {
                     });
             }
             RowAction::FinishSetup => {
-                self.state.dismissed_first_run = true;
-                self.state
-                    .mark(self.step, StepStatus::Done, StepSource::User);
-                self.save_state();
-                return Outcome::Done(hayato_ui::app::exit::OK);
+                if !self.snap.default_password_risk {
+                    self.state
+                        .mark(self.step, StepStatus::Done, StepSource::User);
+                }
+                return self.request_finish();
             }
         }
         Outcome::Consumed
@@ -1137,6 +1189,7 @@ impl Screen for SetupScreen {
         Some(match self.phase {
             SetupPhase::Probing => "probing",
             SetupPhase::Interactive => "interactive",
+            SetupPhase::ConfirmFinish(_) => "confirm-finish",
         })
     }
 
@@ -1150,6 +1203,10 @@ impl Screen for SetupScreen {
 
     fn draw(&mut self, ctx: &mut BodyCtx) {
         self.poll_probes();
+        if let SetupPhase::ConfirmFinish(confirm) = &mut self.phase {
+            confirm.render(ctx.area, ctx.buf, ctx.design);
+            return;
+        }
         let summary = self.summary_lines();
         let Some(layout) = self.compute_layout(
             ctx.area,
@@ -1213,6 +1270,48 @@ impl Screen for SetupScreen {
                     &format!("{} {}", i + 1, step.title()),
                     rect.width.saturating_sub(4),
                     text_style,
+                );
+            }
+            if rail.height >= 16 {
+                let mut ready_n = 0usize;
+                let mut attn_n = 0usize;
+                let mut skip_n = 0usize;
+                for step in StepId::ALL {
+                    match self.state.status(step) {
+                        StepStatus::Done => ready_n += 1,
+                        StepStatus::Skipped => skip_n += 1,
+                        StepStatus::Pending => match step_health(step, &self.snap, &self.state) {
+                            StepHealth::Ready => ready_n += 1,
+                            StepHealth::Attention => attn_n += 1,
+                            StepHealth::Pending => {}
+                        },
+                    }
+                }
+                let ly = rail.y + rail.height.saturating_sub(4);
+                let dim = ctx.design.style(TextStyle::Dim);
+                put_trunc(
+                    ctx.buf,
+                    rail.x + 1,
+                    ly,
+                    &format!("● {ready_n} ready  ! {attn_n} warn"),
+                    rail.width.saturating_sub(2),
+                    dim,
+                );
+                put_trunc(
+                    ctx.buf,
+                    rail.x + 1,
+                    ly + 1,
+                    &format!("– {skip_n} skipped"),
+                    rail.width.saturating_sub(2),
+                    dim,
+                );
+                put_trunc(
+                    ctx.buf,
+                    rail.x + 1,
+                    ly + 2,
+                    "Esc pause · f finish",
+                    rail.width.saturating_sub(2),
+                    dim,
                 );
             }
             *self.step_hits.borrow_mut() = layout.rail_hits.clone();
@@ -1406,6 +1505,23 @@ impl Screen for SetupScreen {
         if key.kind != KeyEventKind::Press {
             return Outcome::Continue;
         }
+        if let SetupPhase::ConfirmFinish(confirm) = &mut self.phase {
+            match confirm.handle(key) {
+                hayato_ui::widgets::ConfirmAction::Chosen(1) => {
+                    self.phase = SetupPhase::Interactive;
+                    self.state.dismissed_first_run = true;
+                    self.save_state();
+                    return Outcome::Done(hayato_ui::app::exit::OK);
+                }
+                hayato_ui::widgets::ConfirmAction::Chosen(_)
+                | hayato_ui::widgets::ConfirmAction::Cancelled => {
+                    self.phase = SetupPhase::Interactive;
+                    self.go_step(StepId::Security);
+                    return Outcome::Consumed;
+                }
+                hayato_ui::widgets::ConfirmAction::None => return Outcome::Consumed,
+            }
+        }
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
@@ -1422,6 +1538,14 @@ impl Screen for SetupScreen {
                 Outcome::Consumed
             }
             KeyCode::Tab if !ctrl && !alt && shift => {
+                self.go_step(self.step.prev_wrap());
+                Outcome::Consumed
+            }
+            KeyCode::PageDown if ctrl && !alt => {
+                self.go_step(self.step.next_wrap());
+                Outcome::Consumed
+            }
+            KeyCode::PageUp if ctrl && !alt => {
                 self.go_step(self.step.prev_wrap());
                 Outcome::Consumed
             }
@@ -1482,11 +1606,7 @@ impl Screen for SetupScreen {
                 }
                 Outcome::Consumed
             }
-            KeyCode::Char('f' | 'F') if !ctrl && !alt => {
-                self.state.dismissed_first_run = true;
-                self.save_state();
-                Outcome::Done(hayato_ui::app::exit::OK)
-            }
+            KeyCode::Char('f' | 'F') if !ctrl && !alt => self.request_finish(),
             KeyCode::Enter => {
                 if on_rail {
                     self.focus_rail = false;
@@ -1602,11 +1722,24 @@ pub fn menu(
         };
 
         let Some(delegate) = screen.pending_delegate.take() else {
+            if rc == hayato_ui::app::exit::OK && screen.state.dismissed_first_run {
+                let _ = Command::new("notify-send")
+                    .args([
+                        "-a",
+                        "Hayato",
+                        "Hayato ready",
+                        "Press Alt+Space for menu or Alt+` for the local AI console.",
+                    ])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn();
+            }
             return Ok(rc);
         };
 
         run_delegate(delegate, terminal, &mut current_design, &mut screen)?;
-        screen.refresh_probes_sync();
+        screen.start_async_probe();
     }
 }
 
@@ -1618,7 +1751,14 @@ fn run_delegate(
 ) -> Result<(), Failure> {
     match action {
         DelegateAction::OpenLearn => {
-            let _ = crate::system::learn::menu(terminal, design);
+            let _ = crate::system::help::menu_tab(
+                crate::system::help::HelpTab::Manual,
+                terminal,
+                design,
+            );
+        }
+        DelegateAction::OpenAiConsole => {
+            let _ = crate::system::agent_console::menu(&[], terminal, design);
         }
         DelegateAction::OpenThemePicker => {
             let rc = crate::system::theme_picker::menu(terminal, design);
@@ -1684,7 +1824,7 @@ fn run_delegate(
             let _ = crate::system::audio::menu(terminal, design);
         }
         DelegateAction::OpenPkg => {
-            let _ = crate::system::pkg::menu(terminal, design);
+            let _ = crate::system::software::menu_with_args(&[], terminal, design);
         }
         DelegateAction::OpenDefaultApps => {
             if let Ok(Some(msg)) =
