@@ -369,6 +369,10 @@
         "start-activated": false
     },
     "battery": {
+        // Use energy_full_design / charge_full_design so a transient ENODATA on
+        // sbs-battery's energy_full / charge_full cannot cause Waybar's uint32
+        // (0 - energy_now) underflow ("Full in 145 h 50 min").
+        "design-capacity": true,
         "states": {
             "warning": 30,
             "low": 10,

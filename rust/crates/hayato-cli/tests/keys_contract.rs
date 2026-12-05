@@ -296,4 +296,12 @@ fn waybar_click_contract_maps_left_to_tool_and_right_to_quick_action() {
             "module `{module}` on-click-right should contain `{right_needle}`, got `{right}`"
         );
     }
+
+    assert_eq!(
+        json.get("battery")
+            .and_then(|b| b.get("design-capacity"))
+            .and_then(|v| v.as_bool()),
+        Some(true),
+        "Waybar battery module must set design-capacity: true to avoid uint32 underflow when sbs-battery returns ENODATA for energy_full"
+    );
 }
