@@ -712,12 +712,13 @@ fn execute(
         "menu apps" => system::apps::menu(terminal, design),
         "menu window" => system::window::menu(terminal, design),
         "menu run" => system::run::menu(terminal, design),
-        "menu learn" => system::learn::menu(terminal, design),
-        "menu keys" => system::keys::menu(terminal, design),
+        "menu help" => system::help::menu(&resolved.args, terminal, design),
+        "menu learn" => system::help::menu_tab(system::help::HelpTab::Manual, terminal, design),
+        "menu keys" => system::help::menu_tab(system::help::HelpTab::Keys, terminal, design),
         "menu pkg" => system::pkg::menu_with_args(&resolved.args, terminal, design),
         "menu software" => system::software::menu_with_args(&resolved.args, terminal, design),
         "menu dev" => system::dev::menu(terminal, design),
-        "menu about" => system::about::menu(terminal, design),
+        "menu about" => system::help::menu_tab(system::help::HelpTab::About, terminal, design),
         "menu net" => system::net::menu(terminal, design),
         "menu notes" => system::notes::menu(terminal, design),
         "menu agents" => system::agents::menu(terminal, design),
@@ -734,7 +735,7 @@ fn execute(
         "menu setup" => system::setup::menu(&resolved.args, terminal, design),
         "menu welcome" => {
             if resolved.args.iter().any(|a| a == "--briefing") {
-                system::welcome::menu(terminal, design)
+                system::help::menu_tab(system::help::HelpTab::Tour, terminal, design)
             } else {
                 system::setup::menu(&resolved.args, terminal, design)
             }

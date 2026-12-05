@@ -677,7 +677,12 @@ pub const HUB_TABS: &[DeepLink] = &[
         home: "Help",
         keywords: &["learn", "manual", "field manual", "docs", "hayato-learn"],
         glyph: Glyph::Book,
-        action: hayato(&[Arg::Lit("menu"), Arg::Lit("learn")]),
+        action: hayato(&[
+            Arg::Lit("menu"),
+            Arg::Lit("help"),
+            Arg::Lit("--tab"),
+            Arg::Lit("manual"),
+        ]),
     },
     DeepLink {
         key: "help:keys",
@@ -685,7 +690,12 @@ pub const HUB_TABS: &[DeepLink] = &[
         home: "Help",
         keywords: &["keys", "keybindings", "shortcuts", "hayato-keys"],
         glyph: Glyph::Keyboard,
-        action: hayato(&[Arg::Lit("menu"), Arg::Lit("keys")]),
+        action: hayato(&[
+            Arg::Lit("menu"),
+            Arg::Lit("help"),
+            Arg::Lit("--tab"),
+            Arg::Lit("keys"),
+        ]),
     },
     DeepLink {
         key: "help:tour",
@@ -695,8 +705,9 @@ pub const HUB_TABS: &[DeepLink] = &[
         glyph: Glyph::Sparkle,
         action: hayato(&[
             Arg::Lit("menu"),
-            Arg::Lit("welcome"),
-            Arg::Lit("--briefing"),
+            Arg::Lit("help"),
+            Arg::Lit("--tab"),
+            Arg::Lit("tour"),
         ]),
     },
     DeepLink {
@@ -705,7 +716,12 @@ pub const HUB_TABS: &[DeepLink] = &[
         home: "Help",
         keywords: &["about", "system", "kernel", "uptime", "hayato-about"],
         glyph: Glyph::Info,
-        action: hayato(&[Arg::Lit("menu"), Arg::Lit("about")]),
+        action: hayato(&[
+            Arg::Lit("menu"),
+            Arg::Lit("help"),
+            Arg::Lit("--tab"),
+            Arg::Lit("about"),
+        ]),
     },
     // Games & Music
     DeepLink {

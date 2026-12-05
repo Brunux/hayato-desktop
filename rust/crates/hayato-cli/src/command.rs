@@ -513,6 +513,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         installed: &["hayato-run"],
     },
     CommandSpec {
+        // Help hub: Manual, Keys, Tour, About (R23).
+        path: "menu help",
+        summary: "Help hub: Manual, Keys, Tour, About (R23)",
+        shape: Shape::Pick,
+        symlinks: &[],
+        installed: &[],
+    },
+    CommandSpec {
         // Learn: manual pages + apropos (spec 012).
         path: "menu learn",
         summary: "the manual pages and apropos, rendered in the window (spec 012)",

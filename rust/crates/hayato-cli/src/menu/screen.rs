@@ -1173,6 +1173,20 @@ impl Screen for MenuScreen {
         })
     }
 
+    fn allows_help_key(&self) -> bool {
+        matches!(self.mode, Mode::List | Mode::AllTools) && self.filter.is_empty()
+    }
+
+    fn help_session_keys(&self) -> &[(&'static str, &'static str)] {
+        &[
+            ("Alt+Space", "open Hayato Menu"),
+            ("Alt+/", "Help \u{00b7} Keys"),
+            ("Alt+Shift+/", "Help \u{00b7} Manual"),
+            ("Alt+O", "Settings"),
+            ("Alt+Esc", "Power"),
+        ]
+    }
+
     fn desired_size(&self) -> Option<(u16, u16)> {
         Some((860, 560))
     }

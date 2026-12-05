@@ -418,6 +418,18 @@ Clipboard history (`Alt+Ctrl+V`) is backed by `cliphist` fed by `wl-paste --watc
 — the one resident user process this session keeps (~2 MB) — and the emoji picker
 (`Alt+Ctrl+E`) inserts via the clipboard plus a virtual `Shift+Insert`.
 
-Everything else lives in the root menu (`Alt+Space`): Places, Media, Time zone,
-Free space, End a process, SSH, DNS, Packages, Colour, Reminders, About and
-Learn. Press `Alt+Space`, type a few letters of the name, and press Enter.
+Everything else lives in the root menu (`Alt+Space`): Places, Media, Date & time,
+Free space, Activity, Remote login, DNS, Packages, Colour, Reminders, and **Help**
+(`hayato menu help`, with tabs `Manual`, `Keys`, `Tour`, and `About` — switch with
+`Ctrl+1..4` or `Ctrl+PgDn`/`Ctrl+PgUp`). Press `Alt+Space`, type a few letters of
+the name, and press Enter.
+
+## In-window keys (`?`)
+
+Inside any Hayato window, pressing **`?`** (when not typing into a filter or text
+field) replaces the body with **Keys in this window**: every key hint the screen
+exposes (including hints the bottom key bar dropped with `…`), the standard
+in-window verbs (`Esc` back/close, `Ctrl+C` hard cancel, `Ctrl+Y` copy, `Ctrl+S`
+share/save, `Ctrl+R` refresh, `Tab` row actions, `Ctrl+1..N` hub tabs), and
+session shortcuts. Press **`?`** or **`Esc`** to return; press **`Alt+/`** at any
+time for the full keybinding index (`Help · Keys`).

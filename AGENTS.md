@@ -603,6 +603,15 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
     exact string; brand names (`Cassette`, `Studio`, `Lens`, `Connect`) and old
     titles stay as search keywords and CLI aliases only. `tests/names.rs`
     enforces menu-label, header-subtitle, and `.desktop` equality in CI.
+35. **`?` with an empty filter opens the screen's keys; Help owns Manual/Keys/Tour/About**:
+    `hayato_ui::App` draws a body-replacing `?` key-help overlay (inv. 11) built
+    solely from the active screen's `keybar()` (including hints dropped with `…`),
+    the fixed in-window verb contract, and `Screen::help_session_keys()` — never a
+    hand-written duplicate list (`tests/help.rs`). Screens with text/filter inputs
+    override `Screen::allows_help_key()` to return `false` while typing. `HelpScreen`
+    (`hayato menu help [--tab manual|keys|tour|about]`, aliases `menu learn`/`keys`/
+    `about`/`welcome --briefing`) unifies Manual, Keys, Tour, and About behind one
+    `HelpTab` enum with `Ctrl+1..4`, `Ctrl+PgDn/PgUp`, `F23`, and clickable pills.
 
 ## Developer Profile Export
 - `hayato-profile export --include-home` streams the whole home through tar. The single

@@ -29,8 +29,10 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use tachyonfx::{Effect, EffectTimer, Interpolation, Motion as Sweep, fx};
 
-use crate::design::{ColorRole, Design};
-use crate::widgets::{self, Header, KeyHint, draw_failure, draw_header, draw_keybar};
+use crate::design::{ColorRole, Design, TextStyle};
+use crate::widgets::{
+    self, Header, KeyHint, draw_card, draw_failure, draw_header, draw_keybar, put, put_trunc,
+};
 
 /// The shell's exit codes, and every surface's contract
 /// (`specs/001-core.md` §Design): a shell binding writes `|| exit 0` for Escape.
@@ -150,6 +152,19 @@ pub trait Screen {
     /// an agent without parsing the screen.
     fn phase(&self) -> Option<&'static str> {
         None
+    }
+
+    /// Whether pressing `?` opens the shell's body-replacing key overlay.
+    /// Screens with an active text/filter input return `false` while typing so
+    /// `?` reaches the input instead.
+    fn allows_help_key(&self) -> bool {
+        true
+    }
+
+    /// Optional session-level shortcuts for this tool shown in the `?` overlay's
+    /// `Session` section.
+    fn help_session_keys(&self) -> &[(&'static str, &'static str)] {
+        &[]
     }
 }
 
@@ -303,6 +318,7 @@ pub struct App<'a> {
     design: Design,
     motion: Motion,
     body_area: Rect,
+    help_open: bool,
     last_phase: Option<&'static str>,
     /// `HAYATO_DEBUG_STATE=1` appends phase changes here, away from the TUI.
     state_log: Option<std::path::PathBuf>,
@@ -322,6 +338,7 @@ impl<'a> App<'a> {
             design,
             motion,
             body_area: Rect::default(),
+            help_open: false,
             last_phase: None,
             state_log,
         }
@@ -347,6 +364,11 @@ impl<'a> App<'a> {
 
     pub fn design_ref(&self) -> &Design {
         &self.design
+    }
+
+    /// Whether the `?` key-help overlay is currently replacing the body.
+    pub fn help_open(&self) -> bool {
+        self.help_open
     }
 
     /// The active screen's phase label, for tests and the opt-in state log.
@@ -428,21 +450,38 @@ impl<'a> App<'a> {
             .unwrap_or(&self.header);
         draw_header(frame.buffer_mut(), header, &design, band);
         self.body_area = body;
-        if let Some(screen) = self.screen.as_mut() {
-            let mut ctx = BodyCtx {
-                area: body,
-                buf: frame.buffer_mut(),
-                design: &design,
-            };
-            screen.draw(&mut ctx);
+        if self.help_open {
+            let hints = self
+                .screen
+                .as_ref()
+                .and_then(|s| s.keybar())
+                .filter(|h| !h.is_empty())
+                .unwrap_or(&self.keybar);
+            let session_keys = self
+                .screen
+                .as_ref()
+                .map(|s| s.help_session_keys())
+                .unwrap_or(&[]);
+            draw_help_overlay(frame.buffer_mut(), body, &design, hints, session_keys);
+            let close_hints = [KeyHint::new("?", "close"), KeyHint::new("Esc", "back")];
+            draw_keybar(frame.buffer_mut(), keybar, &design, &close_hints);
+        } else {
+            if let Some(screen) = self.screen.as_mut() {
+                let mut ctx = BodyCtx {
+                    area: body,
+                    buf: frame.buffer_mut(),
+                    design: &design,
+                };
+                screen.draw(&mut ctx);
+            }
+            let hints = self
+                .screen
+                .as_ref()
+                .and_then(|s| s.keybar())
+                .filter(|h| !h.is_empty())
+                .unwrap_or(&self.keybar);
+            draw_keybar(frame.buffer_mut(), keybar, &design, hints);
         }
-        let hints = self
-            .screen
-            .as_ref()
-            .and_then(|s| s.keybar())
-            .filter(|h| !h.is_empty())
-            .unwrap_or(&self.keybar);
-        draw_keybar(frame.buffer_mut(), keybar, &design, hints);
         self.motion.apply(frame.buffer_mut(), body);
     }
 
@@ -457,6 +496,28 @@ impl<'a> App<'a> {
 
         match event {
             Event::Key(key) if key.kind == KeyEventKind::Press => {
+                let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+                let alt = key.modifiers.contains(KeyModifiers::ALT);
+                if self.help_open {
+                    return match key.code {
+                        KeyCode::Esc | KeyCode::F(22) => {
+                            self.help_open = false;
+                            Outcome::Continue
+                        }
+                        KeyCode::Char('?') if !ctrl && !alt => {
+                            self.help_open = false;
+                            Outcome::Continue
+                        }
+                        KeyCode::Char('c') if ctrl => Outcome::Done(exit::ESCAPE),
+                        _ => Outcome::Continue,
+                    };
+                }
+                if ((key.code == KeyCode::Char('?') && !ctrl && !alt) || key.code == KeyCode::F(22))
+                    && self.screen.as_ref().is_some_and(|s| s.allows_help_key())
+                {
+                    self.help_open = true;
+                    return Outcome::Continue;
+                }
                 if let Some(screen) = self.screen.as_mut() {
                     match screen.key(key, &design) {
                         Outcome::Continue => {}
@@ -652,6 +713,152 @@ impl Screen for FailureScreen {
             Outcome::Continue
         }
     }
+}
+
+const EVERYWHERE_KEYS: &[(&str, &str)] = &[
+    ("Esc", "back / close"),
+    ("^C", "hard cancel"),
+    ("^Y", "copy"),
+    ("^S", "share / save"),
+    ("^R", "refresh"),
+    ("Tab", "row actions"),
+    ("^1..N", "hub tab"),
+    ("?", "keys in this window"),
+];
+
+const DEFAULT_SESSION_KEYS: &[(&str, &str)] = &[
+    ("Alt+Space", "Hayato Menu"),
+    ("Alt+/", "Help · Keys"),
+    ("Alt+Shift+/", "Help · Manual"),
+    ("Alt+O", "Settings"),
+    ("Alt+Esc", "Power"),
+];
+
+/// Draw the body-replacing `?` key-help overlay (inv. 11, R23).
+///
+/// Built solely from the active screen's [`KeyHint`] slice, the fixed in-window
+/// verb contract (`EVERYWHERE_KEYS`), and optional session shortcuts.
+/// Renders 3 columns at >= 120 cols and 1 column below that.
+fn draw_help_overlay(
+    buf: &mut Buffer,
+    area: Rect,
+    design: &Design,
+    hints: &[KeyHint],
+    session_keys: &[(&'static str, &'static str)],
+) {
+    if area.width < 10 || area.height < 5 {
+        return;
+    }
+    let inner = draw_card(buf, area, design, Some("Keys in this window"), true);
+    if inner.height < 2 || inner.width < 8 {
+        return;
+    }
+    let footer_y = inner.bottom().saturating_sub(1);
+    let content_bottom = footer_y.saturating_sub(1);
+    let session = if session_keys.is_empty() {
+        DEFAULT_SESSION_KEYS
+    } else {
+        session_keys
+    };
+
+    let draw_section = |buf: &mut Buffer,
+                        x: u16,
+                        mut y: u16,
+                        width: u16,
+                        max_y: u16,
+                        title: &str,
+                        rows: &[(&str, &str)]|
+     -> u16 {
+        if y >= max_y || width < 6 {
+            return y;
+        }
+        put_trunc(buf, x, y, title, width, design.style(TextStyle::Title));
+        y = y.saturating_add(1);
+        let key_col = 12u16.min(width / 2);
+        for &(key, label) in rows {
+            if y >= max_y {
+                break;
+            }
+            put_trunc(buf, x, y, key, key_col, design.style(TextStyle::Key));
+            let lx = x.saturating_add(key_col).saturating_add(1);
+            let lw = x.saturating_add(width).saturating_sub(lx);
+            if lw > 0 {
+                put_trunc(buf, lx, y, label, lw, design.style(TextStyle::Body));
+            }
+            y = y.saturating_add(1);
+        }
+        y
+    };
+
+    let screen_pairs: Vec<(&str, &str)> = hints
+        .iter()
+        .map(|h| (h.key.as_str(), h.label.as_str()))
+        .collect();
+
+    if area.width >= 120 {
+        let gap = 2u16;
+        let col_w = inner.width.saturating_sub(gap * 2) / 3;
+        let x0 = inner.x;
+        let x1 = x0.saturating_add(col_w).saturating_add(gap);
+        let x2 = x1.saturating_add(col_w).saturating_add(gap);
+        draw_section(
+            buf,
+            x0,
+            inner.y,
+            col_w,
+            content_bottom,
+            "This screen",
+            &screen_pairs,
+        );
+        draw_section(
+            buf,
+            x1,
+            inner.y,
+            col_w,
+            content_bottom,
+            "Everywhere",
+            EVERYWHERE_KEYS,
+        );
+        draw_section(
+            buf,
+            x2,
+            inner.y,
+            inner.right().saturating_sub(x2),
+            content_bottom,
+            "Session",
+            session,
+        );
+    } else {
+        let y = draw_section(
+            buf,
+            inner.x,
+            inner.y,
+            inner.width,
+            content_bottom,
+            "This screen",
+            &screen_pairs,
+        );
+        let y = y.saturating_add(1);
+        draw_section(
+            buf,
+            inner.x,
+            y,
+            inner.width,
+            content_bottom,
+            "Everywhere",
+            EVERYWHERE_KEYS,
+        );
+    }
+
+    let footer = "All keys: Alt+/ (Help \u{00b7} Keys)";
+    put(
+        buf,
+        inner.x,
+        footer_y,
+        footer,
+        inner.width,
+        design.style(TextStyle::Dim),
+    );
 }
 
 #[cfg(test)]
