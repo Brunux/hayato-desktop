@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=About Hayato
+Name=About
 GenericName=System information
 Comment=Kernel, uptime, memory, battery, and the version this image was built from
 Exec=hayato-about

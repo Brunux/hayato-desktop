@@ -85,39 +85,21 @@ mapped.
 | Alt+grave | agent console: the default coding agent in a drop-down terminal (the same key hides it) |
 | Alt+R | resize mode (arrows, Return or Escape to leave) |
 
-The **Search key** and **Alt+D** open the same launcher: every application, one
-row each, narrowed as you type. The Search key is the magnifier; Alt+D is the
-other way to the same menu, so a keyboard that is not this Chromebook's can still
-reach it.
+The **Search key** (`Super_L` tap) opens **Menu** (`bar-menu`), the hardware
+alias of **Alt+Space**: search tools, settings, apps, or ask a question from one
+place. **Alt+D** opens **Applications** (`.desktop` entries only).
 
-**Alt+Search is the file search.** It opens `hayato-files --search`: one `fd` run
-over your home (queues, caches and build trees left out), capped at 500 rows,
-listed with the same icons the file browser draws, so typing `invoice` finds the
-file by its name wherever it is. Enter opens the choice with the program that
-fits it, Enter on a folder browses there, and Escape closes the list without
-opening anything.
+**Alt+Ctrl+G** opens **Files · Find** (`hayato menu files --tab find`) for live
+filename search across `$HOME`; press **Ctrl+3** inside the window to switch to
+**Contents** (`rg` text search inside files), or **Ctrl+1** for **Browse** and
+**Ctrl+4** for **Places**.
 
-Press **Alt first, then Search**: keyd turns that chord into `F20`, so the list
-opens on the press. Pressing Search first also works - it reaches sway as the
-Search key, and releasing it while Alt is still down opens the same list - but
-the Alt-first order is the one that does not depend on which key comes up first.
-
-**Search+Shift is the same key with Shift held: every file, while it is found.**
-It opens the walk (`hayato-find`, now `hayato menu find`): `fd` over every file
-under your home - the same four exclusions, but with the dotfiles included, since
-the whole tree is the pool and `~/.config` is a place people look for things. The
-rows appear as they are found and narrow as you type, and the pane on the right
-previews the row under the cursor: text is read in place, a picture or the first
-page of a PDF is made once and drawn as a picture, anything else is named by its
-type and size. Enter opens the choice with the same rules the file list uses
-(text in `bat`, a picture in `imv`, a video in `mpv`, a PDF in the reader);
-**Ctrl+Y** copies its path instead, and Escape stops the walk and closes it.
-
-The two searches answer different questions. Alt+Search is the *newest 500* -
-one bounded run over the tree, sorted by date, ready before you can type.
-Search+Shift *filters everything*, uncapped, while the walk is still running.
-Both show the file beside the list before you open it.
-Neither stays resident: one process while its window is open.
+**Alt+I** opens **Capture · Scan** (`hayato capture --tab scan`), **Alt+Ctrl+R**
+opens **Capture · Record** (`hayato capture --tab record`), and **Alt+Shift+S**
+takes a quick area screenshot. Nine legacy duplicate or rare chords
+(`Alt+Ctrl+M`, `Alt+Ctrl+D`, `Alt+Shift+P`, `Alt+Ctrl+S`, `Alt+Ctrl+Shift+S`,
+`Alt+Ctrl+Esc`, `F20`, `Search+Alt`, `Search+Shift`) are intentionally left
+unbound for one release.
 
 **Alt+Shift+F opens the file manager in a window** (**Hayato Files**), the Shift
 variant of the Files key (`Alt+Ctrl+F` above) and the same window the root menu
@@ -405,10 +387,10 @@ not by reading the mode's state directory, which such a session takes with it.
 | power menu | **Alt+Escape** |
 | audio / Bluetooth / network panels | **Alt+Ctrl+A** / **Alt+Ctrl+B** / **Alt+Ctrl+W** |
 | browser | **Alt+Shift+Return** (`hayato-browser` / `chromium`) |
-| screenshot | **Alt+Shift+S**, **Alt+Ctrl+Shift+S**, **Alt+Ctrl+S** |
-| capture menu (screenshot, OCR, QR, recording) | **Alt+Ctrl+C** |
-| studio / cassette / lens / share | **Alt+Ctrl+R** / **Alt+M** / **Alt+I** / **Alt+Ctrl+U** |
-| files | **Alt+Search**: newest 500 files; **Alt+Shift+F**: Hayato Files window; **Search+Shift**: `hayato-find`; **Alt+Ctrl+F**: browse directory |
+| screenshot (quick area) | **Alt+Shift+S** |
+| capture hub (Shot, Record, Camera, Scan, Colour) | **Alt+Ctrl+C** |
+| Capture · Record / Music / Capture · Scan / Share | **Alt+Ctrl+R** / **Alt+M** / **Alt+I** / **Alt+Ctrl+U** |
+| files | **Alt+Ctrl+F**: Files hub (`Browse`, `Find`, `Contents`, `Places`); **Alt+Ctrl+G**: `Files · Find`; **Alt+Shift+F**: Filer (GTK4) |
 | fullscreen | **Alt+F** |
 | volume, brightness, media keys | **XF86 keys** |
 | workspaces | **Alt+1..0** and three-finger swipe |
@@ -418,6 +400,46 @@ Clipboard history (`Alt+Ctrl+V`) is backed by `cliphist` fed by `wl-paste --watc
 — the one resident user process this session keeps (~2 MB) — and the emoji picker
 (`Alt+Ctrl+E`) inserts via the clipboard plus a virtual `Shift+Insert`.
 
-Everything else lives in the root menu (`Alt+Space`): Places, Media, Time zone,
-Free space, End a process, SSH, DNS, Packages, Colour, Reminders, About and
-Learn. Press `Alt+Space`, type a few letters of the name, and press Enter.
+Everything else lives in the root menu (`Alt+Space`): Places, Media, Date & time,
+Free space, Activity, Remote login, DNS, Packages, Colour, Reminders, and **Help**
+(`hayato menu help`, with tabs `Manual`, `Keys`, `Tour`, and `About` — switch with
+`Ctrl+1..4` or `Ctrl+PgDn`/`Ctrl+PgUp`). Press `Alt+Space`, type a few letters of
+the name, and press Enter.
+
+## In-window keys (`?`)
+
+Inside any Hayato window, pressing **`?`** (when not typing into a filter or text
+field) replaces the body with **Keys in this window**: every key hint the screen
+exposes (including hints the bottom key bar dropped with `…`), the standard
+in-window verbs (`Esc` back/close, `Ctrl+C` hard cancel, `Ctrl+Y` copy, `Ctrl+S`
+share/save, `Ctrl+R` refresh, `Tab` row actions, `Ctrl+1..N` hub tabs), and
+session shortcuts. Press **`?`** or **`Esc`** to return; press **`Alt+/`** at any
+time for the full keybinding index (`Help · Keys`).
+
+## Waybar click contract
+
+Every pill on the top bar follows one rule: **left-click** opens the tool (or its
+hub tab), and **right-click** performs the one quick action named in its tooltip:
+
+| Module | Left click | Right click |
+|---|---|---|
+| `H_` brand | Menu | All tools |
+| `network` / `bluetooth` / `pulseaudio` | Wi-Fi / Bluetooth / Sound | toggle Wi-Fi / toggle BT / mute |
+| `vpn` / `vnc` | VPN / Screen sharing | disconnect / stop serving |
+| `connect` | Share · Phone | stop listening |
+| `rec` | Capture · Record HUD | stop recording |
+| `drives` | Files · Places | eject drives |
+| `cassette` | Music (Cassette) | play / pause |
+| `updates` | Software · Updates | refresh update count |
+| `sysmon` | Activity (`hayato menu kill`, `^B` opens `btop`) | Free space (`ncdu ~`) |
+| `battery` / `backlight` | Power / Displays | Settings › Power & Idle / toggle night light |
+| `keyboard-layout` | next layout | Settings › Input |
+
+## Gamepad verbs (`F21` / `F22` / `F23`)
+
+`hayato gamepad` maps controller buttons to the standard Hayato window verbs
+handled by `hayato-ui` on every screen:
+
+* **`F21`** (Options) — row actions / action strip (`Tab`)
+* **`F22`** (Manual) — toggle the **`?`** in-window key help overlay
+* **`F23`** (Next tab) — advance to the next hub tab (`Ctrl+PgDn`)

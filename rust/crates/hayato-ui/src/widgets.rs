@@ -377,6 +377,12 @@ pub struct Row {
     /// A section label, not a row: it is drawn, never selected, and it leaves
     /// the list as soon as the person types a filter.
     pub heading: bool,
+    /// A muted non-selectable tip line (e.g. cold-start hint in the curated
+    /// root menu): never selected, never clicked, leaves when filtered.
+    pub tip: bool,
+    /// Optional left-hand muted group gutter label for compact layouts where
+    /// section heading lines would force scrolling (inv. 18 amendment).
+    pub gutter: Option<String>,
     /// Optional semantic foreground color override (e.g. `ColorRole::Accent`
     /// for an actively playing track or playlist).
     pub tone: Option<ColorRole>,
@@ -391,6 +397,8 @@ impl Row {
             value: None,
             boost: 0,
             heading: false,
+            tip: false,
+            gutter: None,
             tone: None,
         }
     }
@@ -406,6 +414,20 @@ impl Row {
             heading: true,
             ..Self::new(label)
         }
+    }
+
+    /// A muted non-selectable tip line (never a cursor stop or click target).
+    pub fn tip(label: impl Into<String>) -> Self {
+        Self {
+            tip: true,
+            ..Self::new(label)
+        }
+    }
+
+    /// A muted left gutter label drawn on the group's first row in compact mode.
+    pub fn gutter(mut self, label: impl Into<String>) -> Self {
+        self.gutter = Some(label.into());
+        self
     }
 
     pub fn boost(mut self, boost: u32) -> Self {
@@ -440,9 +462,9 @@ impl Row {
         if needle.is_empty() {
             return true;
         }
-        // A section label is not an answer: it leaves as soon as the person
+        // A section label or tip is not an answer: it leaves as soon as the person
         // types, and comes back when the filter is cleared.
-        if self.heading {
+        if self.heading || self.tip {
             return false;
         }
         let ascii = needle.is_ascii();
@@ -528,7 +550,7 @@ impl Tier {
         if needle_lower.is_empty() {
             return Some(Tier::Exact);
         }
-        if row.heading {
+        if row.heading || row.tip {
             return None;
         }
         let ascii = needle_lower.is_ascii();
@@ -641,6 +663,8 @@ pub struct ListState {
     /// token (`bt`) does not shift the labels under it.  Computed when the rows
     /// change, from *all* of them: filtering a row out must not move the column.
     glyph_width: u16,
+    /// Optional left-hand muted group gutter width (`0` when no row sets a gutter).
+    gutter_width: u16,
     /// Order the matches by how well they match (spec 007) instead of keeping
     /// the rows' own order. Off by default: a file list is in the order the
     /// directory gave it, a menu or a palette is in the order of the best match.
@@ -664,6 +688,7 @@ impl ListState {
             applied: String::new(),
             empty: "nothing here yet".to_string(),
             glyph_width: 0,
+            gutter_width: 0,
             ranked: false,
             tiers: Vec::new(),
         }
@@ -709,6 +734,13 @@ impl ListState {
             .map(|glyph| UnicodeWidthStr::width(glyph) as u16)
             .max()
             .unwrap_or(0);
+        self.gutter_width = rows
+            .iter()
+            .filter_map(|row| row.gutter.as_deref())
+            .map(|g| UnicodeWidthStr::width(g) as u16)
+            .max()
+            .map(|w| w.saturating_add(2))
+            .unwrap_or(0);
         self.rows = rows;
         if self.ranked {
             self.tiers.clear();
@@ -738,6 +770,13 @@ impl ListState {
             .filter_map(|row| row.glyph.as_deref())
             .map(|glyph| UnicodeWidthStr::width(glyph) as u16)
             .max()
+            .unwrap_or(0);
+        self.gutter_width = rows
+            .iter()
+            .filter_map(|row| row.gutter.as_deref())
+            .map(|g| UnicodeWidthStr::width(g) as u16)
+            .max()
+            .map(|w| w.saturating_add(2))
             .unwrap_or(0);
         self.rows = rows;
         if self.ranked {
@@ -867,7 +906,7 @@ impl ListState {
     fn selectable(&self, position: usize) -> bool {
         self.visible
             .get(position)
-            .is_some_and(|row| !self.rows[*row].heading)
+            .is_some_and(|row| !self.rows[*row].heading && !self.rows[*row].tip)
     }
 
     /// The nearest selectable position from `target`, walking in `direction`
@@ -1209,6 +1248,33 @@ impl ListState {
                 }
                 continue;
             }
+            if row.tip {
+                let mut x = area.x;
+                if self.gutter_width > 0 {
+                    if let Some(gutter) = &row.gutter {
+                        put(
+                            buf,
+                            x + 1,
+                            y,
+                            gutter,
+                            self.gutter_width.saturating_sub(1),
+                            design.style(TextStyle::Dim),
+                        );
+                    }
+                    x = x.saturating_add(self.gutter_width);
+                } else {
+                    x = x.saturating_add(2);
+                }
+                put_trunc(
+                    buf,
+                    x,
+                    y,
+                    &row.label,
+                    area.right().saturating_sub(x),
+                    design.style(TextStyle::Dim),
+                );
+                continue;
+            }
             let selected = focused && index == self.cursor;
             let row_bg = if selected {
                 design.color(ColorRole::Selection)
@@ -1216,11 +1282,25 @@ impl ListState {
                 design.color(ColorRole::Bg)
             };
             let mut x = area.x;
+            if self.gutter_width > 0 {
+                if let Some(gutter) = &row.gutter {
+                    put(
+                        buf,
+                        x + 1,
+                        y,
+                        gutter,
+                        self.gutter_width.saturating_sub(1),
+                        design.style(TextStyle::Dim),
+                    );
+                }
+                x = x.saturating_add(self.gutter_width);
+            }
+            let row_width = area.right().saturating_sub(x);
             if selected {
                 let rect = Rect {
-                    x: area.x,
+                    x,
                     y,
-                    width: area.width,
+                    width: row_width,
                     height: 1,
                 };
                 fill(buf, rect, Style::default().bg(row_bg));
@@ -1229,7 +1309,7 @@ impl ListState {
                     x,
                     y,
                     "\u{258d} ",
-                    area.width,
+                    row_width,
                     design.style(TextStyle::Title).bg(row_bg),
                 );
             } else {
@@ -1238,7 +1318,7 @@ impl ListState {
                     x,
                     y,
                     "  ",
-                    area.width,
+                    row_width,
                     design.style(TextStyle::Dim).bg(row_bg),
                 );
             }

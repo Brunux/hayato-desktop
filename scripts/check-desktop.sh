@@ -93,15 +93,14 @@ fi
 # capture witness is reached.
 RUNTIME="${RUNTIME:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}}"
 
-# The menu's tables, read once. Today's menu is two surfaces: the root menu
-# and the command palette (`hayato menu palette`), which holds the rows the
-# reorganisation moved out of the root (install, vnc, camera, ssh, tz, ...).
-# A probe asks whether a row is *reachable*, so it reads both (HI-010).
+# The menu's tables, read once. Root search indexes every tool, hub tab,
+# Settings row and built-in theme (`hayato menu --rows --all`); `hayato menu
+# all` (`menu palette` alias) opens the full directory.
 # `menu_runs` matches the command a row runs and `menu_label` the label it
 # draws. `tests/menu.rs` pins the keys this script greps to the real tables.
 MENU_ROWS="$(hayato menu --rows 2>/dev/null || true)"
-PALETTE_ROWS="$(hayato menu palette --rows 2>/dev/null || true)"
-ALL_MENU_ROWS="$(printf '%s\n%s\n' "$MENU_ROWS" "$PALETTE_ROWS" | awk 'NF')"
+ALL_TOOLS_ROWS="$(hayato menu --rows --all 2>/dev/null || hayato menu all --rows 2>/dev/null || hayato menu palette --rows 2>/dev/null || true)"
+ALL_MENU_ROWS="$(printf '%s\n%s\n' "$MENU_ROWS" "$ALL_TOOLS_ROWS" | awk 'NF')"
 menu_runs() { awk -F'\t' -v want="$1" '$4 == want { found = 1 } END { exit !found }' <<<"$ALL_MENU_ROWS"; }
 menu_label() { awk -F'\t' -v want="$1" '$3 == want { found = 1 } END { exit !found }' <<<"$ALL_MENU_ROWS"; }
 
@@ -1228,22 +1227,18 @@ else
 	fail "launcher incomplete: hayato binary is missing"
 fi
 
-# The Search key is the launcher and Alt+Search is the file search; they used to
-# be the other way around, so a key that goes back to the other menu no longer
-# does what the manual says. The file search needs both press paths of the
-# chord (keyd turns Alt-first into F20; the release binding catches
-# Search-first); the --search mode itself is the binary's (spec 009, checked
-# with the other file surfaces below).
-if grep -qs 'Super_L exec .*\$launcher' "$HOME/.config/sway/config"; then
-	ok "the Search key opens the applications launcher (\$launcher)"
+# The Search key (Super_L tap) opens the Menu (hardware alias of Alt+Space, R27).
+# F20, Super_L+Mod1, and Super_L+Shift are intentionally left unbound for one
+# release after folding file search into Files · Find (Alt+Ctrl+G).
+if grep -qs 'Super_L exec .*bar-menu' "$HOME/.config/sway/config"; then
+	ok "the Search key opens the Menu (bar-menu, hardware alias of Alt+Space)"
 else
-	fail "the Search key does not run '\$launcher' in ~/.config/sway/config (it opens the file search, or nothing)"
+	fail "the Search key does not run 'bar-menu' in ~/.config/sway/config (R27)"
 fi
-if grep -qs 'F20 exec .*hayato-files --search' "$HOME/.config/sway/config" &&
-	grep -qs 'Super_L+Mod1 exec .*hayato-files --search' "$HOME/.config/sway/config"; then
-	ok "Alt+Search opens the file search (hayato-files --search)"
+if grep -qs 'F20 exec \|Super_L+Mod1 exec \|Super_L+Shift exec ' "$HOME/.config/sway/config"; then
+	fail "freed Search chords (F20 / Super_L+Mod1 / Super_L+Shift) must stay unbound in ~/.config/sway/config (R27)"
 else
-	fail "Alt+Search is missing its F20 press binding or its Super_L+Mod1 release fallback in ~/.config/sway/config"
+	ok "freed Search chords stay unbound (R27)"
 fi
 
 # Alt+D stays the launcher even though the Search key opens the same menu: an
@@ -1300,11 +1295,11 @@ else
 	fail "$_fs_cache is not writable: the file preview can never show a picture"
 fi
 
-# Search+Shift is the walk: every file under $HOME, filtered while fd runs.
-if grep -qs 'Super_L+Shift exec .*hayato-find' "$HOME/.config/sway/config"; then
-	ok "Search+Shift opens the terminal file search (hayato-find)"
+# Files · Find (Alt+Ctrl+G) replaces Search+Shift as the global file search key (R27).
+if grep -qs 'Ctrl+g exec .*hayato menu files --tab find' /etc/sway/config.d/24-keys.conf; then
+	ok "Alt+Ctrl+G opens Files · Find (R27)"
 else
-	fail "no 'Super_L+Shift exec ...hayato-find' binding in ~/.config/sway/config: the key does nothing"
+	fail "Alt+Ctrl+G is not bound to 'hayato menu files --tab find' in /etc/sway/config.d/24-keys.conf"
 fi
 if [ -f /etc/keyd/default.conf ]; then
 	if grep -qs '^leftmeta = f20$' /etc/keyd/default.conf; then
@@ -1577,17 +1572,14 @@ if [ -x "$HOME/.config/bin/hayato-profile" ]; then
 	rm -rf "$_dev_tmp"
 fi
 
-# Three places reach the menu and one is enough to lose: the root menu's row
-# (`hayato menu --rows`), the key (24-keys.conf) and the launcher entry (whose
-# Exec is a $HOME script, so its execute bit is also part of it).
+# Developer is reached from Menu / All tools and the launcher (Alt+Ctrl+D freed in R27).
 _dev_reach=ok
 menu_runs hayato-dev || menu_runs "hayato menu dev" || _dev_reach=
-grep -rqs 'Ctrl+d exec .*hayato-dev' /etc/sway/config.d/ || _dev_reach=
 [ -r /usr/share/applications/org.hayato.dev.desktop ] || _dev_reach=
 if [ -n "$_dev_reach" ]; then
-	ok "the Developer menu is reachable three ways (root menu, Alt+Ctrl+D, launcher)"
+	ok "the Developer menu is reachable (Menu / All tools + launcher)"
 else
-	fail "the Developer menu lost the root-menu row, the Alt+Ctrl+D binding or org.hayato.dev.desktop"
+	fail "the Developer menu lost the Menu/All tools row or org.hayato.dev.desktop"
 fi
 grep -qs 'Icon=applications-development' /usr/share/applications/org.hayato.dev.desktop 2>/dev/null &&
 	[ -r /usr/share/icons/Hayato/48x48/apps/applications-development.png ] &&
@@ -1910,12 +1902,58 @@ fi
 # nothing - Colour was the one that had neither the row nor the `case` arm.
 if [ -n "$MENU_ROWS" ]; then
 	_root_missing=
-	for _m in hayato-dns hayato-pkg hayato-color hayato-about hayato-remind hayato-swap hayato-format hayato-display hayato-tz hayato-vnc hayato-settings hayato-ssh 'hayato menu games'; do
+	for _m in hayato-dns hayato-pkg hayato-color hayato-about hayato-remind hayato-swap hayato-format hayato-display hayato-tz hayato-vnc hayato-settings hayato-ssh 'hayato menu games' hayato-browser 'hayato menu find' 'hayato menu translate' 'hayato menu controller' 'hayato quake'; do
 		menu_runs "$_m" || menu_runs "hayato menu ${_m#hayato-}" || menu_runs "hayato menu colour" || _root_missing="$_root_missing ${_m#hayato-}"
 	done
 	[ -z "$_root_missing" ] &&
-		ok "the menu (root or palette) reaches DNS, Packages, Colour, About, Reminders, Auxiliary swap, Format, Display, Time zone, VNC, Settings and SSH" ||
-		fail "neither the root menu nor the palette has an entry for:$_root_missing (hayato menu --rows / hayato menu palette --rows)"
+		ok "unified menu search (--rows --all) reaches every catalog tool, Settings row and deep link" ||
+		fail "menu search (--rows --all) missed entries for:$_root_missing"
+fi
+if [ -r /usr/share/doc/hayato/06-troubleshooting.md ]; then
+	grep -q '^## Renamed tools (old name' /usr/share/doc/hayato/06-troubleshooting.md &&
+		ok "06-troubleshooting.md carries the canonical renamed-tools table" ||
+		fail "06-troubleshooting.md is missing the canonical renamed-tools table (R22)"
+fi
+if hayato capture --tab scan --rows 2>/dev/null | grep -q '^scan:ocr	'; then
+	ok "Capture hub exposes headless --tab scan --rows"
+else
+	fail "hayato capture --tab scan --rows did not list scan:ocr (R24)"
+fi
+if hayato share --tab phone --rows 2>/dev/null | grep -q '^phone	Overview'; then
+	ok "Share hub exposes headless --tab phone --rows"
+else
+	fail "hayato share --tab phone --rows did not list phone Overview (R25)"
+fi
+if hayato menu files --tab places --rows 2>/dev/null | grep -q '^places	Mounted drives'; then
+	ok "Files hub exposes headless --tab places --rows"
+else
+	fail "hayato menu files --tab places --rows did not list places Mounted drives (R26)"
+fi
+if hayato menu agents --tab local --rows 2>/dev/null | grep -q '^local	Open Local model chat'; then
+	ok "Agents hub exposes headless --tab local --rows"
+else
+	fail "hayato menu agents --tab local --rows did not list local model chat (R29)"
+fi
+if hayato menu software --tab packages --rows 2>/dev/null | grep -q '^packages	Search Debian APT packages'; then
+	ok "Software hub exposes headless --tab packages --rows"
+else
+	fail "hayato menu software --tab packages --rows did not list APT packages (R30)"
+fi
+if [ -d /usr/share/doc/hayato ]; then
+	_doc_count=$(find /usr/share/doc/hayato -maxdepth 1 -name '[0-9][0-9]-*.md' | wc -l)
+	if [ "$_doc_count" -ge 12 ]; then
+		ok "manual ships all 12 numbered chapters (01-12)"
+	else
+		fail "expected 12 numbered manual chapters in /usr/share/doc/hayato, found $_doc_count (R32)"
+	fi
+fi
+if [ -r "$HOME/.config/waybar/config.jsonc" ] &&
+	grep -qs '"on-click-right": "hayato menu all"' "$HOME/.config/waybar/config.jsonc" &&
+	grep -qs '"on-click": "hayato menu files --tab places"' "$HOME/.config/waybar/config.jsonc" &&
+	grep -qs '"on-click": "hayato share --tab phone"' "$HOME/.config/waybar/config.jsonc"; then
+	ok "Waybar config follows the R28 left=tool / right=quick-action contract"
+else
+	fail "Waybar config.jsonc drifted from the R28 click contract"
 fi
 
 # A root-menu row cannot lack an action any more - it is an enum in the table
@@ -3242,8 +3280,8 @@ fi
 # The launcher entry is a shadow of the package's (same file name, so it replaces
 # Debian's "PCMan File Manager"): without it the launcher shows "Files" (the
 # menu) next to "PCMan File Manager", which reads as two copies of one thing.
-if grep -qs '^Name=Files (window)' "$HOME/.local/share/applications/pcmanfm.desktop"; then
-	ok "the launcher names the window 'Files (window)'"
+if grep -qsE '^Name=(Filer|Files \(window\))' "$HOME/.local/share/applications/pcmanfm.desktop"; then
+	ok "the launcher names the GTK file manager canonically"
 else
 	warn "$HOME/.local/share/applications/pcmanfm.desktop is missing or has wrong name: the launcher shows the wrong file manager name"
 fi
@@ -3323,9 +3361,6 @@ have llama-cli || _lm_missing="$_lm_missing llama-cli"
 	_lm_missing="$_lm_missing .config/hayato/models.sha256(pins)"
 grep -qs 'app_id="hayato-model"' /etc/sway/config.d/34-local-model.conf 2>/dev/null ||
 	_lm_missing="$_lm_missing 34-local-model.conf(no-float-rule)"
-grep -qs 'bindsym \$mod+Ctrl+m exec .*/hayato-model' \
-	/etc/sway/config.d/24-keys.conf 2>/dev/null ||
-	_lm_missing="$_lm_missing 24-keys.conf(no-binding)"
 menu_runs hayato-model ||
 	_lm_missing="$_lm_missing root-menu(no-row: hayato menu --rows)"
 [ -r /usr/share/applications/org.hayato.model.desktop ] ||

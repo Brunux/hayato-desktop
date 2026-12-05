@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Power menu
+Name=Power
 GenericName=Session and power
 Comment=Lock, suspend, hibernate, log out, reboot, shut down
 Exec=hayato-power

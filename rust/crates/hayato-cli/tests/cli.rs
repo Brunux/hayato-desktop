@@ -315,7 +315,7 @@ fn escape_returns_one_and_draws_the_root_menu() {
         text.contains("Terminal"),
         "the first row is drawn: {text:?}"
     );
-    assert!(text.contains("type to filter"), "{text:?}");
+    assert!(text.contains("Type a tool"), "{text:?}");
     assert!(
         text.contains("\x1b[?1049h"),
         "the alternate screen was entered"

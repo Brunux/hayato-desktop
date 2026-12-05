@@ -31,9 +31,11 @@ pub fn menu(
     let preflight = Preflight::from_machine();
     let mut screen = InstallerScreen::new(preflight, dry_run);
 
-    let mut app = App::new(Header::new("Hayato").subtitle("System Installer"))
-        .design(design.clone())
-        .screen(&mut screen);
+    let mut app = App::new(
+        Header::new("Hayato").subtitle(crate::tools::name(crate::tools::ToolId::InstallHayato)),
+    )
+    .design(design.clone())
+    .screen(&mut screen);
 
     app.run(terminal)
         .map_err(|err| Failure::new("Installer terminal session failed", err.to_string()))

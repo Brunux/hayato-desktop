@@ -1,6 +1,6 @@
 Hayato · Software                                                      Kdenlive 
 ────────────────────────────────────────────────────────────────────────────────
- Discover   Installed   Updates(3)   Cleanup    / search apps…          All APT 
+ Discover   Installed   Updates(3)   Cleanup   Packages    / search …   All APT 
 ╭ Kdenlive ────────────────────────────────────────────────────────────────────╮
 │   AVAILABLE   Full non-linear video editor with multi-track timeline and e…  │
 │                                                                              │

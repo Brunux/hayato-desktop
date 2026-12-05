@@ -194,7 +194,7 @@ impl DnsScreen {
 
         Self {
             header: Header::new("Hayato")
-                .subtitle("DNS Studio")
+                .subtitle(crate::tools::name(crate::tools::ToolId::Dns))
                 .status(format!("{con} ({dev})")),
             con,
             dev,

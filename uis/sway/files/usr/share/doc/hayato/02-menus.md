@@ -50,39 +50,39 @@ window.
 
 ## The root menu, the palette and Ask
 
-**The root menu is a window of its own now, not a dmenu list.** `bar-menu` is a
-link to `hayato`, so **Alt+Space**, the bar's button and the launcher entry open
-the framework's menu: the same rows in the same four groups (*open*, *ai*,
-*system*, *session*, the group's name dim on the right of each row), a glyph per
-row, and a filter line at the top. Each group starts with a heading (*Open*,
-*AI*, *System*, *Session*) and a rule: the heading is a label, not a row, so the
-arrows and a click pass over it. The top right counts what is there (`52
-commands`); once you type, the headings leave and the count becomes matches (`3
-matches`). **Type to narrow it** - case does not matter -
-and the best match moves to the top and is selected, so `wifi` Enter opens the
-Wi-Fi list and `lock` Enter locks: a name that starts with what you typed beats
-one where a word of it does, which beats one that only contains the letters in
-order. A group's name narrows to its rows (`system`). What you open often moves
-up, but only from the third time (a single slip does not reorder the menu); that
-history is `~/.local/state/hayato/frecency.json`, it keeps 200 entries, and
-deleting it - or a damaged copy - just starts the ranking over. Arrows move,
-**Enter** opens, **Escape** closes and changes nothing. A row starts its program
-directly, never through a shell, after the menu's window is gone.
+**The root menu (`Alt+Space`)** is a curated 16-row window arranged into six
+groups (*Work*, *Capture & Share*, *Play*, *AI*, *System*, *Session*) plus a
+trailing **All tools ›** row and an adaptive **Recent** slot at the top. At
+80×24 normal density, group names move into a muted left gutter (`work`,
+`capture`, `play`, `ai`, `system`, `session`) so all 16 fixed rows plus the
+adaptive slot fit in one screen without scrolling; on wider grids (152×45), each
+group draws its full section heading (`Row::heading`). The **Recent** slot shows
+`Install Hayato` on live media, `Stop dictation` / `Stop recording` while
+active, and up to 5 promoted non-root tools from frecency (`~/.local/state/hayato/frecency.json`,
+promoted from the 3rd launch and never duplicating a fixed root row). On a cold
+start it displays a non-selectable tip line that disappears as soon as anything
+is promoted. **Type to narrow it** — case does not matter — and the best match
+moves to the top so `wifi` Enter opens Wi-Fi and `lock` Enter locks. Arrows
+move, **Enter** opens, **Escape** clears the filter or closes and changes
+nothing. A row starts its program directly, never through a shell, after the
+menu's window is gone.
 
 **Power** opens the three rows that end the session - log out, reboot, shut
 down - inside the same window, and each one asks once more with **Cancel**
 selected: a stray Enter answers Cancel. Escape goes back one step (from the
 question to the list, from the list to the menu) before it closes anything.
 
-**The command palette** (`hayato menu palette`) is the same window over every
-row the menu has, plus the commands that need no question: one row per theme
-(*Theme: Nord* sets it), *Next theme* and *Next wallpaper*, and the two things the
-bar otherwise only does on a click: *System monitor* (`btop`) and *Next keyboard
-layout*. Its prompt says so
-(*type a command, theme or setting*), and it uses the same headings, so the
-themes sit under *System* instead of after it. The top right counts entries
-rather than commands (`72 entries`). Typing ranks it the same way. The
-applications join it later, with their icons.
+**The command directory (`hayato menu all`, alias `hayato menu palette`)** and
+**root menu search** (`Alt+Space`, then type) index everything in one place
+across five tiers:
+
+1. **Tools**: every Hayato tool (`ROOT`, `PALETTE_EXTRA`, plus `Browser`, `Find`, `Translate`, `Controller`, `Quake console`, and `Welcome / Tour`).
+2. **Deep links**: hub tabs (`Capture › Record`, `Files › Contents`, `Share › Phone`, ...) and all 54 **Settings** rows (`Settings › Network`, `Settings › Display & Sound`, ...; `Enter` opens Settings straight on that row). Legacy names (`studio`, `lens`, `grep`, `pkg`, `drop`, `connect`, `kill`, `palette`, ...) match through aliases and keywords.
+3. **Applications**: `.desktop` launchers scanned asynchronously when the menu opens (`Alt+Space` finds `firefox`, `tmux`, `lazygit`, ... without a daemon).
+4. **Themes**: every built-in `Theme: <name>` preset.
+5. **Ask fallback**: once you type 3 or more characters, `Ask <agent>: "<query>"` sits at the bottom (and becomes the only row when nothing else matches).
+
+While typing, each row shows its home in the detail column (`System`, `Settings › Network`, `Capture`, `Applications`). Inspect the full static index headlessly with `hayato menu --rows --all`.
 
 **Ask** (the *ai* group, or the **Ask** launcher entry, or `hayato ask` in a
 terminal) is one question to an AI, answered in the same window. The header
@@ -372,6 +372,9 @@ or unanswered request, the same address must wait before it can ask again
 
 **KDE Connect phones** are pinned to their certificate. A device on the Wi-Fi
 that only borrows a paired phone's name cannot unpair it or take its place.
+Per-device capability switches in `~/.config/hayato/connect/devices.json`
+(`files`, `clipboard`, `links`, `media`, `camera`, `notifications`,
+`folder_sync`, `input`, `run_command`) are enforced by every handler.
 
 **What the desktop accepts.** Share and Connect answer only on the Wi-Fi
 address in the QR code. Share itself is plain HTTP so phones open it without a

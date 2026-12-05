@@ -1,6 +1,6 @@
 Hayato · Software                                                   Edit videos 
 ────────────────────────────────────────────────────────────────────────────────
- Discover   Installed   Updates(3)   Cleanup    / search apps…          All APT 
+ Discover   Installed   Updates(3)   Cleanup   Packages    / search …   All APT 
 ╭ Edit videos ─────────────────────────────────────────────────────────────────╮
 │ ▍   Kdenlive  heavy · 4 GB note · Full non-linear video editor wit…         │
 │     Shotcut  medium · Streamlined video editor with broad for…              │

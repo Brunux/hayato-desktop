@@ -1,7 +1,6 @@
 //! Persistent trusted-device store (`~/.config/hayato/connect/devices.json`)
-//! with mode `0600` atomic writes. `DeviceCapabilities` is stored per device but
-//! not yet enforced by the handlers (audit G-003); do not describe it as a
-//! control until it is.
+//! with mode `0600` atomic writes. `DeviceCapabilities` is stored per device and
+//! enforced across every Web App HTTP/WS and KDE Connect handler (G-003).
 //!
 //! `PairThrottle` is the per-address back-off for pairing prompts.
 
@@ -17,15 +16,31 @@ use serde::{Deserialize, Serialize};
 use super::crypto::{mint_device_secret, sha256_hex};
 use crate::system::share::server::{constant_time_eq, generate_token};
 
+fn default_cap_true() -> bool {
+    true
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct DeviceCapabilities {
+    #[serde(default = "default_cap_true")]
     pub files: bool,
+    #[serde(default = "default_cap_true")]
     pub clipboard: bool,
+    #[serde(default = "default_cap_true")]
     pub links: bool,
+    #[serde(default = "default_cap_true")]
     pub media: bool,
+    #[serde(default = "default_cap_true")]
     pub camera: bool,
+    #[serde(default = "default_cap_true")]
     pub notifications: bool,
+    #[serde(default = "default_cap_true")]
     pub folder_sync: bool,
+    #[serde(default = "default_cap_true")]
+    pub input: bool,
+    #[serde(default = "default_cap_true")]
+    pub run_command: bool,
 }
 
 impl Default for DeviceCapabilities {
@@ -38,6 +53,8 @@ impl Default for DeviceCapabilities {
             camera: true,
             notifications: true,
             folder_sync: true,
+            input: true,
+            run_command: true,
         }
     }
 }
@@ -215,6 +232,24 @@ impl TrustStore {
             .find(|d| d.id == id && constant_time_eq(d.secret_hash.as_bytes(), got_hash.as_bytes()))
     }
 
+    pub fn capabilities_for(&self, id: &str) -> Option<DeviceCapabilities> {
+        self.devices
+            .iter()
+            .find(|d| d.id == id)
+            .map(|d| d.capabilities.clone())
+    }
+
+    #[cfg(test)]
+    pub fn set_capabilities(&mut self, id: &str, caps: DeviceCapabilities) -> bool {
+        if let Some(d) = self.devices.iter_mut().find(|d| d.id == id) {
+            d.capabilities = caps;
+            let _ = self.save();
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn touch(&mut self, id: &str) {
         if let Some(d) = self.devices.iter_mut().find(|d| d.id == id) {
             d.last_seen = now_epoch();
@@ -337,5 +372,16 @@ mod tests {
         assert!(th.allowed("10.0.0.5", t0 + Duration::from_secs(300)));
         th.record_approved("10.0.0.5");
         assert!(th.allowed("10.0.0.5", t0));
+    }
+
+    #[test]
+    fn old_capability_json_defaults_new_input_and_run_command_fields() {
+        let caps: DeviceCapabilities = serde_json::from_str(
+            r#"{"files":false,"clipboard":true,"links":true,"media":true,"camera":true,"notifications":true,"folder_sync":true}"#,
+        )
+        .unwrap();
+        assert!(!caps.files);
+        assert!(caps.input);
+        assert!(caps.run_command);
     }
 }

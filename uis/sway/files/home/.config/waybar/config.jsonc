@@ -8,19 +8,25 @@
 // are written as \uXXXX so the codepoints are readable and survive any editor;
 // they come from fonts-font-awesome-legacy (see uis/sway/README.md).
 //
-// Clicks:
+// Clicks (R28 Waybar contract: left opens the tool/tab, right does one quick action):
 //   busy        left: stop the task the spinner names   (see bar-busy)
-//   menu        left: root menu   right: terminal
+//   brand       left: Menu   right: All tools
 //   clock       left: switch format (time/seconds)   right: year view   scroll: calendar months
-//   sysmon      hover: CPU/RAM/disk HUD   left: btop   right: ncdu ~
-//   updates     left: open the updater (only visible when something is pending)
+//   sysmon      hover: CPU/RAM/disk HUD   left: Activity (btop)   right: Free space (ncdu ~)
+//   rec         left: Capture · Record HUD   right: stop recording
+//   cassette    left: Music (Cassette)   right: play/pause   scroll: next/prev
+//   updates     left: Software · Updates   right: refresh count
 //   tray        the StatusNotifier items of running applications
-//   layout      left: next xkb layout (hidden with a single layout)
-//   bluetooth   left: device list  right: bluetoothctl in a floating terminal
-//   network     left: Wi-Fi list   right: Hayato VPN (WireGuard & OpenVPN)
-//   volume      left: audio panel  right: mute  scroll: volume
-//   brightness  left: display panel  scroll: backlight
-//   battery     left: power panel  right: root menu
+//   layout      left: next xkb layout   right: Settings · Input (hidden with a single layout)
+//   vnc         left: Screen sharing   right: stop serving
+//   drives      left: Files · Places   right: eject drives (confirm card)
+//   bluetooth   left: Bluetooth   right: toggle radio
+//   vpn         left: VPN   right: disconnect
+//   connect     left: Share · Phone   right: stop listening
+//   network     left: Wi-Fi   right: toggle Wi-Fi radio
+//   volume      left: Sound   right: mute   scroll: volume
+//   brightness  left: Displays   right: toggle night light   scroll: backlight
+//   battery     left: Power   right: Settings · Power & Idle
 {
     "layer": "top",
     "position": "top",
@@ -73,16 +79,16 @@
     "custom/brand": {
         "format": "<span font_desc='JetBrains Mono 14' weight='bold'>H</span>",
         "tooltip": true,
-        "tooltip-format": "<span alpha='50%'>╭─</span> <b>HAYATO // DECK</b>\n<span alpha='45%'>│</span> <span alpha='65%'>Alt+Space</span>  Menu\n<span alpha='45%'>│</span> <span alpha='65%'>Search</span>     Apps\n<span alpha='45%'>│</span> <span alpha='65%'>Alt+I</span>      Lens\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] menu · [RMB] terminal</span>",
+        "tooltip-format": "<span alpha='50%'>╭─</span> <b>HAYATO // DECK</b>\n<span alpha='45%'>│</span> <span alpha='65%'>Alt+Space</span>  Menu\n<span alpha='45%'>│</span> <span alpha='65%'>Search</span>     Menu\n<span alpha='45%'>│</span> <span alpha='65%'>Alt+I</span>      Capture · Scan\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] menu · [RMB] all tools</span>",
         "on-click": "~/.config/bin/bar-menu",
-        "on-click-right": "foot"
+        "on-click-right": "hayato menu all"
     },
     "custom/brand-dot": {
         "format": "<span font_desc='JetBrains Mono 14' weight='bold'>_</span>",
         "tooltip": true,
-        "tooltip-format": "<span alpha='50%'>╭─</span> <b>HAYATO // DECK</b>\n<span alpha='45%'>│</span> <span alpha='65%'>Alt+Space</span>  Menu\n<span alpha='45%'>│</span> <span alpha='65%'>Search</span>     Apps\n<span alpha='45%'>│</span> <span alpha='65%'>Alt+I</span>      Lens\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] menu · [RMB] terminal</span>",
+        "tooltip-format": "<span alpha='50%'>╭─</span> <b>HAYATO // DECK</b>\n<span alpha='45%'>│</span> <span alpha='65%'>Alt+Space</span>  Menu\n<span alpha='45%'>│</span> <span alpha='65%'>Search</span>     Menu\n<span alpha='45%'>│</span> <span alpha='65%'>Alt+I</span>      Capture · Scan\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] menu · [RMB] all tools</span>",
         "on-click": "~/.config/bin/bar-menu",
-        "on-click-right": "foot"
+        "on-click-right": "hayato menu all"
     },
     // workspace icons: workstyle (tools/workstyle/) renames each workspace to
     // "3: <glyphs>", one per kind of window in it, and `{value}` is that whole
@@ -135,7 +141,7 @@
         "interval": 5,
         "signal": 8,
         "tooltip": true,
-        "on-click": "foot --app-id=hayato-wide --window-size-pixels=1220x800 -e btop",
+        "on-click": "hayato menu kill",
         "on-click-right": "foot --app-id=popup --window-size-pixels=940x620 -e ncdu ~"
     },
     // What busy is doing, as a spinner: only there while an action runs
@@ -193,8 +199,8 @@
         "interval": 5,
         "signal": 8,
         "tooltip": true,
-        "on-click": "playerctl -p hayato_cassette play-pause",
-        "on-click-right": "hayato-cassette --toggle",
+        "on-click": "hayato-cassette --toggle",
+        "on-click-right": "playerctl -p hayato_cassette play-pause",
         "on-scroll-up": "playerctl -p hayato_cassette next",
         "on-scroll-down": "playerctl -p hayato_cassette previous"
     },
@@ -213,7 +219,7 @@
         "signal": 8,
         "tooltip": true,
         "on-click": "hayato menu software --updates",
-        "on-click-right": "hayato menu pkg"
+        "on-click-right": "sh -c '~/.config/bin/bar-updates --count && pkill -RTMIN+8 waybar'"
     },
     "tray": {
         "icon-size": 14,
@@ -243,8 +249,8 @@
         "interval": 30,
         "signal": 8,
         "tooltip": true,
-        "on-click": "~/.config/bin/hayato-places --eject",
-        "on-click-right": "~/.config/bin/hayato-places"
+        "on-click": "hayato menu files --tab places",
+        "on-click-right": "~/.config/bin/hayato-places --eject"
     },
     "custom/keyboard-layout": {
         "exec": "~/.config/bin/bar-key",
@@ -253,7 +259,7 @@
         "signal": 8,
         "tooltip": true,
         "on-click": "~/.config/bin/bar-key next",
-        "on-click-right": "~/.config/bin/hayato-layout"
+        "on-click-right": "hayato menu settings --row input-layout"
     },
     "custom/bluetooth": {
         "exec": "~/.config/bin/bar-bt status",
@@ -262,7 +268,7 @@
         "signal": 8,
         "tooltip": true,
         "on-click": "~/.config/bin/bar-bt",
-        "on-click-right": "foot --app-id=popup bluetoothctl"
+        "on-click-right": "sh -c 'rfkill toggle bluetooth; pkill -RTMIN+8 waybar'"
     },
     "custom/vpn": {
         "exec": "hayato menu vpn --bar",
@@ -279,7 +285,7 @@
         "interval": 30,
         "signal": 8,
         "tooltip": true,
-        "on-click": "hayato connect",
+        "on-click": "hayato share --tab phone",
         "on-click-right": "hayato connect --stop"
     },
     "network": {
@@ -303,12 +309,12 @@
         "format-ethernet": "<span font_desc='JetBrains Mono 13'>\uf233</span>",
         "format-linked": "<span font_desc='JetBrains Mono 13'>\uf1e6</span>",
         "format-disconnected": "<span font_desc='JetBrains Mono 13'>\udb81\uddaa</span>",
-        "tooltip-format-wifi": "<span alpha='50%'>╭─</span> <b>NET // WI-FI</b>\n<span alpha='45%'>│</span> <span alpha='60%'>SSID</span>  {essid}\n<span alpha='45%'>│</span> <span alpha='60%'>SIG </span>  {signalStrength}%\n<span alpha='45%'>│</span> <span alpha='60%'>IF  </span>  {ifname}\n<span alpha='45%'>│</span> <span alpha='60%'>IP  </span>  {ipaddr}\n<span alpha='45%'>│</span> <span alpha='60%'>GW  </span>  {gwaddr}\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] Wi-Fi · [RMB] VPN</span>",
-        "tooltip-format-ethernet": "<span alpha='50%'>╭─</span> <b>NET // ETHERNET</b>\n<span alpha='45%'>│</span> <span alpha='60%'>IF  </span>  {ifname}\n<span alpha='45%'>│</span> <span alpha='60%'>IP  </span>  {ipaddr}\n<span alpha='45%'>│</span> <span alpha='60%'>GW  </span>  {gwaddr}\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] network · [RMB] VPN</span>",
-        "tooltip-format-linked": "<span alpha='50%'>╭─</span> <b>NET // LINKED</b>\n<span alpha='45%'>│</span> <span alpha='60%'>IF  </span>  {ifname}\n<span alpha='45%'>│</span> <span alpha='60%'>IP  </span>  no lease\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] network · [RMB] VPN</span>",
-        "tooltip-format-disconnected": "<span alpha='50%'>╭─</span> <b>NET // OFFLINE</b>\n<span alpha='45%'>│</span> <span alpha='60%'>LINK</span>  disconnected\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] Wi-Fi · [RMB] VPN</span>",
+        "tooltip-format-wifi": "<span alpha='50%'>╭─</span> <b>NET // WI-FI</b>\n<span alpha='45%'>│</span> <span alpha='60%'>SSID</span>  {essid}\n<span alpha='45%'>│</span> <span alpha='60%'>SIG </span>  {signalStrength}%\n<span alpha='45%'>│</span> <span alpha='60%'>IF  </span>  {ifname}\n<span alpha='45%'>│</span> <span alpha='60%'>IP  </span>  {ipaddr}\n<span alpha='45%'>│</span> <span alpha='60%'>GW  </span>  {gwaddr}\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] Wi-Fi · [RMB] toggle radio</span>",
+        "tooltip-format-ethernet": "<span alpha='50%'>╭─</span> <b>NET // ETHERNET</b>\n<span alpha='45%'>│</span> <span alpha='60%'>IF  </span>  {ifname}\n<span alpha='45%'>│</span> <span alpha='60%'>IP  </span>  {ipaddr}\n<span alpha='45%'>│</span> <span alpha='60%'>GW  </span>  {gwaddr}\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] network · [RMB] toggle radio</span>",
+        "tooltip-format-linked": "<span alpha='50%'>╭─</span> <b>NET // LINKED</b>\n<span alpha='45%'>│</span> <span alpha='60%'>IF  </span>  {ifname}\n<span alpha='45%'>│</span> <span alpha='60%'>IP  </span>  no lease\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] network · [RMB] toggle radio</span>",
+        "tooltip-format-disconnected": "<span alpha='50%'>╭─</span> <b>NET // OFFLINE</b>\n<span alpha='45%'>│</span> <span alpha='60%'>LINK</span>  disconnected\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] Wi-Fi · [RMB] toggle radio</span>",
         "on-click": "~/.config/bin/bar-net",
-        "on-click-right": "hayato menu vpn"
+        "on-click-right": "sh -c 'nmcli radio wifi $([ \"$(nmcli radio wifi)\" = enabled ] && echo off || echo on)'"
     },
     "pulseaudio": {
         "format": "<span font_desc='JetBrains Mono 13'>{icon}</span>",
@@ -332,9 +338,10 @@
     },
     "backlight": {
         "format": "<span font_desc='JetBrains Mono 13'>\uf185</span>",
-        "tooltip-format": "╭─ DISP // {percent}%\n│ LUM  panel backlight\n╰─ [LMB] display · [SCR] ±5%",
+        "tooltip-format": "╭─ DISP // {percent}%\n│ LUM  panel backlight\n╰─ [LMB] displays · [RMB] night light · [SCR] ±5%",
         "interval": 5,
         "on-click": "~/.config/bin/hayato-display",
+        "on-click-right": "sh -c 'case \"$(~/.config/bin/night-light status)\" in on*) ~/.config/bin/night-light stop;; *) ~/.config/bin/night-light start;; esac'",
         "on-scroll-up": "brightnessctl set 5%+",
         "on-scroll-down": "brightnessctl set 5%-"
     },
@@ -362,6 +369,10 @@
         "start-activated": false
     },
     "battery": {
+        // Use energy_full_design / charge_full_design so a transient ENODATA on
+        // sbs-battery's energy_full / charge_full cannot cause Waybar's uint32
+        // (0 - energy_now) underflow ("Full in 145 h 50 min").
+        "design-capacity": true,
         "states": {
             "warning": 30,
             "low": 10,
@@ -383,12 +394,12 @@
             "\uf241",
             "\uf240"
         ],
-        "tooltip-format": "<span alpha='50%'>╭─</span> <b>PWR // DISCHARGING</b>\n<span alpha='45%'>│</span> <span alpha='60%'>CHG</span>  {capacity}%\n<span alpha='45%'>│</span> <span alpha='60%'>REM</span>  {timeTo}\n<span alpha='45%'>│</span> <span alpha='60%'>PWR</span>  {power:.1f} W\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] power menu</span>",
-        "tooltip-format-charging": "<span alpha='50%'>╭─</span> <b>PWR // CHARGING</b>\n<span alpha='45%'>│</span> <span alpha='60%'>CHG</span>  {capacity}%\n<span alpha='45%'>│</span> <span alpha='60%'>REM</span>  {timeTo}\n<span alpha='45%'>│</span> <span alpha='60%'>PWR</span>  +{power:.1f} W\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] power menu</span>",
-        "tooltip-format-plugged": "<span alpha='50%'>╭─</span> <b>PWR // AC LINE</b>\n<span alpha='45%'>│</span> <span alpha='60%'>CHG</span>  {capacity}%\n<span alpha='45%'>│</span> <span alpha='60%'>SRC</span>  external power\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] power menu</span>",
-        "tooltip-format-full": "<span alpha='50%'>╭─</span> <b>PWR // FULL</b>\n<span alpha='45%'>│</span> <span alpha='60%'>CHG</span>  100%\n<span alpha='45%'>│</span> <span alpha='60%'>SRC</span>  charged\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] power menu</span>",
+        "tooltip-format": "<span alpha='50%'>╭─</span> <b>PWR // DISCHARGING</b>\n<span alpha='45%'>│</span> <span alpha='60%'>CHG</span>  {capacity}%\n<span alpha='45%'>│</span> <span alpha='60%'>REM</span>  {timeTo}\n<span alpha='45%'>│</span> <span alpha='60%'>PWR</span>  {power:.1f} W\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] power · [RMB] power &amp; idle</span>",
+        "tooltip-format-charging": "<span alpha='50%'>╭─</span> <b>PWR // CHARGING</b>\n<span alpha='45%'>│</span> <span alpha='60%'>CHG</span>  {capacity}%\n<span alpha='45%'>│</span> <span alpha='60%'>REM</span>  {timeTo}\n<span alpha='45%'>│</span> <span alpha='60%'>PWR</span>  +{power:.1f} W\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] power · [RMB] power &amp; idle</span>",
+        "tooltip-format-plugged": "<span alpha='50%'>╭─</span> <b>PWR // AC LINE</b>\n<span alpha='45%'>│</span> <span alpha='60%'>CHG</span>  {capacity}%\n<span alpha='45%'>│</span> <span alpha='60%'>SRC</span>  external power\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] power · [RMB] power &amp; idle</span>",
+        "tooltip-format-full": "<span alpha='50%'>╭─</span> <b>PWR // FULL</b>\n<span alpha='45%'>│</span> <span alpha='60%'>CHG</span>  100%\n<span alpha='45%'>│</span> <span alpha='60%'>SRC</span>  charged\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] power · [RMB] power &amp; idle</span>",
         "interval": 30,
         "on-click": "~/.config/bin/bar-power",
-        "on-click-right": "~/.config/bin/hayato-power"
+        "on-click-right": "hayato menu settings --row idle"
     }
 }

@@ -320,7 +320,8 @@ impl ThemePickerScreen {
             original_theme,
             live_design,
             phase: PreviewPhase::Idle,
-            header: Header::new("Hayato").subtitle("Theme & Appearance"),
+            header: Header::new("Hayato")
+                .subtitle(crate::tools::name(crate::tools::ToolId::Themes)),
             keybar: vec![
                 KeyHint::new("Enter", "apply"),
                 KeyHint::new("\u{2191}\u{2193}", "preview"),
@@ -1070,9 +1071,11 @@ pub fn menu(
     design: &Design,
 ) -> Result<i32, Failure> {
     let mut screen = ThemePickerScreen::with_design(design);
-    let mut app = hayato_ui::App::new(Header::new("Hayato").subtitle("Theme & Appearance"))
-        .design(design.clone())
-        .screen(&mut screen);
+    let mut app = hayato_ui::App::new(
+        Header::new("Hayato").subtitle(crate::tools::name(crate::tools::ToolId::Themes)),
+    )
+    .design(design.clone())
+    .screen(&mut screen);
     app.run(terminal)
         .map_err(|e| Failure::new("theme picker encountered an error", e.to_string()))
 }

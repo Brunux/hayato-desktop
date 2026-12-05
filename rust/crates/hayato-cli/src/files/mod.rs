@@ -16,6 +16,7 @@
 pub mod browse;
 pub mod find;
 pub mod grep;
+pub mod hub;
 mod md5;
 pub mod open;
 pub mod open_ui;

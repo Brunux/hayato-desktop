@@ -782,9 +782,9 @@ impl DisplayScreen {
             cursor: 0,
             banner: None,
             header: Header::new("Hayato").subtitle(if hotplug {
-                "Display Quick Setup"
+                "Displays \u{00b7} Quick"
             } else {
-                "Display Studio"
+                crate::tools::name(crate::tools::ToolId::Displays)
             }),
             keybar: Vec::new(),
             row_hits: RefCell::new(Vec::new()),
@@ -923,9 +923,9 @@ impl DisplayScreen {
         };
         self.header = Header::new("Hayato")
             .subtitle(if self.hotplug {
-                "Display Quick Setup"
+                "Displays \u{00b7} Quick"
             } else {
-                "Display Studio"
+                crate::tools::name(crate::tools::ToolId::Displays)
             })
             .status(summary);
         self.keybar = match self.phase {

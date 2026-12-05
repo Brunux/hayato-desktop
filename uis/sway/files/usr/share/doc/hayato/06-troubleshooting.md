@@ -1042,3 +1042,35 @@ where it fails.
   shows the kernel events; if `BTN_DPAD_*`/`ABS_HAT0*` never appear, the pad's
   mode switch (XInput vs DirectInput, or a Bluetooth profile) is the problem,
   not Hayato.
+
+## Renamed tools (old name → canonical name)
+
+Every non-hub tool uses one plain name across the menu (`Alt+Space`), window
+headers, `.desktop` launchers, and this manual (`hayato-cli/src/tools.rs`).
+All old CLI commands, symlinks, and brand names continue to work as search
+keywords and aliases.
+
+| Old name / brand | Canonical name | CLI (aliases kept) |
+|---|---|---|
+| Files (window) | **Filer** | `hayato-filer` |
+| Cassette | **Music** | `hayato-cassette` |
+| Audio output / Audio & Per-App Mixer | **Sound** | `hayato menu audio`, `bar-audio` |
+| Theme Selector / Theme & Appearance | **Themes** | `hayato menu theme`, `hayato-theme-picker` |
+| Developer | **Backup & Health** | `hayato menu dev`, `hayato-dev` |
+| End a process / Processes | **Activity** | `hayato menu kill`, `hayato-kill` |
+| Time zone / Date & Time Studio | **Date & time** | `hayato menu tz`, `hayato-tz` |
+| Display arrangement / Display Studio | **Displays** | `hayato menu display`, `hayato-display` |
+| Remote Desktop (VNC) / Screen Share (VNC) | **Screen sharing** | `hayato menu vnc`, `hayato-vnc` |
+| SSH / Remote Login (SSH) | **Remote login** | `hayato menu ssh`, `hayato-ssh` |
+| Auxiliary swap / Memory & Swap Studio | **Swap** | `hayato menu swap`, `hayato-swap` |
+| Format a disk / Format Studio | **Format** | `hayato menu format`, `hayato-format` |
+| Window switcher | **Windows** | `hayato menu window`, `hayato-window` |
+| Run command | **Run** | `hayato menu run`, `hayato-run` |
+| Setup Assistant / Personal Setup Assistant | **Setup** | `hayato menu setup` |
+| System Installer | **Install Hayato** | `hayato installer`, `hayato-installer` |
+| Greeter settings / Greeter Settings | **Login screen** | `hayato menu greeter` |
+| Translate Studio | **Translate** | `hayato menu translate`, `translate` |
+| Power menu | **Power** | `hayato menu power`, `hayato-power` |
+| Lock screen | **Lock** | `sway-lock` |
+| About Hayato | **About** | `hayato menu about`, `hayato-about` |
+| Hayato Menu | **Menu** | `hayato menu`, `bar-menu` |

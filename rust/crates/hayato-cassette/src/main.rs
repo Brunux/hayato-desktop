@@ -288,7 +288,7 @@ fn bar_json_from(now: Option<&NowPlayingFile>) -> String {
          <span alpha='45%'>│</span> <span alpha='60%'>TRK</span>  {}\n\
          <span alpha='45%'>│</span> <span alpha='60%'>ART</span>  {}\n\
          <span alpha='45%'>│</span> <span alpha='60%'>SRC</span>  {} · {} / {}\n\
-         <span alpha='45%'>│</span> <span alpha='65%'>[LMB] pause · [RMB] toggle · [SCR] next/prev</span>\n\
+         <span alpha='45%'>│</span> <span alpha='65%'>[LMB] open · [RMB] play/pause · [SCR] next/prev</span>\n\
          <span alpha='50%'>╰─</span> <span alpha='65%'>Esc hides the window · q inside it quits</span>",
         escape_pango(&now.title),
         escape_pango(&now.artist),
@@ -346,7 +346,7 @@ mod tests {
         assert_eq!(text.chars().count(), 2 + 20);
         let tip = v["tooltip"].as_str().unwrap();
         assert!(tip.contains("CASSETTE // PLAYING"));
-        assert!(tip.contains("[LMB] pause · [RMB] toggle · [SCR] next/prev"));
+        assert!(tip.contains("[LMB] open · [RMB] play/pause · [SCR] next/prev"));
         assert!(
             tip.contains("q inside it quits"),
             "the bar must say how to quit"

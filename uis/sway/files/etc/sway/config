@@ -8,12 +8,12 @@
 
 ### Variables
 #
-# The modifier is defined exactly once, in config.d/00-logo-key.conf (Mod1 = Alt:
+# The modifier is defined exactly once, in /etc/sway/00-logo-key.conf (Mod1 = Alt:
 # this Chromebook has no dedicated logo key, and the Search key (Super_L) opens
-# the launcher). It is included here, before the first `$mod` binding; the
-# config.d glob at the end reads it again, which only repeats the same value.
-# Never add another `set $mod` anywhere (check-desktop.sh fails on it).
-include /etc/sway/config.d/00-logo-key.conf
+# the launcher). It sits outside config.d/ so the `config.d/*` glob at the end
+# does not read it twice. Never add another `set $mod` anywhere
+# (check-desktop.sh fails on it).
+include /etc/sway/00-logo-key.conf
 
 # Home row direction keys, like vim
 set $left h

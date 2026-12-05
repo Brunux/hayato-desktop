@@ -753,8 +753,11 @@ fn handle_tcp_stream(
     if !took_slot {
         return;
     }
-    if is_trusted_initially {
-        send_initial_kde_state(&out_tx);
+    if let Some(caps) = shared.trust.lock().ok().and_then(|t| {
+        t.verify_kde(&peer_id, &peer_cert_fp)
+            .map(|d| d.capabilities.clone())
+    }) {
+        send_initial_kde_state(&out_tx, &caps);
         let _ = shared.ev_tx.send(ConnectEvent::SyncUpdated {
             summary: format!("KDE Connect linked: {peer_name}"),
         });
@@ -943,11 +946,13 @@ fn handle_kde_packet(
                     payload_size: None,
                     payload_transfer_info: None,
                 };
+                let mut paired_caps = None;
                 if approved
                     && let Ok(mut trust) = sh_wait.trust.lock()
-                    && trust.pair_kde_device(&pid, &pname, &ptype, &cfp).is_ok()
+                    && let Ok(dev) = trust.pair_kde_device(&pid, &pname, &ptype, &cfp)
                 {
                     reply.body = json!({ "pair": true });
+                    paired_caps = Some(dev.capabilities);
                     let _ = sh_wait.ev_tx.send(ConnectEvent::SyncUpdated {
                         summary: format!("Paired KDE Connect: {pname}"),
                     });
@@ -957,23 +962,22 @@ fn handle_kde_packet(
                     && let Some(s) = sess.get(&pid)
                 {
                     let _ = s.out_tx.send(format!("{line}\n"));
-                    if approved {
-                        send_initial_kde_state(&s.out_tx);
+                    if let Some(caps) = paired_caps {
+                        send_initial_kde_state(&s.out_tx, &caps);
                     }
                 }
             });
         return;
     }
 
-    // All plugin packets require prior explicit pairing verification
-    let is_trusted = shared
-        .trust
-        .lock()
-        .map(|t| t.verify_kde(peer_id, peer_cert_fp).is_some())
-        .unwrap_or(false);
-    if !is_trusted {
+    // All plugin packets require prior explicit pairing verification and the
+    // peer's per-device capability switch (G-003).
+    let Some(caps) = shared.trust.lock().ok().and_then(|t| {
+        t.verify_kde(peer_id, peer_cert_fp)
+            .map(|d| d.capabilities.clone())
+    }) else {
         return;
-    }
+    };
 
     match pkt.kind.as_str() {
         "kdeconnect.battery" => {
@@ -998,6 +1002,9 @@ fn handle_kde_packet(
             }
         }
         "kdeconnect.clipboard" | "kdeconnect.clipboard.connect" => {
+            if !caps.clipboard {
+                return;
+            }
             if let Some(content) = pkt.body["content"].as_str()
                 && !content.is_empty()
             {
@@ -1020,7 +1027,7 @@ fn handle_kde_packet(
             }
         }
         "kdeconnect.notification" => {
-            if pkt.body["isCancel"].as_bool().unwrap_or(false) {
+            if !caps.notifications || pkt.body["isCancel"].as_bool().unwrap_or(false) {
                 return;
             }
             let app = pkt.body["appName"].as_str().unwrap_or(peer_name);
@@ -1037,6 +1044,9 @@ fn handle_kde_packet(
         }
         "kdeconnect.share.request" => {
             if let Some(url) = pkt.body["url"].as_str() {
+                if !caps.links {
+                    return;
+                }
                 let trimmed = url.trim();
                 if (trimmed.starts_with("http://") || trimmed.starts_with("https://"))
                     && !trimmed.chars().any(char::is_control)
@@ -1048,8 +1058,12 @@ fn handle_kde_packet(
                     });
                 }
             } else if let Some(text) = pkt.body["text"].as_str() {
+                if !caps.clipboard {
+                    return;
+                }
                 (shared.on_clipboard)(text, peer_name);
             } else if let Some(fname) = pkt.body["filename"].as_str()
+                && caps.files
                 && let Some(port) = pkt
                     .payload_transfer_info
                     .as_ref()
@@ -1081,6 +1095,9 @@ fn handle_kde_packet(
             }
         }
         "kdeconnect.mpris.request" => {
+            if !caps.media {
+                return;
+            }
             let cmd = if pkt.body["action"].as_str() == Some("PlayPause") {
                 Some("play_pause")
             } else if pkt.body["action"].as_str() == Some("Next") {
@@ -1149,10 +1166,12 @@ fn handle_kde_packet(
             });
         }
         "kdeconnect.mousepad.request" => {
-            handle_mousepad_packet(&pkt.body);
+            if caps.input {
+                handle_mousepad_packet(&pkt.body);
+            }
         }
         "kdeconnect.presenter" => {
-            if !pkt.body["stop"].as_bool().unwrap_or(false) {
+            if caps.input && !pkt.body["stop"].as_bool().unwrap_or(false) {
                 let dx = (pkt.body["dx"].as_f64().unwrap_or(0.0) * 180.0).round() as i32;
                 let dy = (pkt.body["dy"].as_f64().unwrap_or(0.0) * 180.0).round() as i32;
                 if dx != 0 || dy != 0 {
@@ -1161,6 +1180,9 @@ fn handle_kde_packet(
             }
         }
         "kdeconnect.runcommand.request" => {
+            if !caps.run_command {
+                return;
+            }
             if pkt.body["requestCommandList"].as_bool().unwrap_or(false) {
                 let _ = write_ssl_packet(ssl, &build_runcommand_list_packet());
             } else if let Some(key) = pkt.body["key"].as_str()
@@ -1257,7 +1279,7 @@ fn exec_curated_command(key: &str) -> Option<&'static str> {
     Some(entry.name)
 }
 
-fn send_initial_kde_state(out_tx: &Sender<String>) {
+fn send_initial_kde_state(out_tx: &Sender<String>, caps: &super::trust::DeviceCapabilities) {
     let packets: Vec<Option<KdePacket>> = vec![
         Some(KdePacket {
             id: now_ms(),
@@ -1267,8 +1289,8 @@ fn send_initial_kde_state(out_tx: &Sender<String>) {
             payload_transfer_info: None,
         }),
         build_laptop_battery_packet(),
-        Some(build_runcommand_list_packet()),
-        Some(KdePacket {
+        caps.run_command.then(build_runcommand_list_packet),
+        caps.input.then(|| KdePacket {
             id: now_ms(),
             kind: "kdeconnect.mousepad.keyboardstate".to_string(),
             body: json!({ "state": true }),
@@ -1771,5 +1793,43 @@ mod tests {
         .unwrap();
         std::thread::sleep(Duration::from_millis(120));
         assert_eq!(*clip_hit.lock().unwrap(), "kde-sync-ok");
+
+        // Revoking a capability blocks the corresponding KDE Connect handler.
+        let peer_id = ident_b.device_id.clone();
+        {
+            let mut trust = bridge.shared.trust.lock().unwrap();
+            let mut caps = trust.capabilities_for(&peer_id).unwrap();
+            caps.clipboard = false;
+            caps.run_command = false;
+            assert!(trust.set_capabilities(&peer_id, caps));
+        }
+        write_ssl_packet(
+            &mut ssl,
+            &KdePacket {
+                id: 3,
+                kind: "kdeconnect.clipboard".into(),
+                body: json!({ "content": "should-be-blocked" }),
+                payload_size: None,
+                payload_transfer_info: None,
+            },
+        )
+        .unwrap();
+        write_ssl_packet(
+            &mut ssl,
+            &KdePacket {
+                id: 4,
+                kind: "kdeconnect.runcommand.request".into(),
+                body: json!({ "requestCommandList": true }),
+                payload_size: None,
+                payload_transfer_info: None,
+            },
+        )
+        .unwrap();
+        std::thread::sleep(Duration::from_millis(120));
+        assert_eq!(
+            *clip_hit.lock().unwrap(),
+            "kde-sync-ok",
+            "revoked clipboard capability must block incoming clipboard packets"
+        );
     }
 }

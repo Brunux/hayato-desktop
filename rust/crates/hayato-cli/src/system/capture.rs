@@ -272,11 +272,17 @@ impl CaptureScreen {
 
     fn update_header(&mut self) {
         let status = match &self.mode {
-            CaptureMode::Idle => format!(
-                "Ready \u{00b7} {}/{}",
-                self.shot_dir.display(),
-                self.day_str
-            ),
+            CaptureMode::Idle => {
+                let dir = match std::env::var_os("HOME") {
+                    Some(home) => self
+                        .shot_dir
+                        .strip_prefix(Path::new(&home))
+                        .map(|rel| format!("~/{}", rel.display()))
+                        .unwrap_or_else(|_| self.shot_dir.display().to_string()),
+                    None => self.shot_dir.display().to_string(),
+                };
+                format!("Ready \u{00b7} {dir}/{}", self.day_str)
+            }
             CaptureMode::Recording { elapsed, size, .. } => {
                 format!("● REC {elapsed} \u{00b7} {size} \u{00b7} Enter stops")
             }

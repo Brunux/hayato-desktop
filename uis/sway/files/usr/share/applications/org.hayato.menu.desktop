@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Hayato Menu
+Name=Menu
 GenericName=Applications and session
 Comment=Applications, settings and session actions in one list
 Exec=bar-menu

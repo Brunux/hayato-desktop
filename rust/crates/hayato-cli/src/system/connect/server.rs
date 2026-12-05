@@ -963,37 +963,33 @@ fn handle_tls_connection(
             let _ = ssl.write_all(html.as_bytes());
         }
         ("POST", "/api/upload") => {
-            if !verify_http_auth(&shared, &device_id_hdr, &device_secret_hdr) {
-                let _ = ssl.write_all(
-                    b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 12\r\n\r\nUnauthorized",
-                );
+            if !require_http_cap(&mut ssl, &shared, &device_id_hdr, &device_secret_hdr, |c| {
+                c.files
+            }) {
                 return;
             }
             handle_http_upload(ssl, content_length, &filename_hdr, &shared);
         }
         ("POST", "/api/clip") => {
-            if !verify_http_auth(&shared, &device_id_hdr, &device_secret_hdr) {
-                let _ = ssl.write_all(
-                    b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 12\r\n\r\nUnauthorized",
-                );
+            if !require_http_cap(&mut ssl, &shared, &device_id_hdr, &device_secret_hdr, |c| {
+                c.clipboard
+            }) {
                 return;
             }
             handle_http_clip(ssl, content_length, &shared);
         }
         ("POST", "/api/notify") => {
-            if !verify_http_auth(&shared, &device_id_hdr, &device_secret_hdr) {
-                let _ = ssl.write_all(
-                    b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 12\r\n\r\nUnauthorized",
-                );
+            if !require_http_cap(&mut ssl, &shared, &device_id_hdr, &device_secret_hdr, |c| {
+                c.notifications
+            }) {
                 return;
             }
             handle_http_notify(ssl, content_length, &shared);
         }
         ("POST", "/api/sync/upload") => {
-            if !verify_http_auth(&shared, &device_id_hdr, &device_secret_hdr) {
-                let _ = ssl.write_all(
-                    b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 12\r\n\r\nUnauthorized",
-                );
+            if !require_http_cap(&mut ssl, &shared, &device_id_hdr, &device_secret_hdr, |c| {
+                c.folder_sync
+            }) {
                 return;
             }
             let Some(len) = content_length_hdr else {
@@ -1007,47 +1003,57 @@ fn handle_tls_connection(
         ("POST", "/api/ticket") => {
             // The device secret travels in headers only; a download URL carries
             // a one-time ticket that expires in 60 s (audit G-011).
-            if !verify_http_auth(&shared, &device_id_hdr, &device_secret_hdr) {
+            let Some(caps) = verify_http_caps(&shared, &device_id_hdr, &device_secret_hdr) else {
                 let _ = ssl.write_all(
                     b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 12\r\n\r\nUnauthorized",
                 );
                 return;
-            }
-            handle_ticket_request(ssl, content_length, &shared);
+            };
+            handle_ticket_request(ssl, content_length, &caps, &shared);
         }
         ("GET", "/api/sync/download") => {
             let rel_q = query_param(query_str, "rel")
                 .map(|r| percent_decode(&r))
                 .unwrap_or_default();
-            if !ticket_or_header_auth(
+            match ticket_or_header_auth(
                 &shared,
                 query_str,
                 &device_id_hdr,
                 &device_secret_hdr,
                 &TicketTarget::Sync(rel_q.clone()),
             ) {
-                let _ = ssl.write_all(
-                    b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 12\r\n\r\nUnauthorized",
-                );
-                return;
+                AuthCheck::Allowed => handle_sync_download(ssl, &rel_q, &shared),
+                AuthCheck::Forbidden => {
+                    let _ = ssl
+                        .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 9\r\n\r\nForbidden");
+                }
+                AuthCheck::Unauthorized => {
+                    let _ = ssl.write_all(
+                        b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 12\r\n\r\nUnauthorized",
+                    );
+                }
             }
-            handle_sync_download(ssl, &rel_q, &shared);
         }
         ("GET", p) if p.starts_with("/api/download/") => {
             let offer_id = p.trim_start_matches("/api/download/");
-            if !ticket_or_header_auth(
+            match ticket_or_header_auth(
                 &shared,
                 query_str,
                 &device_id_hdr,
                 &device_secret_hdr,
                 &TicketTarget::Offer(offer_id.to_string()),
             ) {
-                let _ = ssl.write_all(
-                    b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 12\r\n\r\nUnauthorized",
-                );
-                return;
+                AuthCheck::Allowed => handle_http_download(ssl, offer_id, &shared),
+                AuthCheck::Forbidden => {
+                    let _ = ssl
+                        .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 9\r\n\r\nForbidden");
+                }
+                AuthCheck::Unauthorized => {
+                    let _ = ssl.write_all(
+                        b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 12\r\n\r\nUnauthorized",
+                    );
+                }
             }
-            handle_http_download(ssl, offer_id, &shared);
         }
         _ => {
             let _ = ssl.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\n\r\nNot Found");
@@ -1195,6 +1201,9 @@ fn handle_websocket(
                 }
             }
             Ok(Message::Binary(bin)) => {
+                if !peer_allows(&shared, &authed_peer.device_id, |c| c.camera) {
+                    continue;
+                }
                 if bin.starts_with(b"HAUD") {
                     shared.cam.push_pcm_audio(&bin[4..]);
                 } else {
@@ -1436,6 +1445,19 @@ fn run_pairing_gate<S: Read + Write>(
     })
 }
 
+fn peer_allows(
+    shared: &Arc<SharedState>,
+    device_id: &str,
+    check: impl FnOnce(&super::trust::DeviceCapabilities) -> bool,
+) -> bool {
+    shared
+        .trust
+        .lock()
+        .ok()
+        .and_then(|t| t.capabilities_for(device_id))
+        .is_some_and(|c| check(&c))
+}
+
 fn handle_ws_message<S: Read + Write>(
     msg: InboundWsMsg,
     peer: &ConnectedPeer,
@@ -1444,9 +1466,15 @@ fn handle_ws_message<S: Read + Write>(
 ) {
     match msg {
         InboundWsMsg::Clipboard { text } => {
+            if !peer_allows(shared, &peer.device_id, |c| c.clipboard) {
+                return;
+            }
             apply_inbound_clipboard(&text, &peer.name, shared);
         }
         InboundWsMsg::Link { url } => {
+            if !peer_allows(shared, &peer.device_id, |c| c.links) {
+                return;
+            }
             let trimmed = url.trim().to_string();
             if (trimmed.starts_with("http://") || trimmed.starts_with("https://"))
                 && !trimmed.chars().any(char::is_control)
@@ -1469,6 +1497,9 @@ fn handle_ws_message<S: Read + Write>(
             }
         }
         InboundWsMsg::Note { title, text } => {
+            if !peer_allows(shared, &peer.device_id, |c| c.files) {
+                return;
+            }
             if !text.trim().is_empty() && text.len() <= MAX_CLIP_BYTES {
                 if save_note_to_inbox(&title, &text, &peer.name).is_ok()
                     && let Ok(mut tel) = shared.telemetry.lock()
@@ -1485,6 +1516,9 @@ fn handle_ws_message<S: Read + Write>(
             }
         }
         InboundWsMsg::MediaCmd { cmd } => {
+            if !peer_allows(shared, &peer.device_id, |c| c.media) {
+                return;
+            }
             if exec_media_cmd(&cmd).is_ok() {
                 let snap = poll_media();
                 if let Ok(mut tel) = shared.telemetry.lock() {
@@ -1507,6 +1541,9 @@ fn handle_ws_message<S: Read + Write>(
             width,
             height,
         } => {
+            if !peer_allows(shared, &peer.device_id, |c| c.camera) {
+                return;
+            }
             shared.cam.set_meta(active, facing, width, height);
             if let Ok(mut tel) = shared.telemetry.lock() {
                 tel.cam = shared.cam.telemetry();
@@ -1519,6 +1556,9 @@ fn handle_ws_message<S: Read + Write>(
             }
         }
         InboundWsMsg::Alert { title, body } => {
+            if !peer_allows(shared, &peer.device_id, |c| c.notifications) {
+                return;
+            }
             if !body.trim().is_empty() && body.len() <= MAX_CLIP_BYTES {
                 let _ = send_desktop_alert(&peer.name, &title, &body);
                 if let Ok(mut tel) = shared.telemetry.lock() {
@@ -1534,6 +1574,9 @@ fn handle_ws_message<S: Read + Write>(
             }
         }
         InboundWsMsg::SyncManifest { files } => {
+            if !peer_allows(shared, &peer.device_id, |c| c.folder_sync) {
+                return;
+            }
             let root = shared
                 .sync_root
                 .lock()
@@ -1780,9 +1823,23 @@ fn release_upload(shared: &Arc<SharedState>, len: u64) {
     }
 }
 
+enum AuthCheck {
+    Allowed,
+    Forbidden,
+    Unauthorized,
+}
+
+fn target_allowed(caps: &super::trust::DeviceCapabilities, target: &TicketTarget) -> bool {
+    match target {
+        TicketTarget::Offer(_) => caps.files,
+        TicketTarget::Sync(_) => caps.folder_sync,
+    }
+}
+
 fn handle_ticket_request(
     mut ssl: SslStream<TcpStream>,
     content_length: u64,
+    caps: &super::trust::DeviceCapabilities,
     shared: &Arc<SharedState>,
 ) {
     if content_length == 0 || content_length > 8192 {
@@ -1797,6 +1854,10 @@ fn handle_ticket_request(
         let _ = ssl.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 11\r\n\r\nBad payload");
         return;
     };
+    if !target_allowed(caps, &target) {
+        let _ = ssl.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 9\r\n\r\nForbidden");
+        return;
+    }
     let ticket = generate_token();
     let now = Instant::now();
     if let Ok(mut tickets) = shared.tickets.lock() {
@@ -1826,16 +1887,25 @@ fn ticket_or_header_auth(
     device_id_hdr: &str,
     device_secret_hdr: &str,
     want: &TicketTarget,
-) -> bool {
-    if verify_http_auth(shared, device_id_hdr, device_secret_hdr) {
-        return true;
+) -> AuthCheck {
+    if let Some(caps) = verify_http_caps(shared, device_id_hdr, device_secret_hdr) {
+        return if target_allowed(&caps, want) {
+            AuthCheck::Allowed
+        } else {
+            AuthCheck::Forbidden
+        };
     }
     let ticket = query_param(query, "ticket").unwrap_or_default();
-    shared
+    if shared
         .tickets
         .lock()
         .map(|mut t| take_ticket(&mut t, &ticket, want, Instant::now()))
         .unwrap_or(false)
+    {
+        AuthCheck::Allowed
+    } else {
+        AuthCheck::Unauthorized
+    }
 }
 
 fn handle_sync_download(mut ssl: SslStream<TcpStream>, rel: &str, shared: &Arc<SharedState>) {
@@ -1991,15 +2061,42 @@ fn handle_http_download(mut ssl: SslStream<TcpStream>, offer_id: &str, shared: &
     }
 }
 
-fn verify_http_auth(shared: &Arc<SharedState>, dev_id: &str, secret: &str) -> bool {
+fn verify_http_caps(
+    shared: &Arc<SharedState>,
+    dev_id: &str,
+    secret: &str,
+) -> Option<super::trust::DeviceCapabilities> {
     if dev_id.is_empty() || secret.is_empty() {
-        return false;
+        return None;
     }
     shared
         .trust
         .lock()
-        .map(|t| t.verify(dev_id, secret).is_some())
-        .unwrap_or(false)
+        .ok()
+        .and_then(|t| t.verify(dev_id, secret).map(|d| d.capabilities.clone()))
+}
+
+fn require_http_cap(
+    ssl: &mut SslStream<TcpStream>,
+    shared: &Arc<SharedState>,
+    dev_id: &str,
+    secret: &str,
+    check: impl FnOnce(&super::trust::DeviceCapabilities) -> bool,
+) -> bool {
+    let Some(caps) = verify_http_caps(shared, dev_id, secret) else {
+        let _ =
+            ssl.write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 12\r\n\r\nUnauthorized");
+        return false;
+    };
+    if !check(&caps) {
+        let _ = ssl.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 9\r\n\r\nForbidden");
+        return false;
+    }
+    true
+}
+
+fn verify_http_auth(shared: &Arc<SharedState>, dev_id: &str, secret: &str) -> bool {
+    verify_http_caps(shared, dev_id, secret).is_some()
 }
 
 fn apply_inbound_clipboard(text: &str, from: &str, shared: &Arc<SharedState>) -> bool {
@@ -2770,5 +2867,61 @@ mod tests {
         remove_runtime_marker(&marker);
         assert!(!marker.exists());
         assert!(dir.exists());
+    }
+
+    #[test]
+    fn revoked_web_capabilities_block_http_ticket_and_ws_handlers() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut trust = TrustStore::load_from(dir.path().join("devices.json"));
+        let (dev, secret) = trust.pair_device("Phone", "Test").unwrap();
+        let caps = super::super::trust::DeviceCapabilities {
+            files: false,
+            clipboard: false,
+            folder_sync: false,
+            ..Default::default()
+        };
+        assert!(trust.set_capabilities(&dev.id, caps));
+
+        let (srv, _rx) = ConnectServer::start(trust, Some(dir.path()), dir.path().to_path_buf())
+            .expect("start connect server");
+
+        use openssl::ssl::{SslConnector, SslMethod, SslVerifyMode};
+        let mut connector = SslConnector::builder(SslMethod::tls()).unwrap();
+        connector.set_verify(SslVerifyMode::NONE);
+        let ssl = connector.build();
+
+        let send_http = |req: String| -> String {
+            let tcp = TcpStream::connect((srv.ip.as_str(), srv.port)).unwrap();
+            let mut s = ssl.connect("localhost", tcp).unwrap();
+            s.write_all(req.as_bytes()).unwrap();
+            let mut out = String::new();
+            let _ = s.read_to_string(&mut out);
+            out
+        };
+
+        let clip_resp = send_http(format!(
+            "POST /api/clip HTTP/1.1\r\nHost: localhost\r\nX-Device-Id: {}\r\nX-Device-Secret: {}\r\nContent-Length: 4\r\nConnection: close\r\n\r\ntest",
+            dev.id, secret
+        ));
+        assert!(clip_resp.starts_with("HTTP/1.1 403 Forbidden"));
+
+        let ticket_body = r#"{"offer":"o1"}"#;
+        let ticket_resp = send_http(format!(
+            "POST /api/ticket HTTP/1.1\r\nHost: localhost\r\nX-Device-Id: {}\r\nX-Device-Secret: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            dev.id,
+            secret,
+            ticket_body.len(),
+            ticket_body
+        ));
+        assert!(ticket_resp.starts_with("HTTP/1.1 403 Forbidden"));
+
+        let sync_resp = send_http(format!(
+            "GET /api/sync/download?rel=foo.txt HTTP/1.1\r\nHost: localhost\r\nX-Device-Id: {}\r\nX-Device-Secret: {}\r\nConnection: close\r\n\r\n",
+            dev.id, secret
+        ));
+        assert!(sync_resp.starts_with("HTTP/1.1 403 Forbidden"));
+
+        assert!(!peer_allows(&srv.shared, &dev.id, |c| c.clipboard));
+        assert!(peer_allows(&srv.shared, &dev.id, |c| c.links));
     }
 }

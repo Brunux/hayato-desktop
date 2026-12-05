@@ -102,7 +102,7 @@ impl Default for WorkerState {
 }
 
 /// Determine IPC directory: explicit -> `HAYATO_INSTALL_STATE_DIR` -> `/run/hayato-install` (if root)
-/// -> `$XDG_RUNTIME_DIR/hayato-install` -> `/tmp/hayato-install`.
+/// -> `hayato_ui::runtime::runtime_dir()/hayato-install` (never shared `/tmp`).
 pub fn resolve_state_dir(explicit: Option<&str>) -> PathBuf {
     if let Some(dir) = explicit.filter(|s| !s.is_empty()) {
         let p = PathBuf::from(dir);
@@ -123,20 +123,18 @@ pub fn resolve_state_dir(explicit: Option<&str>) -> PathBuf {
             return p;
         }
     }
-    if let Ok(runtime) = std::env::var("XDG_RUNTIME_DIR") {
-        let p = PathBuf::from(runtime).join("hayato-install");
-        if ensure_dir_0755(&p).is_ok() {
-            return p;
-        }
-    }
-    let p = PathBuf::from("/tmp/hayato-install");
-    let _ = ensure_dir_0755(&p);
+    let p = hayato_ui::runtime::runtime_dir().join("hayato-install");
+    let _ = ensure_dir_mode(&p, 0o700);
     p
 }
 
-fn ensure_dir_0755(dir: &Path) -> io::Result<()> {
+fn ensure_dir_mode(dir: &Path, mode: u32) -> io::Result<()> {
     fs::create_dir_all(dir)?;
-    fs::set_permissions(dir, Permissions::from_mode(0o755))
+    fs::set_permissions(dir, Permissions::from_mode(mode))
+}
+
+fn ensure_dir_0755(dir: &Path) -> io::Result<()> {
+    ensure_dir_mode(dir, 0o755)
 }
 
 pub fn shared_state_file_path() -> PathBuf {
@@ -742,5 +740,12 @@ mod tests {
         assert!(phase_label(4, BootType::Uefi).contains("systemd-boot"));
         assert!(phase_label(0, BootType::Extlinux).contains("GPT /boot"));
         assert!(phase_label(4, BootType::Extlinux).contains("extlinux"));
+    }
+
+    #[test]
+    fn resolve_state_dir_never_uses_shared_tmp_fallback() {
+        let resolved = resolve_state_dir(None);
+        assert_ne!(resolved, PathBuf::from("/tmp/hayato-install"));
+        assert!(resolved.ends_with("hayato-install"));
     }
 }

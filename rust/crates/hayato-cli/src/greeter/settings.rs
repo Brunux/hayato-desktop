@@ -191,7 +191,8 @@ impl GreeterSettingsScreen {
             last_blink: Instant::now(),
             density,
             reduced_motion,
-            header: Header::new("Hayato").subtitle("Greeter Settings"),
+            header: Header::new("Hayato")
+                .subtitle(crate::tools::name(crate::tools::ToolId::LoginScreen)),
             keybar_main: vec![
                 KeyHint::new("Enter", "toggle / edit"),
                 KeyHint::new("Tab", "actions"),

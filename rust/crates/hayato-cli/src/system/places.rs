@@ -132,7 +132,7 @@ pub fn bar_json_for(drives: &[MountedDrive]) -> String {
         ));
     }
     lines.push(
-        "<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] eject · [RMB] places</span>"
+        "<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] places · [RMB] eject</span>"
             .to_string(),
     );
     let tooltip = lines.join("\n");
@@ -1382,7 +1382,7 @@ mmcblk0p1 part ext4 ROOT /
         assert!(one.contains("DRV // 1 MOUNTED"));
         assert!(one.contains("▸ NURA-BACKUP"));
         assert!(one.contains("[exfat]"));
-        assert!(one.contains("[LMB] eject · [RMB] places"));
+        assert!(one.contains("[LMB] places · [RMB] eject"));
 
         let d2 = MountedDrive {
             label: "PHOTOS".into(),

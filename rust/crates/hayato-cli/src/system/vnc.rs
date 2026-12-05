@@ -401,7 +401,7 @@ impl VncScreen {
             list,
             banner,
             header: Header::new("Hayato")
-                .subtitle("Screen Share (VNC)")
+                .subtitle(crate::tools::name(crate::tools::ToolId::ScreenSharing))
                 .status(status_str),
             keybar: vec![KeyHint::new("Enter", "act"), KeyHint::new("Esc", "close")],
             rows_height: Cell::new(14),

@@ -1,11 +1,18 @@
-# Coding agents
+# Agents
 
-Hayato includes a native **Agents** manager (`hayato menu agents`) for launching
-AI coding assistants in `~/Work`, managing multiple provider accounts, and
-installing CLIs into `~/.local` without root privileges.
+Hayato includes a native **Agents** hub (`hayato menu agents`, bound to
+**Alt+Shift+A**) with three tabs switched by **`Ctrl+1` … `Ctrl+3`**,
+**`Ctrl+PgDn` / `Ctrl+PgUp`**, gamepad **`F23`**, or clicking a tab pill:
 
-**The menu**: `hayato-agents`, on **Alt+Shift+A**,
-or "Agents" in the root menu / the launcher.
+1. **Agents** (`hayato menu agents --tab agents`) — launch coding agent CLIs in
+   `~/Work`, pick a default, manage provider accounts, and install CLIs into
+   `~/.local` without root.
+2. **Console** (`hayato menu agents --tab console`, shortcut **Alt+`**) — toggle
+   or close the drop-down `hayato-quake` scratchpad terminal running the default
+   agent.
+3. **Local model** (`hayato menu agents --tab local`, alias `hayato-model`) —
+   launch, verify, or fetch the offline Qwen3.5-0.8B model pinned to big cores
+   with no network and no account.
 
 **A session in one click.** The root menu's AI group (`Alt+Space`) opens with
 **Agent session**: it starts the agent the list marks `●` - OpenCode on a fresh

@@ -503,7 +503,7 @@ sudo hayato installer apply --clone --confirm           # headless live-clone in
 
 For Google Hayato emergency recovery or shell debugging, `/usr/libexec/hayato/install-emmc.sh`
 remains preserved intact as a manual fallback. `hayato-installer` resolves to `/usr/bin/hayato`,
-keeping all key bindings, the command palette row (*Install Hayato*, `hayato menu palette`), and `org.hayato.install.desktop`.
+keeping all key bindings, root/all-tools search (*Install Hayato*, `Alt+Space` / `hayato menu all`, legacy `hayato menu palette`), and `org.hayato.install.desktop`.
 
 ### The 6 Wizard Steps
 
@@ -571,3 +571,25 @@ Upgrading `hayato` refreshes `/usr/bin/hayato*`, system configs, user helper
 scripts in `~/.config/bin/`, and re-renders the active theme headlessly while
 preserving personal credentials (`~/.config/opencode/{cli.json,service.json}`)
 and user state.
+
+## Software (`hayato menu software`)
+
+**Software** unifies five tabs switched with **`Ctrl+1` … `Ctrl+5`**,
+**`Ctrl+PgDn` / `Ctrl+PgUp`**, gamepad **`F23`**, or clicking a tab pill:
+
+1. **Discover** (`--tab discover`) — curated task-oriented catalog.
+2. **Installed** (`--tab installed`) — installed applications and packages.
+3. **Updates** (`--tab updates`, also opened by the Waybar updates pill) —
+   pending APT and security updates.
+4. **Cleanup** (`--tab cleanup`) — autoremove, APT cache, residual configs, and
+   thumbnail/trash cleanup.
+5. **Packages** (`--tab packages`, alias `hayato menu pkg` / `hayato-pkg`) —
+   direct Debian APT search, install, remove, and full-upgrade with safety guard.
+
+## Activity (`hayato menu kill`)
+
+**Activity** lists running user processes sorted by memory alongside a live
+system memory gauge. Left-clicking the Waybar `sysmon` indicator opens
+**Activity** directly (never an external TUI first); press **`Ctrl+B`** (or
+click **Open btop** in the action strip) to launch `btop` when you want the
+full-screen monitor.

@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Lock screen
+Name=Lock
 Comment=Lock the session
 Exec=sway-lock
 Icon=system-lock-screen

@@ -14,6 +14,7 @@
 #![allow(clippy::vec_init_then_push)]
 
 use std::cell::Cell;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -29,17 +30,89 @@ use crate::menu::table::{Action, Arg, PALETTE_EXTRA, Program, ROOT};
 use crate::paths::Paths;
 use crate::system::{missing, spawn_detached};
 
-fn desktop_dirs() -> Vec<PathBuf> {
-    let mut dirs = vec![
-        PathBuf::from("/usr/share/applications"),
-        PathBuf::from("/usr/local/share/applications"),
-    ];
-    if let Ok(data_home) = std::env::var("XDG_DATA_HOME") {
+fn desktop_dirs_from_vars(vars: &BTreeMap<String, String>) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(data_dirs) = vars.get("XDG_DATA_DIRS") {
+        for dir in data_dirs.split(':').filter(|s| !s.is_empty()) {
+            dirs.push(PathBuf::from(dir).join("applications"));
+        }
+    } else {
+        dirs.push(PathBuf::from("/usr/share/applications"));
+        dirs.push(PathBuf::from("/usr/local/share/applications"));
+    }
+    if let Some(data_home) = vars.get("XDG_DATA_HOME").filter(|s| !s.is_empty()) {
         dirs.push(PathBuf::from(data_home).join("applications"));
-    } else if let Ok(home) = std::env::var("HOME") {
+    } else if let Some(home) = vars.get("HOME").filter(|s| !s.is_empty()) {
         dirs.push(PathBuf::from(home).join(".local/share/applications"));
     }
     dirs
+}
+
+fn desktop_dirs() -> Vec<PathBuf> {
+    let vars: BTreeMap<String, String> = std::env::vars().collect();
+    desktop_dirs_from_vars(&vars)
+}
+
+/// Scan `.desktop` entries from the XDG directories described in `vars`,
+/// excluding `NoDisplay=true` entries and deduplicating by lowercase name.
+pub fn scan_desktop_entries(vars: &BTreeMap<String, String>) -> Vec<DesktopEntry> {
+    let mut entries = Vec::new();
+    let mut seen = HashSet::new();
+    for dir in desktop_dirs_from_vars(vars) {
+        if let Ok(read_dir) = fs::read_dir(dir) {
+            for entry in read_dir.flatten() {
+                if entry.path().extension().and_then(|s| s.to_str()) == Some("desktop")
+                    && let Ok(parsed) = AppsScreen::parse_desktop(&entry.path())
+                    && !parsed.no_display
+                    && seen.insert(parsed.name.to_lowercase())
+                {
+                    entries.push(parsed);
+                }
+            }
+        }
+    }
+    entries.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    entries
+}
+
+/// Infer a Nerd Font glyph for a `.desktop` entry.
+pub fn entry_glyph(entry: &DesktopEntry) -> Glyph {
+    AppsScreen::entry_glyph(entry)
+}
+
+/// Split an expanded `.desktop` `Exec=` string into an argv vector without invoking a shell.
+pub fn split_exec_words(exec: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut chars = exec.chars().peekable();
+    while let Some(c) = chars.next() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some('"') if c == '\\' => {
+                if let Some(next) = chars.next() {
+                    current.push(next);
+                }
+            }
+            Some(_) => current.push(c),
+            None if c == '\'' || c == '"' => quote = Some(c),
+            None if c == '\\' => {
+                if let Some(next) = chars.next() {
+                    current.push(next);
+                }
+            }
+            None if c.is_whitespace() => {
+                if !current.is_empty() {
+                    words.push(std::mem::take(&mut current));
+                }
+            }
+            None => current.push(c),
+        }
+    }
+    if !current.is_empty() {
+        words.push(current);
+    }
+    words
 }
 
 /// A parsed `.desktop` entry or built-in Hayato tool.
@@ -88,7 +161,8 @@ impl AppsScreen {
             entries: entries.clone(),
             filtered: entries,
             list,
-            header: Header::new("Hayato").subtitle("Search"),
+            header: Header::new("Hayato")
+                .subtitle(crate::tools::name(crate::tools::ToolId::Applications)),
             keybar: vec![
                 KeyHint::new("Enter", "launch"),
                 KeyHint::new("Shift+Enter", "launch in foot"),
@@ -187,6 +261,7 @@ impl AppsScreen {
             Action::Power | Action::Session(_) => Some(format!("{} menu power", shell_quote(exe))),
             Action::Password => Some(format!("{} menu password", shell_quote(exe))),
             Action::Ask => Some(format!("{} menu ask", shell_quote(exe))),
+            Action::AllTools => Some(format!("{} menu all", shell_quote(exe))),
         }
     }
 

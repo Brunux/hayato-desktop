@@ -27,10 +27,25 @@ use frecency::Frecency;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Surface {
     Root,
-    Palette,
+    All,
 }
 
-/// A row at run time: a table row, or a palette row built from data (a theme).
+impl Surface {
+    /// Legacy alias kept for source compatibility (`menu palette` -> `menu all`).
+    #[allow(non_upper_case_globals)]
+    pub const Palette: Self = Self::All;
+}
+
+/// Which search tier an indexed item belongs to (R20).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SearchTier {
+    Tools = 0,
+    DeepLinks = 1,
+    Apps = 2,
+    Themes = 3,
+}
+
+/// A row at run time: a table row, a deep link, an app, or a built-in theme.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub key: String,
@@ -41,12 +56,28 @@ pub struct Entry {
     pub action: Choice,
 }
 
-/// What an entry does: a table action, or setting one built-in theme (built
-/// from the theme crate's list, so it is data and not a `&'static` slice).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// An indexed row searched when typing from `Alt+Space` (R20).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SearchItem {
+    pub key: String,
+    pub label: String,
+    pub home: String,
+    pub detail: String,
+    pub keywords: Vec<String>,
+    pub glyph: Glyph,
+    pub group_label: String,
+    pub tier: SearchTier,
+    pub action: Choice,
+}
+
+/// What an entry does: a table action, setting one built-in theme, a Settings
+/// row deep-link, or a `.desktop` application launch.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Choice {
     Table(Action),
     Theme(&'static str),
+    SettingsRow(&'static str),
+    Desktop { argv: Vec<String> },
 }
 
 impl Entry {
@@ -80,6 +111,12 @@ pub struct Context {
     pub ask: Option<String>,
     /// Whether voice dictation is currently recording (`XDG_RUNTIME_DIR/dictate/pid`).
     pub dictate_recording: bool,
+    /// Whether the system is booted from live media (`/run/live`), promoting
+    /// `Install Hayato` into the adaptive Recent slot.
+    pub live_media: bool,
+    /// Whether a Studio screen recording is active, promoting `Stop recording`
+    /// into the adaptive Recent slot.
+    pub recording_active: bool,
 }
 
 impl Context {
@@ -89,18 +126,22 @@ impl Context {
             Some(note) => note,
             None => format!("{}, the answer here", choice.agent.name()),
         });
+        let recording_active = vars
+            .get("XDG_RUNTIME_DIR")
+            .filter(|d| !d.is_empty())
+            .is_some_and(|dir| Path::new(dir).join("hayato-studio/pid").exists());
         Self {
             agent: Some(default),
             ask,
             dictate_recording: crate::system::dictate::is_recording(),
+            live_media: Path::new("/run/live").exists(),
+            recording_active,
         }
     }
 }
 
-/// The rows of a surface, in the order they are drawn when nothing is typed.
-pub fn entries(surface: Surface, context: &Context) -> Vec<Entry> {
-    let mut entries: Vec<Entry> = table::ROOT.iter().map(Entry::from_item).collect();
-    for entry in &mut entries {
+fn apply_context_details(entries: &mut [Entry], context: &Context) {
+    for entry in entries {
         match entry.key.as_str() {
             "agent" => {
                 if let Some(agent) = &context.agent {
@@ -120,8 +161,22 @@ pub fn entries(surface: Surface, context: &Context) -> Vec<Entry> {
             _ => {}
         }
     }
-    if surface == Surface::Palette {
+}
+
+/// The rows of a surface, in the order they are drawn when nothing is typed.
+pub fn entries(surface: Surface, context: &Context) -> Vec<Entry> {
+    let mut entries: Vec<Entry> = table::ROOT
+        .iter()
+        .filter(|item| surface == Surface::Root || item.action != Action::AllTools)
+        .map(Entry::from_item)
+        .collect();
+    if surface == Surface::All {
         entries.extend(table::PALETTE_EXTRA.iter().map(Entry::from_item));
+        entries.extend(
+            crate::tools::EXTRA_TOOLS
+                .iter()
+                .map(|(item, _)| Entry::from_item(item)),
+        );
         for slug in hayato_theme::builtin::slugs() {
             entries.push(Entry {
                 key: format!("theme-{slug}"),
@@ -132,12 +187,153 @@ pub fn entries(surface: Surface, context: &Context) -> Vec<Entry> {
                 action: Choice::Theme(slug),
             });
         }
-        // The extras and themes are `System`; keep every group contiguous so
-        // the menu draws one heading per group, not a second `System` after
-        // `Session`.
+        // Keep every group contiguous so `Surface::All` draws one heading per group.
         entries.sort_by_key(|entry| entry.group.order());
     }
+    apply_context_details(&mut entries, context);
     entries
+}
+
+/// Every static entry indexed by the root search (`--rows --all`):
+/// Tier 1 (all tools), Tier 2 (hub tabs + 54 Settings rows), and Tier 4 (themes).
+pub fn indexed_entries(context: &Context) -> Vec<SearchItem> {
+    let mut out = Vec::new();
+
+    // Tier 1: Tools (`ROOT` + `PALETTE_EXTRA` + catalog `EXTRA_TOOLS`)
+    let mut tier1: Vec<Entry> = table::ROOT
+        .iter()
+        .chain(table::PALETTE_EXTRA.iter())
+        .map(Entry::from_item)
+        .collect();
+    tier1.extend(
+        crate::tools::EXTRA_TOOLS
+            .iter()
+            .map(|(item, _)| Entry::from_item(item)),
+    );
+    apply_context_details(&mut tier1, context);
+    for entry in tier1 {
+        let mut keywords: Vec<String> = crate::tools::keywords_for_key(&entry.key)
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect();
+        if let Some((_, extra_kw)) = crate::tools::EXTRA_TOOLS
+            .iter()
+            .find(|(item, _)| item.key == entry.key)
+        {
+            keywords.extend(extra_kw.iter().map(|s| (*s).to_string()));
+        }
+        let home = entry.group.heading().to_string();
+        out.push(SearchItem {
+            key: entry.key,
+            label: entry.label,
+            home,
+            detail: entry.detail,
+            keywords,
+            glyph: entry.glyph,
+            group_label: entry.group.label().to_string(),
+            tier: SearchTier::Tools,
+            action: entry.action,
+        });
+    }
+
+    // Tier 2a: Hub tabs
+    for tab in crate::tools::HUB_TABS {
+        out.push(SearchItem {
+            key: tab.key.to_string(),
+            label: tab.label.to_string(),
+            home: tab.home.to_string(),
+            detail: tab.home.to_string(),
+            keywords: tab.keywords.iter().map(|s| (*s).to_string()).collect(),
+            glyph: tab.glyph,
+            group_label: tab.home.to_lowercase(),
+            tier: SearchTier::DeepLinks,
+            action: Choice::Table(tab.action),
+        });
+    }
+
+    // Tier 2b: All 54 Settings rows
+    for (key, label, runs_cmd, section_label, glyph) in crate::system::settings::rows_with_section()
+    {
+        let home = format!("Settings \u{203a} {section_label}");
+        out.push(SearchItem {
+            key: format!("settings:{key}"),
+            label: label.to_string(),
+            home: home.clone(),
+            detail: home,
+            keywords: vec![
+                key.to_string(),
+                section_label.to_lowercase(),
+                runs_cmd.to_lowercase(),
+            ],
+            glyph,
+            group_label: "settings".to_string(),
+            tier: SearchTier::DeepLinks,
+            action: Choice::SettingsRow(key),
+        });
+    }
+
+    // Tier 4: Themes
+    for slug in hayato_theme::builtin::slugs() {
+        out.push(SearchItem {
+            key: format!("theme-{slug}"),
+            label: format!("Theme: {}", title(slug)),
+            home: "Settings \u{203a} Appearance".to_string(),
+            detail: "the palette and its wallpaper".to_string(),
+            keywords: vec![slug.to_string(), "theme".to_string(), "palette".to_string()],
+            glyph: Glyph::Theme,
+            group_label: "theme".to_string(),
+            tier: SearchTier::Themes,
+            action: Choice::Theme(slug),
+        });
+    }
+
+    out
+}
+
+/// Convert a scanned `.desktop` entry into a Tier 3 (`Apps`) search item, or
+/// return `None` when its `Exec=` cannot form an argv vector.
+pub fn desktop_search_item(entry: &crate::system::apps::DesktopEntry) -> Option<SearchItem> {
+    let words = crate::system::apps::split_exec_words(&entry.exec);
+    if words.is_empty() {
+        return None;
+    }
+    let argv = if entry.terminal {
+        let mut prefixed = Vec::with_capacity(words.len() + 2);
+        prefixed.push("foot".to_string());
+        prefixed.push("-e".to_string());
+        prefixed.extend(words);
+        prefixed
+    } else {
+        words
+    };
+    let mut keywords = Vec::new();
+    if let Some(comment) = &entry.comment {
+        keywords.push(comment.to_lowercase());
+    }
+    for cat in &entry.categories {
+        keywords.push(cat.to_lowercase());
+    }
+    let key = format!(
+        "app:{}",
+        entry
+            .name
+            .to_lowercase()
+            .replace(|c: char| !c.is_ascii_alphanumeric(), "-")
+    );
+    Some(SearchItem {
+        key,
+        label: entry.name.clone(),
+        home: "Applications".to_string(),
+        detail: entry
+            .comment
+            .clone()
+            .unwrap_or_else(|| "Application".to_string()),
+        keywords,
+        glyph: crate::system::apps::entry_glyph(entry),
+        group_label: "app".to_string(),
+        tier: SearchTier::Apps,
+        action: Choice::Desktop { argv },
+    })
 }
 
 /// `rose-pine` → `Rose Pine`.
@@ -186,6 +382,14 @@ pub fn argv(choice: Choice, vars: &BTreeMap<String, String>, exe: &str) -> Optio
             "set".to_string(),
             slug.to_string(),
         ]),
+        Choice::SettingsRow(key) => Some(vec![
+            exe.to_string(),
+            "menu".to_string(),
+            "settings".to_string(),
+            "--row".to_string(),
+            key.to_string(),
+        ]),
+        Choice::Desktop { argv } => Some(argv),
         Choice::Table(Action::Run { program, args }) => {
             let mut argv = vec![match program {
                 Program::Session(name) => session_bin(vars).join(name).display().to_string(),
@@ -209,6 +413,8 @@ pub fn argv(choice: Choice, vars: &BTreeMap<String, String>, exe: &str) -> Optio
 pub fn runs(choice: Choice) -> String {
     match choice {
         Choice::Theme(slug) => format!("hayato theme set {slug}"),
+        Choice::SettingsRow(key) => format!("hayato menu settings --row {key}"),
+        Choice::Desktop { argv } => argv.join(" "),
         Choice::Table(Action::Run { program, args }) => {
             let mut words = vec![match program {
                 Program::Session(name) | Program::System(name) => name,
@@ -223,6 +429,7 @@ pub fn runs(choice: Choice) -> String {
         Choice::Table(Action::Password) => "menu:password".to_string(),
         Choice::Table(Action::Ask) => "menu:ask".to_string(),
         Choice::Table(Action::Power) => "menu:power".to_string(),
+        Choice::Table(Action::AllTools) => "menu:all".to_string(),
         Choice::Table(Action::Session(action)) => format!("menu:{action:?}").to_lowercase(),
     }
 }
@@ -424,11 +631,17 @@ mod tests {
             );
         }
         let root_keys: Vec<&str> = table::ROOT.iter().map(|i| i.key).collect();
+        assert_eq!(
+            root_keys.len(),
+            16,
+            "curated root must stay <= 16 fixed rows (R21)"
+        );
+        assert!(root_keys.contains(&"terminal"));
+        assert!(root_keys.contains(&"browser"));
         assert!(root_keys.contains(&"capture"));
-        assert!(root_keys.contains(&"studio"));
-        assert!(root_keys.contains(&"lens"));
         assert!(root_keys.contains(&"share"));
         assert!(root_keys.contains(&"cassette"));
+        assert!(root_keys.contains(&"all"));
         assert!(!root_keys.contains(&"drop"));
         assert!(!root_keys.contains(&"camera"));
         assert!(!root_keys.contains(&"qr"));
@@ -451,9 +664,9 @@ mod tests {
         assert_eq!(
             seen,
             vec![
-                Group::Workspace,
+                Group::Work,
                 Group::Capture,
-                Group::Utilities,
+                Group::Play,
                 Group::Ai,
                 Group::System,
                 Group::Session,
@@ -543,8 +756,8 @@ mod tests {
 
     #[test]
     fn rows_say_what_they_run_in_the_words_the_check_matches() {
-        let rows = entries(Surface::Palette, &Context::default());
-        let runs_of = |key: &str| runs(rows.iter().find(|e| e.key == key).unwrap().action);
+        let rows = entries(Surface::All, &Context::default());
+        let runs_of = |key: &str| runs(rows.iter().find(|e| e.key == key).unwrap().action.clone());
         assert_eq!(runs_of("dev"), "hayato menu dev");
         assert_eq!(runs_of("agent"), "hayato-agents --default");
         assert_eq!(runs_of("files-window"), "hayato-filer ~");
@@ -609,9 +822,9 @@ mod tests {
         let context = Context {
             agent: Some("claude".to_string()),
             ask: Some("Claude Code, the answer here".to_string()),
-            dictate_recording: false,
+            ..Context::default()
         };
-        let rows = entries(Surface::Root, &context);
+        let rows = entries(Surface::All, &context);
         let detail = |key: &str| rows.iter().find(|e| e.key == key).unwrap().detail.clone();
         assert_eq!(detail("agent"), "\u{25cf} claude, in ~/Work");
         assert_eq!(detail("ask"), "Claude Code, the answer here");
@@ -629,5 +842,27 @@ mod tests {
     fn a_theme_slug_reads_as_a_name() {
         assert_eq!(title("rose-pine"), "Rose Pine");
         assert_eq!(title("solarized"), "Solarized");
+    }
+
+    #[test]
+    fn indexed_entries_cover_tools_hub_tabs_settings_and_themes_without_dupes() {
+        let items = indexed_entries(&Context::default());
+        let mut keys = BTreeSet::new();
+        for item in &items {
+            assert!(
+                keys.insert(item.key.clone()),
+                "duplicate indexed key {}",
+                item.key
+            );
+        }
+        for (row_key, _, _) in crate::system::settings::rows() {
+            assert!(
+                keys.contains(&format!("settings:{row_key}")),
+                "missing Settings row `settings:{row_key}` from indexed_entries"
+            );
+        }
+        for tab in crate::tools::HUB_TABS {
+            assert!(keys.contains(tab.key), "missing hub tab `{}`", tab.key);
+        }
     }
 }

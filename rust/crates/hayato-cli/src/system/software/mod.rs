@@ -45,6 +45,80 @@ pub enum Tab {
     Installed,
     Updates,
     Cleanup,
+    Packages,
+}
+
+impl Tab {
+    pub const ALL: [Tab; 5] = [
+        Tab::Discover,
+        Tab::Installed,
+        Tab::Updates,
+        Tab::Cleanup,
+        Tab::Packages,
+    ];
+
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Tab::Discover => "discover",
+            Tab::Installed => "installed",
+            Tab::Updates => "updates",
+            Tab::Cleanup => "cleanup",
+            Tab::Packages => "packages",
+        }
+    }
+
+    pub fn from_slug(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "discover" | "apps" => Some(Tab::Discover),
+            "installed" => Some(Tab::Installed),
+            "updates" | "update" => Some(Tab::Updates),
+            "cleanup" | "clean" => Some(Tab::Cleanup),
+            "packages" | "pkg" | "apt" => Some(Tab::Packages),
+            _ => None,
+        }
+    }
+}
+
+/// Static headless row summary for `hayato menu software [--tab <slug>] --rows`.
+pub fn rows(tab: Tab) -> Vec<&'static str> {
+    match tab {
+        Tab::Discover => vec!["Browse by task", "Search apps", "Installed apps"],
+        Tab::Installed => vec!["Installed software", "Open app", "Remove app"],
+        Tab::Updates => vec!["Available updates", "Update all", "Refresh lists"],
+        Tab::Cleanup => vec!["Autoremove unused", "APT cache", "Residual configs"],
+        Tab::Packages => vec![
+            "Search Debian APT packages",
+            "Update package lists",
+            "Upgrade installed packages",
+        ],
+    }
+}
+
+/// Parse `--tab <slug>`, `--tab=<slug>`, or legacy tab flags (`--updates`,
+/// `--installed`, `--cleanup`, `--packages`).
+pub fn parse_tab_arg(args: &[String]) -> Option<Tab> {
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if a == "--tab" {
+            if let Some(val) = args.get(i + 1) {
+                return Tab::from_slug(val);
+            }
+        } else if let Some(val) = a.strip_prefix("--tab=") {
+            return Tab::from_slug(val);
+        } else if let Some(t) = match a {
+            "--discover" | "discover" => Some(Tab::Discover),
+            "--installed" | "installed" => Some(Tab::Installed),
+            "--updates" | "updates" => Some(Tab::Updates),
+            "--cleanup" | "cleanup" => Some(Tab::Cleanup),
+            "--packages" | "packages" | "--pkg" => Some(Tab::Packages),
+            _ => None,
+        } {
+            return Some(t);
+        }
+        i += 1;
+    }
+    None
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -104,6 +178,9 @@ enum Phase {
     Results {
         query: String,
     },
+    Search {
+        return_to: Box<Phase>,
+    },
     Detail {
         app: AppRef,
         from: Box<Phase>,
@@ -154,7 +231,7 @@ enum CleanKind {
 
 #[derive(Default)]
 struct HitBoxes {
-    tabs: [(Tab, Rect); 4],
+    tabs: [(Tab, Rect); 5],
     search_box: Rect,
     advanced_btn: Rect,
     list_area: Rect,
@@ -189,7 +266,6 @@ pub struct SoftwareScreen {
 
     phase: Phase,
     search_input: Input,
-    search_focused: bool,
     cursor_blink_on: bool,
     last_blink: Instant,
 
@@ -203,6 +279,7 @@ pub struct SoftwareScreen {
     hits: RefCell<HitBoxes>,
     bg_rx: Option<Receiver<BgMsg>>,
     bg_tx: mpsc::Sender<BgMsg>,
+    pkg: Option<super::pkg::PkgScreen>,
     pub open_advanced_pkg: bool,
 }
 
@@ -227,7 +304,6 @@ impl SoftwareScreen {
             searching_debian: false,
             phase: Phase::Tab(initial_tab),
             search_input: Input::new(),
-            search_focused: false,
             cursor_blink_on: true,
             last_blink: Instant::now(),
             list: ListState::new(),
@@ -239,10 +315,14 @@ impl SoftwareScreen {
             hits: RefCell::new(HitBoxes::default()),
             bg_rx: Some(bg_rx),
             bg_tx,
+            pkg: (initial_tab == Tab::Packages)
+                .then(|| super::pkg::PkgScreen::new_with_query(initial_query)),
             open_advanced_pkg: false,
         };
 
-        if let Some(q) = initial_query.filter(|s| !s.trim().is_empty()) {
+        if initial_tab == Tab::Packages {
+            screen.sync_chrome();
+        } else if let Some(q) = initial_query.filter(|s| !s.trim().is_empty()) {
             screen.search_input.set(q.trim());
             screen.trigger_search(q.trim());
         } else {
@@ -347,7 +427,7 @@ impl SoftwareScreen {
                     }
                 }
                 BgMsg::DebianSearch { query, matches } => {
-                    if let Phase::Results { query: cur } = &self.phase
+                    if let Phase::Results { query: cur } = self.base_phase()
                         && *cur == query
                     {
                         self.searching_debian = false;
@@ -357,7 +437,7 @@ impl SoftwareScreen {
                 }
                 BgMsg::CleanupReady(snap) => {
                     self.cleanup = Some(snap);
-                    if matches!(self.phase, Phase::Tab(Tab::Cleanup)) {
+                    if matches!(self.base_phase(), Phase::Tab(Tab::Cleanup)) {
                         self.rebuild_list();
                     }
                 }
@@ -372,7 +452,7 @@ impl SoftwareScreen {
         self.detail_access.clear();
         self.detail_preview.clear();
         self.spawn_initial_probes();
-        if matches!(self.phase, Phase::Tab(Tab::Cleanup)) {
+        if matches!(self.base_phase(), Phase::Tab(Tab::Cleanup)) {
             self.cleanup = None;
             self.spawn_cleanup_scan();
         }
@@ -533,7 +613,6 @@ impl SoftwareScreen {
             searching_debian: false,
             phase: Phase::Tab(Tab::Discover),
             search_input: Input::new(),
-            search_focused: false,
             cursor_blink_on: true,
             last_blink: Instant::now(),
             list: ListState::new(),
@@ -545,6 +624,7 @@ impl SoftwareScreen {
             hits: RefCell::new(HitBoxes::default()),
             bg_rx: None,
             bg_tx,
+            pkg: None,
             open_advanced_pkg: false,
         }
     }
@@ -557,32 +637,38 @@ impl SoftwareScreen {
 
     pub fn for_snapshot_category() -> Self {
         let mut s = Self::snapshot_base();
-        s.phase = Phase::Category { intent_idx: 0 };
+        s.set_phase(Phase::Category { intent_idx: 0 });
         s.rebuild_list();
         s
     }
 
     pub fn for_snapshot_detail() -> Self {
         let mut s = Self::snapshot_base();
-        s.phase = Phase::Detail {
+        s.set_phase(Phase::Detail {
             app: AppRef::Catalog(0),
             from: Box::new(Phase::Category { intent_idx: 0 }),
-        };
+        });
         s.rebuild_list();
         s
     }
 
     pub fn for_snapshot_updates() -> Self {
         let mut s = Self::snapshot_base();
-        s.phase = Phase::Tab(Tab::Updates);
+        s.set_phase(Phase::Tab(Tab::Updates));
         s.rebuild_list();
         s
     }
 
     pub fn for_snapshot_cleanup() -> Self {
         let mut s = Self::snapshot_base();
-        s.phase = Phase::Tab(Tab::Cleanup);
+        s.set_phase(Phase::Tab(Tab::Cleanup));
         s.rebuild_list();
+        s
+    }
+
+    pub fn for_snapshot_packages() -> Self {
+        let mut s = Self::snapshot_base();
+        s.switch_tab(Tab::Packages);
         s
     }
 
@@ -607,7 +693,7 @@ impl SoftwareScreen {
         let mut rows = Vec::new();
         let mut tags = Vec::new();
 
-        match &self.phase {
+        match self.base_phase() {
             Phase::Tab(Tab::Discover) => {
                 for (idx, intent) in self.catalog.intents.iter().enumerate() {
                     let apps = self.catalog.apps_for_intent(idx);
@@ -861,7 +947,11 @@ impl SoftwareScreen {
                     tags.push(RowTag::Heading);
                 }
             }
-            Phase::Detail { .. } | Phase::Confirm(_) | Phase::Running { .. } => {
+            Phase::Tab(Tab::Packages)
+            | Phase::Search { .. }
+            | Phase::Detail { .. }
+            | Phase::Confirm(_)
+            | Phase::Running { .. } => {
                 self.sync_chrome();
                 return;
             }
@@ -874,7 +964,7 @@ impl SoftwareScreen {
 
     fn sync_chrome(&mut self) {
         let sec_count = self.updates.iter().filter(|u| u.is_security).count();
-        let status = match &self.phase {
+        let status = match self.base_phase() {
             Phase::Tab(Tab::Discover) => {
                 if !self.updates.is_empty() {
                     format!(
@@ -901,6 +991,8 @@ impl SoftwareScreen {
                 .as_ref()
                 .map(|c| format!("{} reclaimable", format_bytes(c.total_reclaimable_bytes())))
                 .unwrap_or_else(|| "Scanning…".to_string()),
+            Phase::Tab(Tab::Packages) => "APT package search & upgrade".to_string(),
+            Phase::Search { .. } => "Search".to_string(),
             Phase::Confirm(k) => match &**k {
                 ConfirmKind::Ask { .. } => "Confirm".to_string(),
                 ConfirmKind::Blocked { .. } => "Blocked for safety".to_string(),
@@ -909,8 +1001,11 @@ impl SoftwareScreen {
         };
 
         self.header = Header::new("Hayato").subtitle("Software").status(status);
-        self.keybar = match &self.phase {
-            Phase::Tab(Tab::Discover) | Phase::Category { .. } | Phase::Results { .. } => vec![
+        self.keybar = match self.base_phase() {
+            Phase::Tab(Tab::Discover)
+            | Phase::Category { .. }
+            | Phase::Results { .. }
+            | Phase::Search { .. } => vec![
                 KeyHint::new("Enter", "open"),
                 KeyHint::new("/", "search"),
                 KeyHint::new("1-4/Tab", "view"),
@@ -934,9 +1029,21 @@ impl SoftwareScreen {
             Phase::Tab(Tab::Cleanup) => vec![
                 KeyHint::new("Space", "toggle"),
                 KeyHint::new("c/Enter", "clean"),
-                KeyHint::new("1-4/Tab", "view"),
+                KeyHint::new("^1-5/Tab", "view"),
                 KeyHint::new("Esc", "back"),
             ],
+            Phase::Tab(Tab::Packages) => {
+                let mut hints: Vec<KeyHint> = self
+                    .pkg
+                    .as_ref()
+                    .and_then(|p| p.keybar())
+                    .map(|s| s.to_vec())
+                    .unwrap_or_default();
+                if !hints.iter().any(|h| h.key == "^1-5") {
+                    hints.push(KeyHint::new("^1-5", "view"));
+                }
+                hints
+            }
             Phase::Detail { app, .. } => {
                 let pkg = app.package_name(&self.catalog);
                 let is_inst = self.installed.contains_key(pkg);
@@ -977,6 +1084,41 @@ impl SoftwareScreen {
         self.propose_transaction(PendingAction::UpdatePackages(safe_pkgs));
     }
 
+    fn set_phase(&mut self, next: Phase) {
+        self.phase = next;
+    }
+
+    fn take_phase(&mut self) -> Phase {
+        std::mem::replace(&mut self.phase, Phase::Tab(Tab::Discover))
+    }
+
+    fn base_phase(&self) -> &Phase {
+        let mut cur = &self.phase;
+        while let Phase::Search { return_to } = cur {
+            cur = return_to;
+        }
+        cur
+    }
+
+    fn is_search_focused(&self) -> bool {
+        matches!(self.phase, Phase::Search { .. })
+    }
+
+    fn enter_search(&mut self) {
+        if !self.is_search_focused() {
+            let return_to = Box::new(self.take_phase());
+            self.set_phase(Phase::Search { return_to });
+        }
+    }
+
+    fn leave_search(&mut self) {
+        if self.is_search_focused()
+            && let Phase::Search { return_to } = self.take_phase()
+        {
+            self.set_phase(*return_to);
+        }
+    }
+
     fn selected_tag(&self) -> Option<&RowTag> {
         self.list
             .selected_index()
@@ -984,7 +1126,7 @@ impl SoftwareScreen {
     }
 
     fn open_category(&mut self, intent_idx: usize) {
-        self.phase = Phase::Category { intent_idx };
+        self.set_phase(Phase::Category { intent_idx });
         let pkgs: Vec<String> = self
             .catalog
             .apps_for_intent(intent_idx)
@@ -999,14 +1141,14 @@ impl SoftwareScreen {
     fn trigger_search(&mut self, query: &str) {
         let q = query.trim().to_string();
         if q.is_empty() {
-            self.phase = Phase::Tab(Tab::Discover);
+            self.set_phase(Phase::Tab(Tab::Discover));
             self.debian_results.clear();
             self.rebuild_list();
             return;
         }
         let res = self.catalog.search(&q);
         self.debian_results.clear();
-        self.phase = Phase::Results { query: q.clone() };
+        self.set_phase(Phase::Results { query: q.clone() });
         if res.apps.len() < 3 {
             self.spawn_debian_search(q);
         }
@@ -1016,27 +1158,30 @@ impl SoftwareScreen {
     fn open_detail(&mut self, app: AppRef) {
         let pkg = app.package_name(&self.catalog).to_string();
         let is_inst = self.installed.contains_key(&pkg);
-        let return_to = std::mem::replace(&mut self.phase, Phase::Tab(Tab::Discover));
-        self.phase = Phase::Detail {
+        self.leave_search();
+        let return_to = self.take_phase();
+        self.set_phase(Phase::Detail {
             app,
             from: Box::new(return_to),
-        };
+        });
         self.spawn_detail_probe(pkg, is_inst, !is_inst);
         self.sync_chrome();
     }
 
     fn switch_tab(&mut self, tab: Tab) {
-        self.search_focused = false;
-        self.phase = Phase::Tab(tab);
+        self.set_phase(Phase::Tab(tab));
         if tab == Tab::Cleanup && self.cleanup.is_none() {
             self.spawn_cleanup_scan();
+        }
+        if tab == Tab::Packages && self.pkg.is_none() {
+            self.pkg = Some(super::pkg::PkgScreen::new());
         }
         self.rebuild_list();
     }
 
     fn cycle_tab(&mut self, forward: bool) {
-        let tabs = [Tab::Discover, Tab::Installed, Tab::Updates, Tab::Cleanup];
-        let cur = match &self.phase {
+        let tabs = Tab::ALL;
+        let cur = match self.base_phase() {
             Phase::Tab(t) => *t,
             Phase::Category { .. } | Phase::Results { .. } => Tab::Discover,
             _ => return,
@@ -1051,20 +1196,18 @@ impl SoftwareScreen {
     }
 
     fn propose_transaction(&mut self, action: PendingAction) {
-        let return_to = Box::new(std::mem::replace(
-            &mut self.phase,
-            Phase::Tab(Tab::Discover),
-        ));
+        self.leave_search();
+        let return_to = Box::new(self.take_phase());
         match &action {
             PendingAction::Install(pkg) => {
                 let preview = apt::simulate_transaction(pkg, false);
                 match preview.verdict {
                     Verdict::Block(lines) => {
-                        self.phase = Phase::Confirm(Box::new(ConfirmKind::Blocked {
+                        self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Blocked {
                             title: format!("Install {pkg}: blocked for safety"),
                             lines,
                             return_to,
-                        }));
+                        })));
                     }
                     Verdict::Warn(lines) => {
                         let detail = format!(
@@ -1073,12 +1216,12 @@ impl SoftwareScreen {
                             preview.plan.installs.len(),
                             format_kb(preview.net_disk_kb.max(0) as u64)
                         );
-                        self.phase = Phase::Confirm(Box::new(ConfirmKind::Ask {
+                        self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Ask {
                             confirm: Confirm::new(format!("Install {pkg}?"), detail)
                                 .with_options(&["Cancel", "Install"]),
                             action,
                             return_to,
-                        }));
+                        })));
                     }
                     Verdict::Allow => {
                         let summary = if let Some(err) = preview.blocked_or_err {
@@ -1090,12 +1233,12 @@ impl SoftwareScreen {
                                 format_kb(preview.net_disk_kb.max(0) as u64)
                             )
                         };
-                        self.phase = Phase::Confirm(Box::new(ConfirmKind::Ask {
+                        self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Ask {
                             confirm: Confirm::new(format!("Install {pkg}?"), summary)
                                 .with_options(&["Cancel", "Install"]),
                             action,
                             return_to,
-                        }));
+                        })));
                     }
                 }
             }
@@ -1103,23 +1246,23 @@ impl SoftwareScreen {
                 let preview = apt::simulate_transaction(pkg, true);
                 match preview.verdict {
                     Verdict::Block(lines) => {
-                        self.phase = Phase::Confirm(Box::new(ConfirmKind::Blocked {
+                        self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Blocked {
                             title: format!("Remove {pkg}: blocked for safety"),
                             lines,
                             return_to,
-                        }));
+                        })));
                     }
                     Verdict::Warn(lines) => {
-                        self.phase = Phase::Confirm(Box::new(ConfirmKind::Ask {
+                        self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Ask {
                             confirm: Confirm::new(format!("Remove {pkg}?"), lines.join("\n"))
                                 .with_options(&["Cancel", "Remove"])
                                 .destructive(true),
                             action,
                             return_to,
-                        }));
+                        })));
                     }
                     Verdict::Allow => {
-                        self.phase = Phase::Confirm(Box::new(ConfirmKind::Ask {
+                        self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Ask {
                             confirm: Confirm::new(
                                 format!("Remove {pkg}?"),
                                 format!(
@@ -1131,13 +1274,13 @@ impl SoftwareScreen {
                             .destructive(true),
                             action,
                             return_to,
-                        }));
+                        })));
                     }
                 }
             }
             PendingAction::UpdatePackages(pkgs) => {
                 if pkgs.is_empty() {
-                    self.phase = *return_to;
+                    self.set_phase(*return_to);
                     self.banner = Some("No upgradable non-kernel packages selected".to_string());
                     self.sync_chrome();
                     return;
@@ -1145,11 +1288,11 @@ impl SoftwareScreen {
                 let refs: Vec<&str> = pkgs.iter().map(String::as_str).collect();
                 match pkg_guard::check_install(&refs) {
                     Ok(Verdict::Block(lines)) => {
-                        self.phase = Phase::Confirm(Box::new(ConfirmKind::Blocked {
+                        self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Blocked {
                             title: "Upgrade blocked for safety".to_string(),
                             lines,
                             return_to,
-                        }));
+                        })));
                     }
                     _ => {
                         let msg = if pkgs.len() == 1 {
@@ -1157,17 +1300,17 @@ impl SoftwareScreen {
                         } else {
                             format!("Update {} packages (--no-install-recommends)?", pkgs.len())
                         };
-                        self.phase = Phase::Confirm(Box::new(ConfirmKind::Ask {
+                        self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Ask {
                             confirm: Confirm::new("Apply updates?", msg)
                                 .with_options(&["Cancel", "Update"]),
                             action,
                             return_to,
-                        }));
+                        })));
                     }
                 }
             }
             PendingAction::UpdatePackageLists => {
-                self.phase = *return_to;
+                self.set_phase(*return_to);
                 self.execute_pending(action);
                 return;
             }
@@ -1195,17 +1338,17 @@ impl SoftwareScreen {
                     desc.push(format!("keep {} (the session needs it)", keep.join(", ")));
                 }
                 if desc.is_empty() {
-                    self.phase = *return_to;
+                    self.set_phase(*return_to);
                     self.banner = Some("Select at least one cleanup item first".to_string());
                     self.sync_chrome();
                     return;
                 }
-                self.phase = Phase::Confirm(Box::new(ConfirmKind::Ask {
+                self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Ask {
                     confirm: Confirm::new("Clean selected items?", desc.join(" · "))
                         .with_options(&["Cancel", "Clean"]),
                     action,
                     return_to,
-                }));
+                })));
             }
         }
         self.sync_chrome();
@@ -1220,6 +1363,7 @@ impl SoftwareScreen {
             Phase::Results { query } => Phase::Results {
                 query: query.clone(),
             },
+            Phase::Search { return_to } => Self::clone_nav_phase(return_to),
             Phase::Detail { app, from } => Phase::Detail {
                 app: app.clone(),
                 from: Box::new(Self::clone_nav_phase(from)),
@@ -1400,10 +1544,10 @@ impl SoftwareScreen {
         )
         .runs(labels.clone());
         if let Ok(view) = super::privileged::start_task(&req, &tag, title, labels, false, steps) {
-            self.phase = Phase::Running {
+            self.set_phase(Phase::Running {
                 task: Box::new(view),
                 return_to,
-            };
+            });
             self.sync_chrome();
         }
     }
@@ -1441,7 +1585,7 @@ impl SoftwareScreen {
 
     fn draw_top_bar(&self, buf: &mut Buffer, area: Rect, design: &Design) -> HitBoxes {
         let mut hb = HitBoxes::default();
-        let active_tab = match &self.phase {
+        let active_tab = match self.base_phase() {
             Phase::Tab(t) => Some(*t),
             Phase::Category { .. } | Phase::Results { .. } => Some(Tab::Discover),
             _ => None,
@@ -1459,11 +1603,12 @@ impl SoftwareScreen {
         } else {
             format!(" Updates({}) ", self.updates.len())
         };
-        let tabs: [(Tab, &str); 4] = [
+        let tabs: [(Tab, &str); 5] = [
             (Tab::Discover, " Discover "),
             (Tab::Installed, " Installed "),
             (Tab::Updates, upd_lbl.as_str()),
             (Tab::Cleanup, " Cleanup "),
+            (Tab::Packages, " Packages "),
         ];
 
         let mut x = area.x;
@@ -1499,7 +1644,7 @@ impl SoftwareScreen {
                     buf,
                     design,
                     "/ search apps…",
-                    self.search_focused,
+                    self.is_search_focused(),
                     blink,
                     ColorRole::Bg,
                     TextStyle::Body,
@@ -1895,8 +2040,10 @@ impl Screen for SoftwareScreen {
             Phase::Tab(Tab::Installed) => "installed",
             Phase::Tab(Tab::Updates) => "updates",
             Phase::Tab(Tab::Cleanup) => "cleanup",
+            Phase::Tab(Tab::Packages) => "packages",
             Phase::Category { .. } => "category",
             Phase::Results { .. } => "results",
+            Phase::Search { .. } => "search",
             Phase::Detail { .. } => "detail",
             Phase::Confirm(_) => "confirm",
             Phase::Running { .. } => "running",
@@ -1914,19 +2061,17 @@ impl Screen for SoftwareScreen {
         if let Phase::Running { task, .. } = &mut self.phase {
             let res = task.tick();
             if matches!(res, Outcome::Done(_)) {
-                let Phase::Running { return_to, .. } =
-                    std::mem::replace(&mut self.phase, Phase::Tab(Tab::Discover))
-                else {
+                let Phase::Running { return_to, .. } = self.take_phase() else {
                     unreachable!();
                 };
-                self.phase = *return_to;
+                self.set_phase(*return_to);
                 self.reload_local_packages();
                 return Outcome::Consumed;
             }
             return res;
         }
         let mut changed = self.poll_bg();
-        if self.search_focused && self.last_blink.elapsed().as_millis() >= 500 {
+        if self.is_search_focused() && self.last_blink.elapsed().as_millis() >= 500 {
             self.cursor_blink_on = !self.cursor_blink_on;
             self.last_blink = Instant::now();
             changed = true;
@@ -2004,6 +2149,23 @@ impl Screen for SoftwareScreen {
             area.height.saturating_sub(1),
         );
 
+        if matches!(self.phase, Phase::Tab(Tab::Packages)) {
+            if self.pkg.is_none() {
+                self.pkg = Some(super::pkg::PkgScreen::new());
+            }
+            hb.list_area = body_area;
+            *self.hits.borrow_mut() = hb;
+            if let Some(pkg) = self.pkg.as_mut() {
+                let mut child_ctx = BodyCtx {
+                    area: body_area,
+                    buf: ctx.buf,
+                    design: ctx.design,
+                };
+                pkg.draw(&mut child_ctx);
+            }
+            return;
+        }
+
         if let Phase::Detail { app, .. } = &self.phase {
             self.draw_detail(ctx.buf, body_area, ctx.design, app, &mut hb);
             *self.hits.borrow_mut() = hb;
@@ -2016,6 +2178,7 @@ impl Screen for SoftwareScreen {
             Phase::Tab(Tab::Installed) => "Installed Software",
             Phase::Tab(Tab::Updates) => "Available Updates",
             Phase::Tab(Tab::Cleanup) => "Cleanup & Reclaim Space",
+            Phase::Tab(Tab::Packages) => "Packages (APT)",
             Phase::Category { intent_idx } => self.catalog.intents[*intent_idx].title.as_str(),
             Phase::Results { .. } => "Search Results",
             _ => "Software",
@@ -2079,7 +2242,7 @@ impl Screen for SoftwareScreen {
         hb.list_area = list_rect;
         *self.hits.borrow_mut() = hb;
         self.list
-            .render(list_rect, ctx.buf, ctx.design, !self.search_focused);
+            .render(list_rect, ctx.buf, ctx.design, !self.is_search_focused());
 
         if let Some(right_area) = right {
             self.draw_inspector(ctx.buf, right_area, ctx.design);
@@ -2096,12 +2259,10 @@ impl Screen for SoftwareScreen {
         if let Phase::Running { task, .. } = &mut self.phase {
             let res = task.key(key, design);
             if matches!(res, Outcome::Done(_)) {
-                let Phase::Running { return_to, .. } =
-                    std::mem::replace(&mut self.phase, Phase::Tab(Tab::Discover))
-                else {
+                let Phase::Running { return_to, .. } = self.take_phase() else {
                     unreachable!();
                 };
-                self.phase = *return_to;
+                self.set_phase(*return_to);
                 self.reload_local_packages();
                 return Outcome::Consumed;
             }
@@ -2114,17 +2275,64 @@ impl Screen for SoftwareScreen {
             return Outcome::Continue;
         }
 
+        if key.modifiers.contains(KeyModifiers::CONTROL) {
+            match key.code {
+                KeyCode::Char('1') => {
+                    self.switch_tab(Tab::Discover);
+                    return Outcome::Consumed;
+                }
+                KeyCode::Char('2') => {
+                    self.switch_tab(Tab::Installed);
+                    return Outcome::Consumed;
+                }
+                KeyCode::Char('3') => {
+                    self.switch_tab(Tab::Updates);
+                    return Outcome::Consumed;
+                }
+                KeyCode::Char('4') => {
+                    self.switch_tab(Tab::Cleanup);
+                    return Outcome::Consumed;
+                }
+                KeyCode::Char('5') => {
+                    self.switch_tab(Tab::Packages);
+                    return Outcome::Consumed;
+                }
+                KeyCode::PageDown => {
+                    self.cycle_tab(true);
+                    return Outcome::Consumed;
+                }
+                KeyCode::PageUp => {
+                    self.cycle_tab(false);
+                    return Outcome::Consumed;
+                }
+                _ => {}
+            }
+        }
+        if key.code == KeyCode::F(23) {
+            self.cycle_tab(true);
+            return Outcome::Consumed;
+        }
+
+        if matches!(self.phase, Phase::Tab(Tab::Packages)) {
+            if self.pkg.is_none() {
+                self.pkg = Some(super::pkg::PkgScreen::new());
+            }
+            if let Some(pkg) = self.pkg.as_mut() {
+                let res = pkg.key(key, design);
+                self.sync_chrome();
+                return res;
+            }
+        }
+
         if let Phase::Confirm(kind) = &mut self.phase {
             match &mut **kind {
                 ConfirmKind::Blocked { .. } => {
                     if matches!(key.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Backspace) {
-                        let Phase::Confirm(boxed) =
-                            std::mem::replace(&mut self.phase, Phase::Tab(Tab::Discover))
-                        else {
+                        let Phase::Confirm(boxed) = self.take_phase() else {
                             unreachable!();
                         };
                         if let ConfirmKind::Blocked { return_to, .. } = *boxed {
-                            self.phase = *return_to;
+                            self.set_phase(*return_to);
                         }
                         self.rebuild_list();
                     }
@@ -2139,13 +2347,11 @@ impl Screen for SoftwareScreen {
                         return Outcome::Consumed;
                     }
                     ConfirmAction::Chosen(_) | ConfirmAction::Cancelled => {
-                        let Phase::Confirm(boxed) =
-                            std::mem::replace(&mut self.phase, Phase::Tab(Tab::Discover))
-                        else {
+                        let Phase::Confirm(boxed) = self.take_phase() else {
                             unreachable!();
                         };
                         if let ConfirmKind::Ask { return_to, .. } = *boxed {
-                            self.phase = *return_to;
+                            self.set_phase(*return_to);
                         }
                         self.rebuild_list();
                         return Outcome::Consumed;
@@ -2156,36 +2362,36 @@ impl Screen for SoftwareScreen {
         }
 
         // Search input focused handling
-        if self.search_focused {
+        if self.is_search_focused() {
             let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
             let alt = key.modifiers.contains(KeyModifiers::ALT);
             match key.code {
                 KeyCode::Esc => {
-                    self.search_focused = false;
+                    self.leave_search();
                     return Outcome::Consumed;
                 }
                 KeyCode::Enter => {
-                    self.search_focused = false;
+                    self.leave_search();
                     let q = self.search_input.text().to_string();
                     self.trigger_search(&q);
                     return Outcome::Consumed;
                 }
                 KeyCode::Tab | KeyCode::BackTab | KeyCode::Up | KeyCode::Down => {
-                    self.search_focused = false;
+                    self.leave_search();
                 }
                 KeyCode::Char('p' | 'n') if ctrl && !alt => {
-                    self.search_focused = false;
+                    self.leave_search();
                 }
                 _ => match self.search_input.handle(key) {
                     InputAction::Changed => return Outcome::Consumed,
                     InputAction::Submitted => {
-                        self.search_focused = false;
+                        self.leave_search();
                         let q = self.search_input.text().to_string();
                         self.trigger_search(&q);
                         return Outcome::Consumed;
                     }
                     InputAction::Cancelled => {
-                        self.search_focused = false;
+                        self.leave_search();
                         return Outcome::Consumed;
                     }
                     InputAction::Ignored => {}
@@ -2208,7 +2414,7 @@ impl Screen for SoftwareScreen {
         if key.modifiers.is_empty() {
             match key.code {
                 KeyCode::Char('/') => {
-                    self.search_focused = true;
+                    self.enter_search();
                     return Outcome::Consumed;
                 }
                 KeyCode::Char('1') => {
@@ -2227,19 +2433,17 @@ impl Screen for SoftwareScreen {
                     self.switch_tab(Tab::Cleanup);
                     return Outcome::Consumed;
                 }
-                KeyCode::Char('a') => {
-                    self.open_advanced_pkg = true;
-                    return Outcome::Done(0);
+                KeyCode::Char('5') | KeyCode::Char('a') => {
+                    self.switch_tab(Tab::Packages);
+                    return Outcome::Consumed;
                 }
                 KeyCode::Esc | KeyCode::Backspace => {
                     return match &self.phase {
                         Phase::Detail { .. } => {
-                            let Phase::Detail { from, .. } =
-                                std::mem::replace(&mut self.phase, Phase::Tab(Tab::Discover))
-                            else {
+                            let Phase::Detail { from, .. } = self.take_phase() else {
                                 unreachable!();
                             };
-                            self.phase = *from;
+                            self.set_phase(*from);
                             self.rebuild_list();
                             Outcome::Consumed
                         }
@@ -2255,12 +2459,10 @@ impl Screen for SoftwareScreen {
                 }
                 KeyCode::Char('q') => {
                     if matches!(self.phase, Phase::Detail { .. }) {
-                        let Phase::Detail { from, .. } =
-                            std::mem::replace(&mut self.phase, Phase::Tab(Tab::Discover))
-                        else {
+                        let Phase::Detail { from, .. } = self.take_phase() else {
                             unreachable!();
                         };
-                        self.phase = *from;
+                        self.set_phase(*from);
                         self.rebuild_list();
                         return Outcome::Consumed;
                     }
@@ -2455,13 +2657,11 @@ impl Screen for SoftwareScreen {
         if let Phase::Confirm(k) = &mut self.phase {
             match &mut **k {
                 ConfirmKind::Blocked { .. } => {
-                    let Phase::Confirm(boxed) =
-                        std::mem::replace(&mut self.phase, Phase::Tab(Tab::Discover))
-                    else {
+                    let Phase::Confirm(boxed) = self.take_phase() else {
                         unreachable!();
                     };
                     if let ConfirmKind::Blocked { return_to, .. } = *boxed {
-                        self.phase = *return_to;
+                        self.set_phase(*return_to);
                     }
                     self.rebuild_list();
                 }
@@ -2473,13 +2673,11 @@ impl Screen for SoftwareScreen {
                         self.execute_pending(act);
                     }
                     ConfirmAction::Chosen(_) | ConfirmAction::Cancelled => {
-                        let Phase::Confirm(boxed) =
-                            std::mem::replace(&mut self.phase, Phase::Tab(Tab::Discover))
-                        else {
+                        let Phase::Confirm(boxed) = self.take_phase() else {
                             unreachable!();
                         };
                         if let ConfirmKind::Ask { return_to, .. } = *boxed {
-                            self.phase = *return_to;
+                            self.set_phase(*return_to);
                         }
                         self.rebuild_list();
                     }
@@ -2494,11 +2692,9 @@ impl Screen for SoftwareScreen {
             101 => self.switch_tab(Tab::Installed),
             102 => self.switch_tab(Tab::Updates),
             103 => self.switch_tab(Tab::Cleanup),
-            110 => self.search_focused = true,
-            111 => {
-                self.open_advanced_pkg = true;
-                return Outcome::Done(0);
-            }
+            104 => self.switch_tab(Tab::Packages),
+            110 => self.enter_search(),
+            111 => self.switch_tab(Tab::Packages),
             112 => {
                 let safe_pkgs: Vec<String> = self
                     .updates
@@ -2531,19 +2727,17 @@ impl Screen for SoftwareScreen {
                             self.propose_transaction(PendingAction::Remove(pkg));
                         }
                         DetailBtn::Back => {
-                            let Phase::Detail { from, .. } =
-                                std::mem::replace(&mut self.phase, Phase::Tab(Tab::Discover))
-                            else {
+                            let Phase::Detail { from, .. } = self.take_phase() else {
                                 unreachable!();
                             };
-                            self.phase = *from;
+                            self.set_phase(*from);
                             self.rebuild_list();
                         }
                     }
                 }
             }
             row_idx => {
-                self.search_focused = false;
+                self.leave_search();
                 self.list.set_cursor(row_idx);
                 return self.activate_selected();
             }
@@ -2673,7 +2867,7 @@ pub fn menu_with_args(
         ));
     }
 
-    let mut initial_tab = Tab::Discover;
+    let mut initial_tab = parse_tab_arg(args).unwrap_or(Tab::Discover);
     let mut initial_query: Option<String> = None;
     let mut i = 0;
     while i < args.len() {
@@ -2681,6 +2875,10 @@ pub fn menu_with_args(
             "--updates" | "updates" => initial_tab = Tab::Updates,
             "--installed" | "installed" => initial_tab = Tab::Installed,
             "--cleanup" | "cleanup" => initial_tab = Tab::Cleanup,
+            "--packages" | "packages" | "--pkg" => initial_tab = Tab::Packages,
+            "--tab" => {
+                i += 1;
+            }
             "--search" => {
                 if let Some(q) = args.get(i + 1) {
                     initial_query = Some(q.clone());
@@ -2696,12 +2894,35 @@ pub fn menu_with_args(
         let mut screen = SoftwareScreen::new(initial_tab, initial_query.as_deref());
         let code = crate::run_screen(terminal, design, "Software", &mut screen)?;
         if screen.open_advanced_pkg {
-            let _ = crate::system::pkg::menu(terminal, design)?;
+            initial_tab = Tab::Packages;
             initial_query = None;
             continue;
         }
         return Ok(code);
     }
+}
+
+/// Alias entrypoint for `hayato menu pkg [QUERY]` (`hayato-pkg`): opens
+/// Software directly on the `Packages` tab with an optional initial query.
+pub fn menu_pkg_alias(
+    args: &[String],
+    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    design: &Design,
+) -> Result<i32, Failure> {
+    if let Some(said) = missing(NEEDED) {
+        return Err(Failure::new(
+            "Hayato Software",
+            format!("{said} (apt, dpkg, sudo)"),
+        ));
+    }
+    let query_words: Vec<&str> = args
+        .iter()
+        .map(String::as_str)
+        .filter(|a| !a.starts_with('-'))
+        .collect();
+    let initial_query = (!query_words.is_empty()).then(|| query_words.join(" "));
+    let mut screen = SoftwareScreen::new(Tab::Packages, initial_query.as_deref());
+    crate::run_screen(terminal, design, "Software", &mut screen)
 }
 
 #[cfg(test)]
@@ -2741,5 +2962,37 @@ mod tests {
         let (left_wide, preview_wide) = SoftwareScreen::split_panes(Rect::new(0, 0, 152, 42));
         assert_eq!(left_wide.width, 79);
         assert_eq!(preview_wide.unwrap().width, 72);
+    }
+
+    #[test]
+    fn search_focus_is_part_of_phase_and_restores_previous_phase() {
+        let mut s = SoftwareScreen::for_snapshot_discover();
+        let design = Design::solarized().with_reduced_motion(true);
+        s.open_category(0);
+        assert_eq!(s.phase(), Some("category"));
+
+        assert_eq!(
+            s.key(
+                KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE),
+                &design
+            ),
+            Outcome::Consumed
+        );
+        assert_eq!(s.phase(), Some("search"));
+        assert!(s.is_search_focused());
+
+        assert_eq!(
+            s.key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE), &design),
+            Outcome::Consumed
+        );
+        assert_eq!(s.phase(), Some("category"));
+        assert!(!s.is_search_focused());
+
+        // Switching tabs while search is focused leaves search cleanly.
+        s.enter_search();
+        assert_eq!(s.phase(), Some("search"));
+        s.switch_tab(Tab::Updates);
+        assert_eq!(s.phase(), Some("updates"));
+        assert!(!s.is_search_focused());
     }
 }

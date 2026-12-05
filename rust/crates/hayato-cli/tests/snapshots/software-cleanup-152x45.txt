@@ -1,6 +1,6 @@
 Hayato · Software                                                                                                                  534.0 MB reclaimable 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- Discover   Installed   Updates(3)   Cleanup                                                                       / search apps…               All APT 
+ Discover   Installed   Updates(3)   Cleanup   Packages                                                            / search apps…               All APT 
 ╭ Cleanup & Reclaim Space ────────────────────────────────────────────────────╮ ╭ Preview ─────────────────────────────────────────────────────────────╮
 │ ▍   [x] Unused dependencies (autoremove)  2 packages no longer …           │ │  HAYATO SOFTWARE                                                     │
 │     [x] Downloaded .deb cache  /var/cache/apt/archives          310.0 MB   │ │                                                                      │
@@ -42,4 +42,4 @@ Hayato · Software                                                              
 │                                                                             │ │                                                                      │
 │                                                                             │ │                                                                      │
 ╰─────────────────────────────────────────────────────────────────────────────╯ ╰──────────────────────────────────────────────────────────────────────╯
- [Space]  toggle   [c/Enter]  clean   [1-4/Tab]  view   [Esc]  back                                                                                     
+ [Space]  toggle   [c/Enter]  clean   [^1-5/Tab]  view   [Esc]  back                                                                                    

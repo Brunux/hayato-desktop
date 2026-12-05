@@ -1,24 +1,24 @@
-Hayato · Menu                                                       40 commands
+Hayato · Menu                                                          16 tools
 ────────────────────────────────────────────────────────────────────────────────
 ╭ Commands ────────────────────────────────────────────────────────────────────╮
-│  type to filter: a name, a word of it, or `system`                          │
+│  Type a tool, a setting, an app or a question                               │
 │                                                                              │
-│  Workspace  ────────────────────────────────────────────────────────────── █ │
-│ ▍   Terminal  foot                                              workspace █ │
-│     Files  browse folders with preview                          workspace █ │
-│     Files (window)  folders, drag and drop, trash, devices      workspace █ │
-│     Notes  quick notes, ink notes, sign a PDF                   workspace █ │
-│     Search inside files  full-text ripgrep over home            workspace █ │
-│     Places & Drives  bookmarks, USB/SD mount, eject, format     workspace │ │
-│     Download  video or audio link → ~/Downloads                 workspace │ │
-│     Cassette  music player: local library & Spotify             workspace │ │
-│     Games  retro ROMs & Hayato games                            workspace │ │
-│  Create, Capture & Share  ──────────────────────────────────────────────── │ │
-│     Screenshot  snap screen, area or window, annotate             capture │ │
-│     Studio  screen record, webcam video & photo snap              capture │ │
-│     Lens  read text (OCR), scan QR/link or translate              capture │ │
-│     Share  send/receive files, links, clipboard & Wi-Fi QR        capture │ │
-│     Connect  encrypted phone workspace: QR pairing, clipboard, fi…        │ │
-│  Utilities  ────────────────────────────────────────────────────────────── │ │
+│  recent  Tip: type anything. Tools, settings, apps, or ask a question.       │
+│  work    ▍   Terminal  a shell                                              │
+│              Browser  the web                                               │
+│              Files  folders, search, drives                                 │
+│              Notes  notes, ink, sign a PDF                                  │
+│  capture     Capture  shot, record, camera, scan, colour                    │
+│              Share  send, receive, phone, QR                                │
+│              Clipboard  paste history                                       │
+│  play        Music  Cassette: library and Spotify                           │
+│              Games  retro and HTML games                                    │
+│  ai          Agents  Claude Code, Codex, local model                        │
+│              Ask  one question, answered here                               │
+│  system      Settings  network, sound, look, input…                         │
+│              Software  apps, updates, packages                              │
+│              Help  manual, keys, tour, about                                │
+│  session   ⏻  Power  lock, sleep, log out, shut down                         │
+│              All tools ›  every tool, by group                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
  [Enter]  open   [type]  filter   [↑↓]  move   [Esc]  close

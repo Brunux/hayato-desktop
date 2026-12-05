@@ -28,8 +28,9 @@ Rootfs assembly, bootloaders, image creation, and eMMC installers belong in `hay
   - `hayato-ui`: Ratatui shell (`App` + `Screen` + `BodyCtx`), design tokens (`design.rs`), Nerd Font
     `Glyph` table (`glyphs/`), `ActionStrip` / `TaskView` / `ActionRunner`, `Card` notification &
     in-window panels, terminal raw-mode cleanup (`Drop` + panic hook + signal handlers).
-  - `hayato-theme`: `theme.toml` palette compiler generating 14 surface configs idempotently.
+  - `hayato-theme`: `theme.toml` palette compiler generating 15 surface configs idempotently (`SURFACES: [Surface; 15]`).
   - `hayato-mcp`: Read/propose-only MCP server (`never` add destructive apply tools).
+  - `hayato-filer`: pure-Rust GTK4 dual-pane file manager (`hayato-filer`, `FilerWindow`) with archive, drag/drop, and undo stack.
   - `hayato-notify`: Layer-shell desktop notification card daemon (`hayato-notify`).
   - `hayato-games-core`: the game scan, ids and launch rules, with no UI toolkit; shared by the
     Ratatui library and the GTK host.
@@ -179,7 +180,7 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
     session slot held by a trusted cert is not taken or removed by another connection
     (`may_take_session`, per-connection serial). Device tokens are `0600` (`trust.rs`); the device
     secret travels in headers only, and download links carry a one-time 60 s ticket
-    (`POST /api/ticket`). Per-device `DeviceCapabilities` are stored but not yet enforced (G-003). Built-in backup Web App mirrors Hayato landing page (`site/`)
+    (`POST /api/ticket`). Per-device `DeviceCapabilities` (`files`, `clipboard`, `links`, `media`, `camera`, `notifications`, `folder_sync`, `input`, `run_command`) are persisted in `devices.json` and enforced across every Web App HTTP/WS and KDE Connect handler (`403 Forbidden` / dropped on revoke, G-003). Built-in backup Web App mirrors Hayato landing page (`site/`)
     terminal-card aesthetic & multi-theme switcher while KDE Connect handles background notifications/battery/ring/Share Sheet.
     Clipboard sync hashes payloads (`last_clip_hash`) and skips `x-kde-passwordManagerHint`/binary MIME;
     `Remote` provides `playerctl`/`wpctl` MPRIS2 media control + phone `getUserMedia` camera & 24 kHz PCM mic (`hayato_phone_mic` PipeWire sink) streaming;
@@ -358,9 +359,12 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
 18. **One header grammar and no duplicate titles**: the header is `<product> · <surface>` on the
    left, the status on the right, and the card title is the context (the question, or what the
    card holds) - never the surface's own name. A picker whose question repeats its name draws no
-   card title. The menu draws one heading per group (`Group::heading`) from a `Row::heading`: it
-   is a label with a rule, never a cursor stop or a click target, and it leaves the list as soon
-   as a filter is typed. `ListState` skips headings on every move, and `tests/menu.rs` snapshots
+   card title. The curated root menu stays **≤ 16 fixed rows** (`All tools ›` is the 16th row; any
+   new tool goes to `All tools` / `PALETTE_EXTRA`, not `ROOT`). When rows plus headings fit
+   (152×45), the menu draws `Row::heading` lines; when they do not (80×24), group names move into a
+   muted left gutter (`Row::gutter`) on each group's first row so all 16 fixed rows + 1 adaptive
+   `Recent`/tip slot fit without scrolling. `ListState` skips headings and `Row::tip` lines on
+   every move and click, `Recent` never duplicates a fixed root row, and `tests/menu.rs` snapshots
    the result at 80×24 and 152×45.
 
 19. **A dead end offers the next step**: a finished task draws its outcome as a card in the
@@ -537,8 +541,9 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
 29. **A check probes the installed product, not the repo checkout or an old menu
     layout**: `check-desktop.sh` reads `/etc`, `/usr/local/sbin` and `/usr/lib*`
     first and the checkout only as a fallback; menu probes read the root menu
-    *and* `hayato menu palette --rows` (`menu_runs`/`menu_label` over
-    `ALL_MENU_ROWS`), and `tests/menu.rs`
+    *and* `hayato menu --rows --all` (`menu_runs`/`menu_label` over
+    `ALL_MENU_ROWS`, with `menu all` / `menu palette` compatibility), and
+    `tests/menu.rs`
     (`every_row_check_desktop_greps_is_in_the_root_menu_or_the_palette`) pins the
     keys the script greps. Every probe's `mktemp -d` lands under one trap-removed
     parent (`_HC_TMP`); never add a bare `/tmp/...` path. Package postinst steps that
@@ -579,6 +584,114 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
     request fails, never a silent empty list. The key the keybar names is the key
     the handler accepts (`r`/`R`/`F5`, not `R` alone), and
     `screen::tests::the_device_picker_*` pin the row and the key.
+33. **Every tool is reachable from `Alt+Space` by typing; nothing is palette-only**:
+    `hayato-cli/src/tools.rs` holds the canonical alias table (`studio` →
+    `capture:record`, `lens` → `capture:scan`, `pkg` → `software:packages`, …),
+    extra catalog entries, and hub tab deep links. Typing on `Surface::Root`
+    (`Alt+Space`) filters across 5 tiers — Tools, Deep links (hub tabs + all 54
+    `Settings` rows via `hayato menu settings --row <key>`), `.desktop`
+    Applications (scanned asynchronously on open), built-in Themes, and the 3+
+    character `Ask` fallback — showing each hit's home in the detail column.
+    `hayato menu all` replaces `menu palette` (alias kept), `hayato menu --rows`
+    still prints Root, `hayato menu --rows --all` prints every static indexed
+    row, and `Frecency::load` migrates legacy keys through `tools::canonical_key`
+    without bumping `VERSION`.
+34. **One name per tool, from `tools.rs`**: every non-hub tool's plain canonical
+    name lives once in `hayato-cli/src/tools.rs` (`ToolId` + `tools::name`).
+    Menu rows (`menu/table.rs`), screen `Header` subtitles, `.desktop` `Name=`
+    entries, and the manual (`06-troubleshooting.md` old→new table) all use that
+    exact string; brand names (`Cassette`, `Studio`, `Lens`, `Connect`) and old
+    titles stay as search keywords and CLI aliases only. `tests/names.rs`
+    enforces menu-label, header-subtitle, and `.desktop` equality in CI.
+35. **`?` with an empty filter opens the screen's keys; Help owns Manual/Keys/Tour/About**:
+    `hayato_ui::App` draws a body-replacing `?` key-help overlay (inv. 11) built
+    solely from the active screen's `keybar()` (including hints dropped with `…`),
+    the fixed in-window verb contract, and `Screen::help_session_keys()` — never a
+    hand-written duplicate list (`tests/help.rs`). Screens with text/filter inputs
+    override `Screen::allows_help_key()` to return `false` while typing. `HelpScreen`
+    (`hayato menu help [--tab manual|keys|tour|about]`, aliases `menu learn`/`keys`/
+    `about`/`welcome --briefing`) unifies Manual, Keys, Tour, and About behind one
+    `HelpTab` enum with `Ctrl+1..4`, `Ctrl+PgDn/PgUp`, `F23`, and clickable pills.
+36. **Capture hub owns Shot, Record, Camera, Scan, and Colour**: `CaptureHubScreen`
+    (`hayato capture [--tab shot|record|camera|scan|colour]`, alias `hayato menu capture`)
+    unifies screenshot (`CaptureScreen`), screen recording (`StudioScreen::Screen`),
+    camera (`StudioScreen::Photo`), OCR/QR scanning (`ScanTabScreen`, delegating to
+    `lens` subcommands), and colour picker (`ColourScreen`) behind one `CaptureTab`
+    enum with `Ctrl+1..5`, `Ctrl+PgDn/PgUp`, `F23`, and clickable tab pills.
+    Standalone aliases (`hayato menu record|camera|lens|colour`) remain valid;
+    `CaptureScreen` keeps only Snapshot + Library (+ active recording stop) so OCR/QR
+    and Record are never duplicated (`tests/capture.rs`, `11-capture.md`).
+37. **Share hub owns Send, Receive, Phone, and QR with zero-daemon teardown**:
+    `ShareHubScreen` (`hayato share [--tab send|receive|phone|qr]`) unifies
+    `ShareScreen` (`Send`, `Receive`), `ConnectScreen` (`Phone`), and `QrScreen`
+    (`QR`) behind one `ShareTab` enum (`Ctrl+1..4`, `Ctrl+PgDn/PgUp`, `F23`,
+    clickable pills). Listeners (`ShareServer`, `PeerScanner`, `ConnectServer`)
+    are created lazily only for the active tab and dropped immediately when
+    leaving `Send`, `Receive`, or an idle `Phone` tab (`ConnectScreen::is_session_live`
+    keeps an active transfer/pairing alive until completion or close;
+    `tests/share_hub.rs`, `12-share.md`).
+38. **Files hub owns Browse, Find, Contents, and Places**: `FilesHubScreen`
+    (`hayato menu files [--tab browse|find|contents|places]`) unifies
+    `FilesScreen` (`Browse`), `FindScreen` (`Find`), `GrepScreen` (`Contents`),
+    and `PlacesScreen` (`Places`, including Eject/Swap/Format actions and
+    opening a mounted drive directly in `Browse`) behind one `FilesTab` enum
+    (`Ctrl+1..4`, `Ctrl+PgDn/PgUp`, `F23`, clickable pills). Leaving `Find` or
+    `Contents` drops its background `fd`/`rg` walker cleanly. Standalone
+    aliases (`menu find`, `menu grep`, `menu places`) remain valid; `Filer`
+    (`hayato-filer`) remains the GTK4 companion (`tests/files_hub.rs`, `10-files.md`).
+39. **Global key cleanup and zero-collision contract**: nine legacy bindings
+    (`$mod+Ctrl+m`, `$mod+Ctrl+d`, `$mod+Shift+p`, `$mod+Ctrl+s`,
+    `$mod+Ctrl+Shift+s`, `$mod+Ctrl+Escape`, `F20`, `Super_L+Mod1`,
+    `Super_L+Shift`) stay unbound for one release. `Super_L` tap opens Menu
+    (`bar-menu`, hardware alias of `Alt+Space`), while `Alt+Ctrl+G` opens
+    `Files · Find`, `Alt+I` opens `Capture · Scan`, and `Alt+Ctrl+R` opens
+    `Capture · Record`. `tests/keys_contract.rs` parses every Sway config file
+    to enforce zero freed-key regressions and zero duplicate top-level bindings.
+40. **Waybar click contract (left opens tool/tab, right does quick action)**:
+    every Waybar module in `home/.config/waybar/config.jsonc` maps `on-click`
+    to its tool or hub tab (`brand` → Menu, `drives` → `Files · Places`,
+    `connect` → `Share · Phone`, `cassette` → Music, `updates` → `Software · Updates`,
+    `battery` → Power, `backlight` → Displays) and `on-click-right` to the one
+    quick action named in its tooltip (`brand` → All tools, `network`/`bluetooth`
+    → toggle radio, `cassette` → play/pause, `updates` → refresh count,
+    `drives` → eject, `backlight` → toggle night light, `battery` →
+    `Settings › Power & Idle`). `tests/keys_contract.rs` enforces the contract
+    on `config.jsonc`.
+41. **Agents hub owns Agents, Console, and Local model**: `AgentsHubScreen`
+    (`hayato menu agents [--tab agents|console|local]`) unifies `AgentsScreen`
+    (`Agents`), the drop-down `hayato-quake` console (`Console`), and the
+    offline Qwen3.5-0.8B model (`Local model`) behind one `AgentsTab` enum
+    (`Ctrl+1..3`, `Ctrl+PgDn/PgUp`, `F23`, clickable pills) while preserving
+    `--default`, `--env`, and `--new` CLI flags (`tests/agents_hub.rs`, `07-agents.md`).
+42. **Software absorbs Packages as its 5th tab**: `SoftwareScreen`
+    (`hayato menu software [--tab discover|installed|updates|cleanup|packages]`)
+    embeds `PkgScreen` directly as `Tab::Packages` (`Ctrl+1..5`, `Ctrl+PgDn/PgUp`,
+    `F23`, clickable pills). `hayato menu pkg` (`hayato-pkg`) opens Software
+    directly on `Tab::Packages` (`software::menu_pkg_alias`), preserving the
+    alias while removing the standalone modal hop (`tests/software_hub.rs`,
+    `05-system.md`).
+43. **A bar indicator opens a Hayato window, never an external TUI first**:
+    Waybar's `custom/sysmon` left-click opens **Activity** (`hayato menu kill`),
+    which offers **Open btop** (`Ctrl+B` / `ActionStrip`) inside the Hayato
+    surface (`tests/keys_contract.rs`, `05-system.md`, `03-shortcuts.md`).
+44. **Manual ships numbered chapters `01`–`12` with top-level headings**:
+    `LearnScreen` (`Help · Manual`) discovers all 12 numbered chapters in
+    `/usr/share/doc/hayato/` (`01`–`12`), and `tests/names.rs` +
+    `check-desktop.sh` + `scripts/check-agents.sh` enforce the chapter count
+    and heading presence.
+45. **The gamepad reaches Enter/Tab/Esc/?/tabs on every screen (`F21`/`F22`/`F23`)**:
+    `hayato_ui::App::handle` translates unhandled `F21` to `Tab` (row actions /
+    action strip), handles `F22` as the `?` help overlay toggle, and translates
+    unhandled `F23` to `Ctrl+PageDown` (next tab), while screens that claim
+    those keys directly (such as Games) keep priority (`tests/pad_verbs.rs`,
+    `03-shortcuts.md`).
+46. **Filer cross-device moves preserve metadata and Rust pins `stable`**:
+    `hayato-filer`'s `copy_recursive_with` preserves timestamps, permissions,
+    ownership (`lchown`), and extended attributes (`llistxattr`/`lgetxattr`/
+    `lsetxattr`) best-effort across filesystems while refusing special nodes
+    (`C-011`, `10-files.md`). `desktop/rust/rust-toolchain.toml` pins the
+    `stable` channel with `rustfmt` and `clippy`, and `desktop/rust/Cargo.toml`
+    declares `rust-version = "1.85"`.
 
 ## Developer Profile Export
 - `hayato-profile export --include-home` streams the whole home through tar. The single
@@ -751,7 +864,7 @@ Add a probe when a new state is introduced.
 ## Feature Witnesses
 Every user-facing change ships with:
 1. Automated test(s) in `rust/crates/*/tests/` and/or a probe in `scripts/check-desktop.sh`.
-2. User documentation in `uis/sway/files/usr/share/doc/hayato/` (`01`–`07`).
+2. User documentation in `uis/sway/files/usr/share/doc/hayato/` (`01`–`12`).
 3. A note in this file when adding or altering an architectural contract.
 
 ## Tests
@@ -762,7 +875,7 @@ Every user-facing change ships with:
   `main()` so importing them does not write files or run `ffmpeg`. Run them with
   `python3 -m unittest discover -s scripts/tests -p 'test_*.py'`.
 - **Waybar `custom/sysmon` & static `H_` (`hayato sysmon --bar`)**: Stateless one-shot telemetry renders on `custom/sysmon` (`\uf4bc`, `dim` at rest, `accent` on hover, `.warn`/`.critical` colours at `>= 90%`/`95%` pressure) beside `clock` in `modules-center` (`[LMB]` `btop`, `[RMB]` `ncdu ~`), keeping `$XDG_RUNTIME_DIR/hayato/sysmon.stat` deltas non-blocking; `custom/brand` (`H`, reading colour) and `custom/brand-dot` (`_`, accent) stay static with the `HAYATO // DECK` quick-reference tooltip (`[LMB]` menu, `[RMB]` terminal).
-- **Waybar `custom/cassette` progress hairline (`hayato-cassette --bar`)**: Single pill showing `\u{f001}` (`♫ <track>`, `accent`) when playing and `\u{00b7}` (`· <track>`, `dim`) when paused, emitting quantized 5% `p0..p100` classes styled as a `2 px` bottom `linear-gradient` hairline (`accent` playing, `dim` paused) with `[LMB]` play/pause, `[RMB]` toggle, `[SCR]` next/prev.
+- **Waybar `custom/cassette` progress hairline (`hayato-cassette --bar`)**: Single pill showing `\u{f001}` (`♫ <track>`, `accent`) when playing and `\u{00b7}` (`· <track>`, `dim`) when paused, emitting quantized 5% `p0..p100` classes styled as a `2 px` bottom `linear-gradient` hairline (`accent` playing, `dim` paused) with `[LMB]` open, `[RMB]` play/pause, `[SCR]` next/prev.
 - **`.github/workflows/rust.yml`** runs both `cargo test --workspace --all-targets` and the Python suite.
 
 ## Shipped-path & key-list rules
@@ -773,5 +886,5 @@ Every user-facing change ships with:
   name works in Hayato's launcher and in gio/xdg-open alike; every entry passes
   `desktop-file-validate`. Theme-rendered files use `~`. `check-desktop.sh`
   fails on any `/home/<user>` literal outside `usr/share/doc/hayato/`.
-- `set $mod` exists once, in `config.d/00-logo-key.conf`. Key lists in the welcome card and
+- `set $mod` exists once, in `/etc/sway/00-logo-key.conf` (outside `config.d/` so `include /etc/sway/config.d/*` never reads it twice; `keys.rs` reads it directly). Key lists in the welcome card and
   README must match `24-keys.conf` (keys view is `Alt+/`; scratchpad is `Alt+minus`).

@@ -449,6 +449,8 @@ fn copy_recursive_with(
             let child_dst = dst.join(entry.file_name());
             copy_recursive_with(&entry.path(), &child_dst, cancel, tracker.as_deref_mut())?;
         }
+        preserve_xattrs_and_owner(src, dst, &meta);
+        let _ = fs::set_permissions(dst, meta.permissions());
         return Ok(());
     }
     if !meta.is_file() {
@@ -496,7 +498,87 @@ fn copy_recursive_with(
     }
     let _ = writer.set_times(times);
     let _ = fs::set_permissions(dst, meta.permissions());
+    preserve_xattrs_and_owner(src, dst, &meta);
     Ok(())
+}
+
+/// Best-effort preservation of Unix ownership (`lchown`) and extended
+/// attributes (`llistxattr` / `lgetxattr` / `lsetxattr`) across cross-device
+/// copies/moves (C-011 / B-desk-3). Filesystems that do not support xattrs or
+/// ownership (such as FAT/exFAT) or unprivileged ownership changes are ignored
+/// gracefully without aborting the transfer.
+fn preserve_xattrs_and_owner(src: &Path, dst: &Path, meta: &fs::Metadata) {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::MetadataExt;
+
+    let Ok(c_src) = CString::new(src.as_os_str().as_bytes()) else {
+        return;
+    };
+    let Ok(c_dst) = CString::new(dst.as_os_str().as_bytes()) else {
+        return;
+    };
+
+    // Preserve uid/gid where permitted (silently ignored when unprivileged or on FAT/exFAT).
+    // SAFETY: `c_dst` is a valid NUL-terminated path string.
+    unsafe {
+        let _ = libc::lchown(c_dst.as_ptr(), meta.uid(), meta.gid());
+    }
+
+    // Copy extended attributes (best-effort).
+    // SAFETY: `c_src` is a valid NUL-terminated path string; two-call size/fill pattern.
+    let list_len = unsafe { libc::llistxattr(c_src.as_ptr(), std::ptr::null_mut(), 0) };
+    if list_len <= 0 {
+        return;
+    }
+    let mut names = vec![0u8; list_len as usize];
+    let filled = unsafe {
+        libc::llistxattr(
+            c_src.as_ptr(),
+            names.as_mut_ptr().cast::<libc::c_char>(),
+            names.len(),
+        )
+    };
+    if filled <= 0 {
+        return;
+    }
+    for raw_name in names[..filled as usize].split(|&b| b == 0) {
+        if raw_name.is_empty() {
+            continue;
+        }
+        let Ok(c_name) = CString::new(raw_name) else {
+            continue;
+        };
+        let val_len =
+            unsafe { libc::lgetxattr(c_src.as_ptr(), c_name.as_ptr(), std::ptr::null_mut(), 0) };
+        if val_len < 0 {
+            continue;
+        }
+        let mut val = vec![0u8; val_len as usize];
+        if val_len > 0 {
+            let got = unsafe {
+                libc::lgetxattr(
+                    c_src.as_ptr(),
+                    c_name.as_ptr(),
+                    val.as_mut_ptr().cast::<libc::c_void>(),
+                    val.len(),
+                )
+            };
+            if got < 0 {
+                continue;
+            }
+            val.truncate(got as usize);
+        }
+        unsafe {
+            let _ = libc::lsetxattr(
+                c_dst.as_ptr(),
+                c_name.as_ptr(),
+                val.as_ptr().cast::<libc::c_void>(),
+                val.len(),
+                0,
+            );
+        }
+    }
 }
 
 #[cfg(test)]
@@ -640,5 +722,52 @@ mod tests {
         assert!(msg.contains("1.0 MB / 4.0 MB"));
         assert!(msg.contains("/s"));
         assert!(msg.contains("3s left"));
+    }
+
+    #[test]
+    fn cross_device_copy_preserves_xattrs_when_supported() {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::MetadataExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("xattr-src.txt");
+        let dst = dir.path().join("xattr-dst.txt");
+        fs::write(&src, b"payload").unwrap();
+
+        let c_src = CString::new(src.as_os_str().as_bytes()).unwrap();
+        let c_dst = CString::new(dst.as_os_str().as_bytes()).unwrap();
+        let c_name = CString::new("user.hayato.test").unwrap();
+        let val = b"preserved";
+        let set_rc = unsafe {
+            libc::lsetxattr(
+                c_src.as_ptr(),
+                c_name.as_ptr(),
+                val.as_ptr().cast::<libc::c_void>(),
+                val.len(),
+                0,
+            )
+        };
+
+        copy_recursive(&src, &dst, &AtomicBool::new(false)).unwrap();
+        assert_eq!(fs::read(&dst).unwrap(), b"payload");
+        assert_eq!(
+            fs::metadata(&src).unwrap().uid(),
+            fs::metadata(&dst).unwrap().uid()
+        );
+
+        if set_rc == 0 {
+            let mut got = vec![0u8; 32];
+            let n = unsafe {
+                libc::lgetxattr(
+                    c_dst.as_ptr(),
+                    c_name.as_ptr(),
+                    got.as_mut_ptr().cast::<libc::c_void>(),
+                    got.len(),
+                )
+            };
+            assert_eq!(n as usize, val.len());
+            assert_eq!(&got[..val.len()], val);
+        }
     }
 }

@@ -1,4 +1,4 @@
-Hayato · Theme & Appearance                                                     
+Hayato · Themes                                                                 
 ────────────────────────────────────────────────────────────────────────────────
 ╭ Themes ──────────────────╮╭ Preview: Tokyo Night ────────────────────────────╮
 │ ▍   ● Tokyo Night       ││  Tokyo Night (tokyo-night)           [ ACTIVE ]  │

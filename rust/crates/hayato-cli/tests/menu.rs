@@ -68,6 +68,7 @@ impl Home {
             ("XDG_RUNTIME_DIR", format!("{root}/run")),
             ("XDG_CONFIG_HOME", format!("{root}/.config")),
             ("XDG_DATA_HOME", format!("{root}/.local/share")),
+            ("XDG_DATA_DIRS", String::new()),
         ]
         .into_iter()
         .map(|(k, v)| (k.to_string(), v))
@@ -110,7 +111,7 @@ fn setup(home: &Home, surface: Surface, agent: Option<Agent>) -> Setup {
         context: Context {
             agent: Some("opencode".to_string()),
             ask: None,
-            dictate_recording: false,
+            ..Context::default()
         },
         vars: home.vars(),
         exe: bin().to_string(),
@@ -801,16 +802,18 @@ fn rows_lists_the_table_without_a_window() {
         .lines()
         .map(|l| l.split('\t').next().unwrap())
         .collect();
+    assert_eq!(keys.len(), 16);
     assert_eq!(keys.first(), Some(&"terminal"));
     assert!(keys.contains(&"ask"));
-    assert_eq!(keys.last(), Some(&"power"));
+    assert!(keys.contains(&"power"));
+    assert_eq!(keys.last(), Some(&"all"));
     assert!(
         text.lines().any(|l| l == "ask\tai\tAsk\tmenu:ask"),
         "{text}"
     );
     assert!(
         text.lines()
-            .any(|l| l == "agent\tai\tAgent session\thayato-agents --default"),
+            .any(|l| l == "all\tsession\tAll tools ›\tmenu:all"),
         "{text}"
     );
 }
@@ -883,4 +886,249 @@ fn a_filter_typed_for_the_person() {
         "{:?}",
         screen.chosen
     );
+}
+
+#[test]
+fn every_palette_extra_settings_row_hub_tab_and_alias_is_found_from_root() {
+    use hayato_cli::menu::table::PALETTE_EXTRA;
+    use hayato_cli::system::settings;
+    use hayato_cli::tools::{ALIASES, HUB_TABS};
+
+    let home = Home::new("r20-all-found");
+
+    // 1. Every PALETTE_EXTRA item is found by typing its label on Surface::Root.
+    for item in PALETTE_EXTRA {
+        let mut s = setup(&home, Surface::Root, None);
+        s.filter = Some(item.label.to_string());
+        let screen = MenuScreen::new(s);
+        let mut screen = screen;
+        let rendered = render(&mut screen, 152, 45);
+        assert!(
+            rendered.contains(item.label),
+            "PALETTE_EXTRA `{}` not found from Root:\n{rendered}",
+            item.label
+        );
+    }
+
+    // 2. Every Settings row is found from Surface::Root and deep-links with --row.
+    for (row_key, row_label, _) in settings::rows() {
+        let mut s = setup(&home, Surface::Root, None);
+        s.filter = Some(row_label.to_string());
+        let mut screen = MenuScreen::new(s);
+        let rendered = render(&mut screen, 152, 45);
+        assert!(
+            rendered.contains(row_label),
+            "Settings row `{row_key}` (`{row_label}`) not found from Root:\n{rendered}"
+        );
+    }
+    let mut s = setup(&home, Surface::Root, None);
+    s.filter = Some("Firewall (UFW)".to_string());
+    let mut screen = MenuScreen::new(s);
+    assert_eq!(
+        drive(&mut screen, &[press(KeyCode::Enter)]),
+        Outcome::Done(0)
+    );
+    assert_eq!(
+        screen.chosen,
+        Some(Picked::Run {
+            key: "settings:firewall".to_string(),
+            argv: vec![
+                bin().to_string(),
+                "menu".to_string(),
+                "settings".to_string(),
+                "--row".to_string(),
+                "firewall".to_string(),
+            ],
+        })
+    );
+
+    // 3. Every hub tab is found from Surface::Root by its tab name.
+    for tab in HUB_TABS {
+        let mut s = setup(&home, Surface::Root, None);
+        s.filter = Some(tab.label.to_string());
+        let mut screen = MenuScreen::new(s);
+        let rendered = render(&mut screen, 152, 45);
+        assert!(
+            rendered.contains(tab.label),
+            "Hub tab `{}` not found from Root:\n{rendered}",
+            tab.label
+        );
+    }
+
+    // 4. Every legacy alias searches cleanly from Surface::Root.
+    for &(alias, target) in ALIASES {
+        if alias == "palette" {
+            continue;
+        }
+        let mut s = setup(&home, Surface::Root, None);
+        s.filter = Some(alias.to_string());
+        let mut screen = MenuScreen::new(s);
+        let rendered = render(&mut screen, 152, 45);
+        assert!(
+            !rendered.contains("nothing matches"),
+            "alias `{alias}` (-> `{target}`) produced empty results on Root:\n{rendered}"
+        );
+    }
+}
+
+#[test]
+fn root_search_indexes_desktop_apps_and_three_char_ask_fallback() {
+    let home = Home::new("r20-apps-ask");
+    let apps_dir = home.root.join(".local/share/applications");
+    fs::create_dir_all(&apps_dir).unwrap();
+    fs::write(
+        apps_dir.join("demo.desktop"),
+        "[Desktop Entry]\nName=Demo Browser\nExec=demo-browser %u\nComment=Sample web app\nTerminal=false\n",
+    )
+    .unwrap();
+
+    let s = setup(&home, Surface::Root, Some(Agent::Claude));
+    let mut screen = MenuScreen::new(s);
+    // Let the background `.desktop` scanner complete cleanly.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while screen.needs_tick().is_some() && Instant::now() < deadline {
+        let _ = screen.tick();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    // Typing `demo` finds the Tier 3 `.desktop` app and launches its argv without a shell.
+    let mut keys = typed("demo");
+    keys.push(press(KeyCode::Enter));
+    assert_eq!(drive(&mut screen, &keys), Outcome::Done(0));
+    assert_eq!(
+        screen.chosen,
+        Some(Picked::Run {
+            key: "app:demo-browser".to_string(),
+            argv: vec!["demo-browser".to_string()],
+        })
+    );
+
+    // Fewer than 3 chars shows no Ask fallback; 3+ chars offers Ask as the last/only row.
+    let mut screen = MenuScreen::new(setup(&home, Surface::Root, Some(Agent::Claude)));
+    drive(&mut screen, &typed("zx"));
+    let two = render(&mut screen, 80, 24);
+    assert!(two.contains("nothing matches"), "{two}");
+    assert!(!two.contains("Ask Claude"), "{two}");
+
+    drive(&mut screen, &typed("q"));
+    let three = render(&mut screen, 80, 24);
+    assert!(three.contains("Ask Claude Code: \"zxq\""), "{three}");
+
+    // `hayato menu --rows --all` lists tools, hub tabs, settings rows, and themes without opening a UI.
+    let out = Command::new(bin())
+        .args(["menu", "--rows", "--all"])
+        .env("WAYLAND_DISPLAY", "wayland-test")
+        .env_remove("HAYATO_UI")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let rows_all = String::from_utf8(out.stdout).unwrap();
+    for want in [
+        "terminal\t",
+        "capture:record\t",
+        "files:contents\t",
+        "share:phone\t",
+        "settings:firewall\t",
+        "theme-nord\t",
+        "browser\t",
+        "find\t",
+        "translate\t",
+    ] {
+        assert!(rows_all.contains(want), "missing `{want}` in --rows --all");
+    }
+}
+
+#[test]
+fn curated_root_fits_80x24_without_scroll_and_recent_never_duplicates_root() {
+    use hayato_cli::menu::frecency::Frecency;
+    use hayato_ui::Density;
+
+    let home = Home::new("r21-curated");
+
+    // 1. Cold start at 80x24 normal: shows all 16 fixed rows + cold-start tip with NO scrollbar.
+    let mut screen = MenuScreen::new(setup(&home, Surface::Root, None));
+    let compact = render(&mut screen, 80, 24);
+    assert!(compact.contains("Tip: type anything"), "{compact}");
+    assert!(compact.contains("Terminal"), "{compact}");
+    assert!(compact.contains("All tools ›"), "{compact}");
+    assert!(
+        !compact.contains('█'),
+        "80x24 normal curated root must fit without scrolling:\n{compact}"
+    );
+
+    // 2. Tip line is never a cursor stop: pressing Enter immediately launches Terminal.
+    assert_eq!(
+        drive(&mut screen, &[press(KeyCode::Enter)]),
+        Outcome::Done(0)
+    );
+    assert!(
+        matches!(&screen.chosen, Some(Picked::Run { key, .. }) if key == "terminal"),
+        "cursor must skip the cold-start tip and stand on Terminal: {:?}",
+        screen.chosen
+    );
+
+    // 3. Promoted frecency rows appear in Recent, never duplicate fixed root rows, and replace tip.
+    let mut frecency = Frecency::load(home.state().join("frecency.json"));
+    let now = hayato_cli::menu::now();
+    for _ in 0..4 {
+        frecency.record("terminal", now);
+        frecency.record("vpn", now);
+        frecency.record("calc", now);
+    }
+    frecency.save().unwrap();
+
+    let mut screen = MenuScreen::new(setup(&home, Surface::Root, None));
+    let wide = render(&mut screen, 152, 45);
+    assert!(!wide.contains("Tip: type anything"), "{wide}");
+    assert!(wide.contains("VPN"), "{wide}");
+    assert!(wide.contains("Calculator"), "{wide}");
+    assert_eq!(
+        wide.matches("Terminal").count(),
+        1,
+        "fixed root row must never be duplicated in Recent:\n{wide}"
+    );
+
+    // 4. Live media promotes Install Hayato into the adaptive slot.
+    let mut s = setup(&home, Surface::Root, None);
+    s.context.live_media = true;
+    let mut screen = MenuScreen::new(s);
+    let live = render(&mut screen, 80, 24);
+    assert!(live.contains("Install Hayato"), "{live}");
+
+    // 5. Tablet density & light theme (Flexoki Light) render cleanly at both grids.
+    let flexoki_palette = hayato_cli::greeter::load_theme_by_slug("flexoki-light")
+        .unwrap()
+        .palette();
+    let flexoki = Design::new(flexoki_palette, Density::Normal, true);
+    for (density, theme_design) in [
+        (Density::Tablet, design().with_density(Density::Tablet)),
+        (Density::Normal, flexoki.clone()),
+        (Density::Tablet, flexoki.with_density(Density::Tablet)),
+    ] {
+        for (w, h) in SIZES {
+            let mut screen = MenuScreen::new(setup(&home, Surface::Root, None));
+            let mut app = App::new(Header::new("Hayato"))
+                .design(theme_design.clone())
+                .screen(&mut screen);
+            let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+            terminal.draw(|frame| app.render(frame)).unwrap();
+            let rendered = text(terminal.backend().buffer());
+            assert!(
+                rendered.contains("Hayato") && rendered.contains("Menu"),
+                "{density:?} {w}x{h} missing header:\n{rendered}"
+            );
+        }
+    }
+
+    // 6. Choosing `All tools ›` switches to All tools and Escape returns to Menu.
+    let mut screen = MenuScreen::new(setup(&home, Surface::Root, None));
+    drive(&mut screen, &[press(KeyCode::End), press(KeyCode::Enter)]);
+    let all_view = render(&mut screen, 80, 24);
+    assert!(all_view.contains("Hayato · All tools"), "{all_view}");
+    assert_eq!(
+        drive(&mut screen, &[press(KeyCode::Esc)]),
+        Outcome::Continue
+    );
+    let back = render(&mut screen, 80, 24);
+    assert!(back.contains("Hayato · Menu"), "{back}");
 }

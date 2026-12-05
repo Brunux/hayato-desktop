@@ -323,6 +323,14 @@ impl ConnectScreen {
         screen
     }
 
+    /// Whether an active transfer or pairing approval is currently in flight.
+    /// Used by `ShareHubScreen` to preserve zero-daemon teardown when leaving
+    /// the Phone tab unless a live pairing/transfer needs to stay up.
+    pub fn is_session_live(&self) -> bool {
+        !self.telemetry.active_label.is_empty()
+            || matches!(self.phase, ConnectPhase::AuthorizePeer { .. })
+    }
+
     pub fn send_path(&mut self, path: PathBuf) {
         let payload = SharePayload::from_path(path.clone());
         let name = path

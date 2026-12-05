@@ -1,4 +1,4 @@
-Hayato · Developer                                                              
+Hayato · Backup & Health                                                        
 ────────────────────────────────────────────────────────────────────────────────
 ╭ Developer tools ─────────────────────────────────────────────────────────────╮
 │  Type to filter · health checks, logs, APT, MCP, desktop tools & … 11 / 11  │
