@@ -73,12 +73,30 @@ fi
 command -v foot >/dev/null 2>&1 || exit 0
 
 mkdir -p "$marker_dir"
-# Launch the interactive Personal Setup Assistant (`hayato menu setup`),
-# falling back to the plain-ASCII pager if `hayato` is not yet installed.
+# Launch the System Tour (`hayato menu welcome --briefing`) on live SD/USB media
+# (no `/etc/hayato/installation`) and the Personal Setup Assistant
+# (`hayato menu setup`) on the first boot of an installed system.
+# Falls back to the plain-ASCII pager if `hayato` is not yet installed.
 # HAYATO_UI=1 tells `hayato` this `foot` window IS the UI so it runs inline
 # and blocks until the user closes it instead of spawning a second `foot` and
 # returning 0 immediately.
-if foot --app-id=hayato-welcome --title='Hayato Setup Assistant' \
-	-e sh -c 'if command -v hayato >/dev/null 2>&1; then exec env HAYATO_UI=1 hayato menu setup; else "$0" --print; read -r _ || true; fi' "$0"; then
+if [ -f /etc/hayato/installation ]; then
+	welcome_title='Hayato Setup Assistant'
+	welcome_mode=installed
+else
+	welcome_title='Welcome to Hayato'
+	welcome_mode=live
+fi
+if foot --app-id=hayato-welcome --title="$welcome_title" \
+	-e sh -c 'if command -v hayato >/dev/null 2>&1; then
+		if [ "$2" = installed ]; then
+			exec env HAYATO_UI=1 hayato menu setup
+		else
+			exec env HAYATO_UI=1 hayato menu welcome --briefing
+		fi
+	else
+		"$1" --print
+		read -r _ || true
+	fi' _ "$0" "$welcome_mode"; then
 	printf '%s\n' "$machine_id" >"$marker"
 fi

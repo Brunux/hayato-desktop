@@ -13,7 +13,7 @@ supplies everything above the kernel.
 
 ## The Personal Setup Assistant
 
-On first boot, `hayato-welcome` opens the **Personal Setup Assistant** (`hayato menu setup`, also reachable via `hayato menu welcome`, **Settings → System → Setup Assistant**, or the command palette). Every step is **optional, recoverable, and resumable** — close it anytime with `Esc` and pick up where you left off later. Progress is stored in `~/.local/state/hayato/setup.json` keyed to `/etc/machine-id` and `/etc/hayato/installation`.
+On a live SD/USB boot (no `/etc/hayato/installation`), `hayato-welcome` opens the **System Tour** (`hayato menu welcome --briefing`, `Help · Tour`) so you can explore Hayato and run the installer. On the first boot of an installed system (`/etc/hayato/installation` present), `hayato-welcome` opens the **Personal Setup Assistant** (`hayato menu setup`, also reachable via `hayato menu welcome`, **Settings → System → Setup Assistant**, or the command palette). Every step is **optional, recoverable, and resumable** — close it anytime with `Esc` and pick up where you left off later. Progress is stored in `~/.local/state/hayato/setup.json` keyed to `/etc/machine-id` and `/etc/hayato/installation`.
 
 | Step | What you can configure |
 |---|---|
