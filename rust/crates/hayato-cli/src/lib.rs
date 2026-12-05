@@ -766,6 +766,7 @@ fn execute(
         "menu net" => system::net::menu(terminal, design),
         "menu notes" => system::notes::menu(terminal, design),
         "menu agents" => system::agents_hub::menu(&resolved.args, terminal, design),
+        "agent-console" => system::agent_console::menu(&resolved.args, terminal, design),
         "menu places" => system::places::menu_with_args(&resolved.args, terminal, design),
         "menu clean" => system::clean::menu(terminal, design),
         "menu kill" => system::kill::menu(terminal, design),

@@ -633,8 +633,7 @@ pub fn menu(
                     return Ok(0);
                 }
                 "local:chat" => {
-                    super::spawn_detached("exec $HOME/.config/bin/hayato-model");
-                    return Ok(0);
+                    return super::agent_console::menu(&[], terminal, design);
                 }
                 "local:verify" => {
                     super::spawn_detached(

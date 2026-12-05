@@ -601,3 +601,11 @@ fn the_admin_password_card_replaces_the_body_at_both_grids_and_densities() {
         }
     }
 }
+
+#[test]
+fn the_agent_console_renders_at_both_grids() {
+    use hayato_cli::system::agent_console::AgentConsoleScreen;
+    golden("agent-console", || {
+        Box::new(AgentConsoleScreen::for_snapshot())
+    });
+}

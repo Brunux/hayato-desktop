@@ -87,6 +87,7 @@
 //!   is sixel, cards fit at 80x24.
 
 pub mod about;
+pub mod agent_console;
 pub mod agents;
 pub mod agents_hub;
 pub mod appearance;

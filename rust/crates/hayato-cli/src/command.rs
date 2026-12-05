@@ -262,6 +262,15 @@ pub const COMMANDS: &[CommandSpec] = &[
         installed: &["hayato-quake"],
     },
     CommandSpec {
+        // Native local-model agent harness (Qwen3.5-0.8B / Qwen3-1.7B + in-process
+        // hayato-mcp + gated local workspace ops), hosted in hayato-quake or standalone.
+        path: "agent-console",
+        summary: "local Qwen (0.8B/1.7B) + MCP agent console",
+        shape: Shape::Wide,
+        symlinks: &[],
+        installed: &[],
+    },
+    CommandSpec {
         // Notes and documents: quick Markdown notes in ~/Documents/Notes,
         // ink notes and PDF signing through xournalpp. EPUB stays in Files
         // (foliate), because reading is not note-taking.

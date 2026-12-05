@@ -866,6 +866,7 @@ Add a probe when a new state is introduced.
    - `build-hayato.sh` `as_user_logged()` passes `-- _ "$@"` to `su -s /bin/sh "$_user" -c "$_cmd"` because `su` consumes `--` itself and passes the first operand as `$0`.
    - Heavy multi-probe screens (`SettingsScreen`, `AboutScreen`) pre-warm in background threads using `std::thread::scope` across CPU cores and deliver results via `tick()` (stopping ticks once complete for zero idle wakeups), while `SetupSnapshot::collect`, `AudioScreen::reload`, `PlacesScreen::collect_places`, and `PkgScreen::search` fan out independent queries via `std::thread::scope` (`PlacesScreen` uses `libc::statvfs` instead of `df`).
    - Release builds use `[profile.release]` (`opt-level = 3`, `lto = "thin"`, `codegen-units = 1`, `panic = "abort"`, `strip = "symbols"`); `/etc/environment` sets `MALLOC_ARENA_MAX=2`; interactive terminals share one `foot --server` via `footclient` (falling back to `foot`).
+   - **Local Agent Console (`hayato agent-console`, `hayato-quake`)**: lives in `hayato-cli/src/system/agent_console/` with a single `Phase` enum, managed `127.0.0.1` `llama-server` pinned to big cores (`4-7`), zero-dep `TcpStream` SSE streaming for Qwen3.5-0.8B / Qwen3-1.7B, in-process `hayato-mcp` dispatch, and `Confirm`-gated local workspace ops (`shell_exec`, `write_file`) defaulting to `Deny`.
 
 ## Feature Witnesses
 Every user-facing change ships with:

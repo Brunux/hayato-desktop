@@ -127,17 +127,22 @@ fn shell_line_for(shell: &str) -> String {
     format!("exec '{}' -l", shell.replace('\'', "'\\''"))
 }
 
-/// The title and the `bash -lc` line the console runs: the default agent when
-/// one is installed, a login shell otherwise. The agent gets a session of its
-/// own, so the console never shows the conversation another window has.
+/// The title and the `bash -lc` line the console runs: the default external
+/// agent when one is explicitly configured, otherwise Hayato's native local
+/// Qwen3.5-0.8B + MCP agent harness (`hayato agent-console --quake`), which
+/// lets you fetch the default 0.8B model in-place if not downloaded yet.
 fn console_session(dir: &Path) -> (String, String) {
-    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".to_string());
-    let shell_session = || ("Shell".to_string(), shell_line_for(&shell));
+    let local_console = || {
+        (
+            "Hayato Agent Console".to_string(),
+            "exec env HAYATO_UI=1 hayato agent-console --quake".to_string(),
+        )
+    };
     let Some(agent) = agents::get_default_agent() else {
-        return shell_session();
+        return local_console();
     };
     let account = agents::default_account(agent);
-    agents::console_session(agent, account.as_deref(), dir).unwrap_or_else(shell_session)
+    agents::console_session(agent, account.as_deref(), dir).unwrap_or_else(local_console)
 }
 
 fn spawn_console() -> Result<(), String> {

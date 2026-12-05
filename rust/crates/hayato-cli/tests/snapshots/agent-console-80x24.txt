@@ -1,0 +1,24 @@
+Hayato · Agent Console                 Qwen3.5-0.8B · local · /home/brunux/Work 
+────────────────────────────────────────────────────────────────────────────────
+╭ Transcript ──────────────────────────────────────────────────────────────────╮
+│ you  check memory and tell me which theme is active                          │
+│                                                                              │
+│   ✓ desktop_status  read · mcp · 12 ms  [▸]                                  │
+│     ram 1.4 / 3.8 GiB (37%) · swap 0% · bat 82% · theme: obsidian            │
+│                                                                              │
+│ qwen  Memory is healthy at 1.4 / 3.8 GiB (37%) with 0% swap. Battery is 82%  │
+│       and the active theme is Obsidian.                                      │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ Qwen3.5-0.8B · 18.4 t/s · ctx 29% (1.2k/4k) · mcp:18 · /home/brunux/Work       
+╭ Ask or command (/ for commands) ─────────────────────────────────────────────╮
+│ ▍Ask Qwen3.5-0.8B anything, or run a desktop tool…                           │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ [^D]  dictate   [^M]  model   [^T]  tools   [^B]  rail   [^Y]  copy[Esc]  hide 
