@@ -111,6 +111,12 @@ pub struct Context {
     pub ask: Option<String>,
     /// Whether voice dictation is currently recording (`XDG_RUNTIME_DIR/dictate/pid`).
     pub dictate_recording: bool,
+    /// Whether the system is booted from live media (`/run/live`), promoting
+    /// `Install Hayato` into the adaptive Recent slot.
+    pub live_media: bool,
+    /// Whether a Studio screen recording is active, promoting `Stop recording`
+    /// into the adaptive Recent slot.
+    pub recording_active: bool,
 }
 
 impl Context {
@@ -120,10 +126,16 @@ impl Context {
             Some(note) => note,
             None => format!("{}, the answer here", choice.agent.name()),
         });
+        let recording_active = vars
+            .get("XDG_RUNTIME_DIR")
+            .filter(|d| !d.is_empty())
+            .is_some_and(|dir| Path::new(dir).join("hayato-studio/pid").exists());
         Self {
             agent: Some(default),
             ask,
             dictate_recording: crate::system::dictate::is_recording(),
+            live_media: Path::new("/run/live").exists(),
+            recording_active,
         }
     }
 }
@@ -153,7 +165,11 @@ fn apply_context_details(entries: &mut [Entry], context: &Context) {
 
 /// The rows of a surface, in the order they are drawn when nothing is typed.
 pub fn entries(surface: Surface, context: &Context) -> Vec<Entry> {
-    let mut entries: Vec<Entry> = table::ROOT.iter().map(Entry::from_item).collect();
+    let mut entries: Vec<Entry> = table::ROOT
+        .iter()
+        .filter(|item| surface == Surface::Root || item.action != Action::AllTools)
+        .map(Entry::from_item)
+        .collect();
     if surface == Surface::All {
         entries.extend(table::PALETTE_EXTRA.iter().map(Entry::from_item));
         entries.extend(
@@ -413,6 +429,7 @@ pub fn runs(choice: Choice) -> String {
         Choice::Table(Action::Password) => "menu:password".to_string(),
         Choice::Table(Action::Ask) => "menu:ask".to_string(),
         Choice::Table(Action::Power) => "menu:power".to_string(),
+        Choice::Table(Action::AllTools) => "menu:all".to_string(),
         Choice::Table(Action::Session(action)) => format!("menu:{action:?}").to_lowercase(),
     }
 }
@@ -614,11 +631,17 @@ mod tests {
             );
         }
         let root_keys: Vec<&str> = table::ROOT.iter().map(|i| i.key).collect();
+        assert_eq!(
+            root_keys.len(),
+            16,
+            "curated root must stay <= 16 fixed rows (R21)"
+        );
+        assert!(root_keys.contains(&"terminal"));
+        assert!(root_keys.contains(&"browser"));
         assert!(root_keys.contains(&"capture"));
-        assert!(root_keys.contains(&"studio"));
-        assert!(root_keys.contains(&"lens"));
         assert!(root_keys.contains(&"share"));
         assert!(root_keys.contains(&"cassette"));
+        assert!(root_keys.contains(&"all"));
         assert!(!root_keys.contains(&"drop"));
         assert!(!root_keys.contains(&"camera"));
         assert!(!root_keys.contains(&"qr"));
@@ -641,9 +664,9 @@ mod tests {
         assert_eq!(
             seen,
             vec![
-                Group::Workspace,
+                Group::Work,
                 Group::Capture,
-                Group::Utilities,
+                Group::Play,
                 Group::Ai,
                 Group::System,
                 Group::Session,
@@ -799,9 +822,9 @@ mod tests {
         let context = Context {
             agent: Some("claude".to_string()),
             ask: Some("Claude Code, the answer here".to_string()),
-            dictate_recording: false,
+            ..Context::default()
         };
-        let rows = entries(Surface::Root, &context);
+        let rows = entries(Surface::All, &context);
         let detail = |key: &str| rows.iter().find(|e| e.key == key).unwrap().detail.clone();
         assert_eq!(detail("agent"), "\u{25cf} claude, in ~/Work");
         assert_eq!(detail("ask"), "Claude Code, the answer here");

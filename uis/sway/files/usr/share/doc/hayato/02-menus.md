@@ -50,24 +50,22 @@ window.
 
 ## The root menu, the palette and Ask
 
-**The root menu is a window of its own now, not a dmenu list.** `bar-menu` is a
-link to `hayato`, so **Alt+Space**, the bar's button and the launcher entry open
-the framework's menu: the same rows in the same four groups (*open*, *ai*,
-*system*, *session*, the group's name dim on the right of each row), a glyph per
-row, and a filter line at the top. Each group starts with a heading (*Open*,
-*AI*, *System*, *Session*) and a rule: the heading is a label, not a row, so the
-arrows and a click pass over it. The top right counts what is there (`52
-commands`); once you type, the headings leave and the count becomes matches (`3
-matches`). **Type to narrow it** - case does not matter -
-and the best match moves to the top and is selected, so `wifi` Enter opens the
-Wi-Fi list and `lock` Enter locks: a name that starts with what you typed beats
-one where a word of it does, which beats one that only contains the letters in
-order. A group's name narrows to its rows (`system`). What you open often moves
-up, but only from the third time (a single slip does not reorder the menu); that
-history is `~/.local/state/hayato/frecency.json`, it keeps 200 entries, and
-deleting it - or a damaged copy - just starts the ranking over. Arrows move,
-**Enter** opens, **Escape** closes and changes nothing. A row starts its program
-directly, never through a shell, after the menu's window is gone.
+**The root menu (`Alt+Space`)** is a curated 16-row window arranged into six
+groups (*Work*, *Capture & Share*, *Play*, *AI*, *System*, *Session*) plus a
+trailing **All tools ›** row and an adaptive **Recent** slot at the top. At
+80×24 normal density, group names move into a muted left gutter (`work`,
+`capture`, `play`, `ai`, `system`, `session`) so all 16 fixed rows plus the
+adaptive slot fit in one screen without scrolling; on wider grids (152×45), each
+group draws its full section heading (`Row::heading`). The **Recent** slot shows
+`Install Hayato` on live media, `Stop dictation` / `Stop recording` while
+active, and up to 5 promoted non-root tools from frecency (`~/.local/state/hayato/frecency.json`,
+promoted from the 3rd launch and never duplicating a fixed root row). On a cold
+start it displays a non-selectable tip line that disappears as soon as anything
+is promoted. **Type to narrow it** — case does not matter — and the best match
+moves to the top so `wifi` Enter opens Wi-Fi and `lock` Enter locks. Arrows
+move, **Enter** opens, **Escape** clears the filter or closes and changes
+nothing. A row starts its program directly, never through a shell, after the
+menu's window is gone.
 
 **Power** opens the three rows that end the session - log out, reboot, shut
 down - inside the same window, and each one asks once more with **Cancel**

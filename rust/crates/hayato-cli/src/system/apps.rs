@@ -261,6 +261,7 @@ impl AppsScreen {
             Action::Power | Action::Session(_) => Some(format!("{} menu power", shell_quote(exe))),
             Action::Password => Some(format!("{} menu password", shell_quote(exe))),
             Action::Ask => Some(format!("{} menu ask", shell_quote(exe))),
+            Action::AllTools => Some(format!("{} menu all", shell_quote(exe))),
         }
     }
 

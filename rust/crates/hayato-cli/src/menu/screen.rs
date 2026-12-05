@@ -52,6 +52,7 @@ pub enum Picked {
 /// Where the window is.
 enum Mode {
     List,
+    AllTools,
     Power,
     Confirm(SessionAction, Confirm),
     Ask(Input),
@@ -105,12 +106,16 @@ pub struct MenuScreen {
     frecency: Frecency,
     now: u64,
     entries: Vec<Entry>,
+    all_entries: Vec<Entry>,
     indexed: Vec<SearchItem>,
     desktop_apps: Vec<SearchItem>,
     apps_rx: Option<Receiver<Vec<crate::system::apps::DesktopEntry>>>,
     filter: String,
+    /// Last row-capacity for which the curated root layout (compact gutter vs
+    /// wide headings + Recent slot count) was built.
+    built_root_capacity: Option<usize>,
     /// For each row the list draws, the target it acts on (`None` for a section
-    /// heading): the list index includes headings, the entry index does not.
+    /// heading or tip): the list index includes headings, the entry index does not.
     row_targets: Vec<Option<RowTarget>>,
     list: ListState,
     power: ListState,
@@ -188,7 +193,8 @@ fn score_search_item(item: &SearchItem, needle: &str) -> Option<u8> {
 
 impl MenuScreen {
     pub fn new(setup: Setup) -> Self {
-        let entries = super::entries(setup.surface, &setup.context);
+        let entries = super::entries(Surface::Root, &setup.context);
+        let all_entries = super::entries(Surface::All, &setup.context);
         let indexed = super::indexed_entries(&setup.context);
         let frecency = Frecency::load(super::frecency_path(&setup.state));
         let now = super::now();
@@ -225,21 +231,24 @@ impl MenuScreen {
         {
             power.set_cursor(index);
         }
-        let mode = match (&setup.ask, setup.power) {
-            (Some(text), _) => Mode::Ask(Input::with_text(text.clone())),
-            (None, Some(Some(action))) => Mode::Confirm(action, confirm_for(action)),
-            (None, Some(None)) => Mode::Power,
-            (None, None) => Mode::List,
+        let mode = match (&setup.ask, setup.power, setup.surface) {
+            (Some(text), _, _) => Mode::Ask(Input::with_text(text.clone())),
+            (None, Some(Some(action)), _) => Mode::Confirm(action, confirm_for(action)),
+            (None, Some(None), _) => Mode::Power,
+            (None, None, Surface::All) => Mode::AllTools,
+            (None, None, Surface::Root) => Mode::List,
         };
         let mut screen = Self {
             setup,
             frecency,
             now,
             entries,
+            all_entries,
             indexed,
             desktop_apps: Vec::new(),
             apps_rx: Some(apps_rx),
             filter,
+            built_root_capacity: None,
             row_targets: Vec::new(),
             list,
             power,
@@ -292,13 +301,171 @@ impl MenuScreen {
         }
     }
 
+    /// Build the curated root list for `capacity` visible row lines:
+    /// - Wide (`rows + headings <= capacity`): section heading lines + up to 5 Recent slots.
+    /// - Compact (`rows + headings > capacity`, e.g. 80×24): muted left gutter labels on each
+    ///   group's first row so all 16 fixed rows + 1 adaptive/tip slot fit without scrolling.
+    fn rebuild_root(&mut self, capacity: usize) {
+        let fixed_count = self.entries.len();
+        let recent_cap = capacity.saturating_sub(fixed_count).min(5);
+
+        let mut root_keys: HashSet<String> = HashSet::new();
+        for entry in &self.entries {
+            root_keys.insert(entry.key.clone());
+            root_keys.insert(crate::tools::canonical_key(&entry.key).to_string());
+        }
+
+        // Adaptive rows (highest priority first): live installer, active dictation/recording,
+        // then promoted frecency entries not already in the fixed root.
+        let mut adaptive: Vec<(String, String, String, Glyph, Choice)> = Vec::new();
+        let mut seen_adaptive: HashSet<String> = HashSet::new();
+        let mut push_indexed =
+            |key: &str, label_override: Option<&str>, detail_override: Option<&str>| {
+                if let Some(item) = self.indexed.iter().find(|i| i.key == key)
+                    && seen_adaptive.insert(item.key.clone())
+                {
+                    adaptive.push((
+                        item.key.clone(),
+                        label_override.unwrap_or(&item.label).to_string(),
+                        detail_override.unwrap_or(&item.home).to_string(),
+                        item.glyph,
+                        item.action.clone(),
+                    ));
+                }
+            };
+
+        if self.setup.context.live_media {
+            push_indexed("install", None, Some("live image"));
+        }
+        if self.setup.context.dictate_recording {
+            push_indexed("dictate", Some("Stop dictation"), Some("recording"));
+        }
+        if self.setup.context.recording_active {
+            push_indexed("studio", Some("Stop recording"), Some("recording"));
+        }
+
+        let remaining = recent_cap.saturating_sub(adaptive.len());
+        if remaining > 0 {
+            let promoted = self.frecency.top_promoted(self.now, remaining, |k| {
+                root_keys.contains(k) || seen_adaptive.contains(k)
+            });
+            for key in promoted {
+                if let Some(item) = self
+                    .indexed
+                    .iter()
+                    .find(|i| i.key == key || crate::tools::canonical_key(&i.key) == key)
+                    && seen_adaptive.insert(item.key.clone())
+                {
+                    adaptive.push((
+                        item.key.clone(),
+                        item.label.clone(),
+                        item.home.clone(),
+                        item.glyph,
+                        item.action.clone(),
+                    ));
+                }
+            }
+        }
+
+        let show_tip = adaptive.is_empty() && recent_cap >= 1;
+        let recent_lines = if show_tip { 1 } else { adaptive.len() };
+        // 6 fixed groups (Work, Capture & Share, Play, AI, System, Session) + optional Recent.
+        let heading_count = 6 + usize::from(recent_lines > 0);
+        let wide = fixed_count + recent_lines + heading_count <= capacity;
+
+        let mut rows = Vec::with_capacity(fixed_count + recent_lines + heading_count);
+        let mut targets = Vec::with_capacity(fixed_count + recent_lines + heading_count);
+
+        if show_tip {
+            if wide {
+                rows.push(Row::heading("Recent"));
+                targets.push(None);
+                rows.push(Row::tip(
+                    "Tip: type anything. Tools, settings, apps, or ask a question.",
+                ));
+                targets.push(None);
+            } else {
+                rows.push(
+                    Row::tip("Tip: type anything. Tools, settings, apps, or ask a question.")
+                        .gutter("recent"),
+                );
+                targets.push(None);
+            }
+        } else if !adaptive.is_empty() {
+            if wide {
+                rows.push(Row::heading("Recent"));
+                targets.push(None);
+            }
+            for (idx, (key, label, detail, glyph, action)) in adaptive.into_iter().enumerate() {
+                let mut row = Row::new(label).glyph(glyph).detail(detail);
+                if wide {
+                    row = row.value("recent");
+                } else if idx == 0 {
+                    row = row.gutter("recent");
+                }
+                rows.push(row);
+                targets.push(Some(RowTarget::Item { key, action }));
+            }
+        }
+
+        let mut group = None;
+        for entry in &self.entries {
+            let is_all_tools = entry.action == Choice::Table(Action::AllTools);
+            if is_all_tools {
+                let row = Row::new(entry.label.clone())
+                    .glyph(entry.glyph)
+                    .detail(entry.detail.clone());
+                rows.push(row);
+                targets.push(Some(RowTarget::Item {
+                    key: entry.key.clone(),
+                    action: entry.action.clone(),
+                }));
+                continue;
+            }
+            let new_group = group != Some(entry.group);
+            if new_group {
+                group = Some(entry.group);
+                if wide {
+                    rows.push(Row::heading(entry.group.heading()));
+                    targets.push(None);
+                }
+            }
+            let row = if wide {
+                entry.row(0)
+            } else {
+                let r = Row::new(entry.label.clone())
+                    .glyph(entry.glyph)
+                    .detail(entry.detail.clone());
+                if new_group {
+                    r.gutter(entry.group.label())
+                } else {
+                    r
+                }
+            };
+            rows.push(row);
+            targets.push(Some(RowTarget::Item {
+                key: entry.key.clone(),
+                action: entry.action.clone(),
+            }));
+        }
+
+        self.row_targets = targets;
+        self.list.set_rows(rows);
+        self.list.set_cursor(0);
+    }
+
     fn rebuild_list(&mut self) {
         let trimmed = self.filter.trim();
         if trimmed.is_empty() {
-            let mut rows = Vec::with_capacity(self.entries.len() + 6);
-            let mut targets = Vec::with_capacity(self.entries.len() + 6);
+            if matches!(self.mode, Mode::List) {
+                let cap = self.built_root_capacity.unwrap_or(17);
+                self.rebuild_root(cap);
+                return;
+            }
+            let mut rows = Vec::with_capacity(self.all_entries.len() + 7);
+            let mut targets = Vec::with_capacity(self.all_entries.len() + 7);
             let mut group = None;
-            for entry in &self.entries {
+            for entry in &self.all_entries {
                 if group != Some(entry.group) {
                     group = Some(entry.group);
                     rows.push(Row::heading(entry.group.heading()));
@@ -381,26 +548,44 @@ impl MenuScreen {
     fn refresh(&mut self) {
         let (subtitle, status, keys): (&str, String, Vec<(&str, &str)>) = match &self.mode {
             Mode::List => (
-                match self.setup.surface {
-                    Surface::Root => "Menu",
-                    Surface::All => "All tools",
-                },
+                "Menu",
                 if !self.filter.is_empty() {
                     match self.list.visible_len() {
                         1 => "1 match".to_string(),
                         n => format!("{n} matches"),
                     }
                 } else {
-                    match self.setup.surface {
-                        Surface::Root => format!("{} commands", self.entries.len()),
-                        Surface::All => format!("{} entries", self.entries.len()),
-                    }
+                    format!("{} tools", self.entries.len())
                 },
                 vec![
                     ("Enter", "open"),
                     ("type", "filter"),
                     ("\u{2191}\u{2193}", "move"),
                     ("Esc", "close"),
+                ],
+            ),
+            Mode::AllTools => (
+                "All tools",
+                if !self.filter.is_empty() {
+                    match self.list.visible_len() {
+                        1 => "1 match".to_string(),
+                        n => format!("{n} matches"),
+                    }
+                } else {
+                    format!("{} entries", self.all_entries.len())
+                },
+                vec![
+                    ("Enter", "open"),
+                    ("type", "filter"),
+                    ("\u{2191}\u{2193}", "move"),
+                    (
+                        "Esc",
+                        if self.setup.surface == Surface::Root {
+                            "back"
+                        } else {
+                            "close"
+                        },
+                    ),
                 ],
             ),
             Mode::Power => (
@@ -484,6 +669,13 @@ impl MenuScreen {
             Choice::Table(Action::Power) => {
                 self.power.set_cursor(0);
                 self.mode = Mode::Power;
+                Outcome::Continue
+            }
+            Choice::Table(Action::AllTools) => {
+                self.filter.clear();
+                self.mode = Mode::AllTools;
+                self.built_root_capacity = None;
+                self.rebuild_list();
                 Outcome::Continue
             }
             Choice::Table(Action::Ask) => {
@@ -571,9 +763,9 @@ impl MenuScreen {
     }
 
     fn draw_list(&self, ctx: &mut BodyCtx) {
-        let title = match self.setup.surface {
-            Surface::Root => "Commands",
-            Surface::All => "All tools",
+        let title = match self.mode {
+            Mode::AllTools => "All tools",
+            _ => "Commands",
         };
         draw_card(ctx.buf, ctx.area, ctx.design, Some(title), true);
         let (filter, rows) = Self::list_layout(ctx.area);
@@ -599,9 +791,9 @@ impl MenuScreen {
                 ctx.buf,
                 x,
                 filter.y,
-                match self.setup.surface {
-                    Surface::Root => "type to filter: a name, a word of it, or `system`",
-                    Surface::All => "type a tool, setting, tab, app or theme",
+                match self.mode {
+                    Mode::AllTools => "type a tool, setting, tab, app or theme",
+                    _ => "Type a tool, a setting, an app or a question",
                 },
                 room,
                 ctx.design.style(TextStyle::Dim),
@@ -741,8 +933,16 @@ impl Screen for MenuScreen {
             answer.draw(ctx);
             return;
         }
+        if matches!(self.mode, Mode::List) && self.filter.trim().is_empty() {
+            let (_, rows_area) = Self::list_layout(ctx.area);
+            let cap = self.list.capacity(rows_area.height, ctx.design) as usize;
+            if self.built_root_capacity != Some(cap) {
+                self.built_root_capacity = Some(cap);
+                self.rebuild_root(cap);
+            }
+        }
         match &self.mode {
-            Mode::List => self.draw_list(ctx),
+            Mode::List | Mode::AllTools => self.draw_list(ctx),
             Mode::Power => self.draw_power(ctx),
             Mode::Confirm(_, confirm) => {
                 // A confirmation is its own screen, like the Ask strip. At
@@ -762,7 +962,7 @@ impl Screen for MenuScreen {
         }
         let rows_height = self.rows_height.get();
         let outcome = match &mut self.mode {
-            Mode::List => {
+            Mode::List | Mode::AllTools => {
                 if self.poll_apps() && !self.filter.is_empty() {
                     self.rebuild_list();
                 }
@@ -770,6 +970,15 @@ impl Screen for MenuScreen {
                     self.filter.clear();
                     self.rebuild_list();
                     Outcome::Consumed
+                } else if key.code == KeyCode::Esc && matches!(self.mode, Mode::AllTools) {
+                    if self.setup.surface == Surface::Root {
+                        self.mode = Mode::List;
+                        self.built_root_capacity = None;
+                        self.rebuild_list();
+                        Outcome::Consumed
+                    } else {
+                        Outcome::Done(ESCAPE)
+                    }
                 } else {
                     let typed = matches!(key.code, KeyCode::Char(_) | KeyCode::Backspace)
                         && !key.modifiers.contains(KeyModifiers::CONTROL)
@@ -902,7 +1111,7 @@ impl Screen for MenuScreen {
 
     fn click(&mut self, row: Option<usize>) -> Outcome {
         let outcome = match (&mut self.mode, row) {
-            (Mode::List, Some(visible)) => {
+            (Mode::List | Mode::AllTools, Some(visible)) => {
                 self.list.set_cursor(visible);
                 match self.list.selected_index() {
                     Some(index) => self.activate(index),
@@ -936,7 +1145,7 @@ impl Screen for MenuScreen {
 
     fn hit(&self, area: Rect, x: u16, y: u16, design: &Design) -> Option<usize> {
         match &self.mode {
-            Mode::List => {
+            Mode::List | Mode::AllTools => {
                 let (_, rows) = Self::list_layout(area);
                 self.list.hit_row(rows, x, y, design)
             }
@@ -956,6 +1165,7 @@ impl Screen for MenuScreen {
     fn phase(&self) -> Option<&'static str> {
         Some(match &self.mode {
             Mode::List => "list",
+            Mode::AllTools => "all",
             Mode::Power => "power",
             Mode::Confirm(..) => "confirm",
             Mode::Ask(_) => "ask",
@@ -970,7 +1180,9 @@ impl Screen for MenuScreen {
     fn needs_tick(&self) -> Option<Duration> {
         match &self.mode {
             Mode::Answer(answer) => answer.needs_tick(),
-            Mode::List if self.apps_rx.is_some() => Some(Duration::from_millis(50)),
+            Mode::List | Mode::AllTools if self.apps_rx.is_some() => {
+                Some(Duration::from_millis(50))
+            }
             _ => None,
         }
     }
@@ -978,7 +1190,7 @@ impl Screen for MenuScreen {
     fn tick(&mut self) -> Outcome {
         let outcome = match &mut self.mode {
             Mode::Answer(answer) => answer.tick(),
-            Mode::List => {
+            Mode::List | Mode::AllTools => {
                 if self.poll_apps() && !self.filter.is_empty() {
                     self.rebuild_list();
                 }

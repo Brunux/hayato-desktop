@@ -114,6 +114,37 @@ impl Frecency {
         self.prune(now);
     }
 
+    /// Top promoted keys (`count >= PROMOTE_AFTER`, positive score at `now`),
+    /// sorted best-first, excluding any key for which `skip` returns `true`.
+    pub fn top_promoted(
+        &self,
+        now: u64,
+        limit: usize,
+        mut skip: impl FnMut(&str) -> bool,
+    ) -> Vec<String> {
+        let mut ranked: Vec<(u32, u64, &str)> = self
+            .entries
+            .iter()
+            .filter_map(|(key, entry)| {
+                if entry.count < PROMOTE_AFTER || skip(key) {
+                    return None;
+                }
+                let s = score(entry, now);
+                (s > 0).then_some((s, entry.last, key.as_str()))
+            })
+            .collect();
+        ranked.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| b.1.cmp(&a.1))
+                .then_with(|| a.2.cmp(b.2))
+        });
+        ranked
+            .into_iter()
+            .take(limit)
+            .map(|(_, _, key)| key.to_string())
+            .collect()
+    }
+
     /// Drop the weakest entries until [`CAP`] remain: the lowest score first,
     /// the oldest among equals, so what is forgotten is what was least used
     /// and longest ago.

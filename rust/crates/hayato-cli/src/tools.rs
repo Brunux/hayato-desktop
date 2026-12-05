@@ -299,6 +299,8 @@ pub fn aliases_for(canonical: &str) -> Vec<&'static str> {
 /// old names, canonical names, or brand names always reaches them from Root.
 pub fn keywords_for_key(key: &str) -> &'static [&'static str] {
     match key {
+        "browser" => &["web", "chromium", "internet", "hayato-browser"],
+        "all" => &["palette", "all tools", "every tool", "directory"],
         "files" => &["browse", "hayato-files", "tui"],
         "files-window" => &["filer", "files (window)", "hayato-filer", "pcmanfm", "gtk"],
         "grep" => &["contents", "ripgrep", "rg", "files contents", "search"],
@@ -430,22 +432,11 @@ const fn session(name: &'static str) -> Action {
 pub const EXTRA_TOOLS: &[(&MenuItem, &[&str])] = &[
     (
         &MenuItem {
-            key: "browser",
-            label: "Browser",
-            detail: "the web",
-            glyph: Glyph::Globe,
-            group: Group::Workspace,
-            action: session("hayato-browser"),
-        },
-        &["web", "chromium", "internet", "hayato-browser"],
-    ),
-    (
-        &MenuItem {
             key: "find",
             label: "Find",
             detail: "every file under a folder, as it walks",
             glyph: Glyph::Search,
-            group: Group::Workspace,
+            group: Group::Work,
             action: hayato(&[Arg::Lit("menu"), Arg::Lit("find")]),
         },
         &["files find", "fd", "locate", "hayato-find"],
@@ -467,7 +458,7 @@ pub const EXTRA_TOOLS: &[(&MenuItem, &[&str])] = &[
             label: "Controller",
             detail: "gamepad button map & pairing",
             glyph: Glyph::Play,
-            group: Group::Workspace,
+            group: Group::Play,
             action: hayato(&[Arg::Lit("menu"), Arg::Lit("controller")]),
         },
         &["gamepad", "pad", "games controller", "hayato-pad"],

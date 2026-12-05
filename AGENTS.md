@@ -359,9 +359,12 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
 18. **One header grammar and no duplicate titles**: the header is `<product> · <surface>` on the
    left, the status on the right, and the card title is the context (the question, or what the
    card holds) - never the surface's own name. A picker whose question repeats its name draws no
-   card title. The menu draws one heading per group (`Group::heading`) from a `Row::heading`: it
-   is a label with a rule, never a cursor stop or a click target, and it leaves the list as soon
-   as a filter is typed. `ListState` skips headings on every move, and `tests/menu.rs` snapshots
+   card title. The curated root menu stays **≤ 16 fixed rows** (`All tools ›` is the 16th row; any
+   new tool goes to `All tools` / `PALETTE_EXTRA`, not `ROOT`). When rows plus headings fit
+   (152×45), the menu draws `Row::heading` lines; when they do not (80×24), group names move into a
+   muted left gutter (`Row::gutter`) on each group's first row so all 16 fixed rows + 1 adaptive
+   `Recent`/tip slot fit without scrolling. `ListState` skips headings and `Row::tip` lines on
+   every move and click, `Recent` never duplicates a fixed root row, and `tests/menu.rs` snapshots
    the result at 80×24 and 152×45.
 
 19. **A dead end offers the next step**: a finished task draws its outcome as a card in the

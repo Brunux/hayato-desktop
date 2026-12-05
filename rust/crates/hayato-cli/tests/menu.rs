@@ -111,7 +111,7 @@ fn setup(home: &Home, surface: Surface, agent: Option<Agent>) -> Setup {
         context: Context {
             agent: Some("opencode".to_string()),
             ask: None,
-            dictate_recording: false,
+            ..Context::default()
         },
         vars: home.vars(),
         exe: bin().to_string(),
@@ -802,16 +802,18 @@ fn rows_lists_the_table_without_a_window() {
         .lines()
         .map(|l| l.split('\t').next().unwrap())
         .collect();
+    assert_eq!(keys.len(), 16);
     assert_eq!(keys.first(), Some(&"terminal"));
     assert!(keys.contains(&"ask"));
-    assert_eq!(keys.last(), Some(&"power"));
+    assert!(keys.contains(&"power"));
+    assert_eq!(keys.last(), Some(&"all"));
     assert!(
         text.lines().any(|l| l == "ask\tai\tAsk\tmenu:ask"),
         "{text}"
     );
     assert!(
         text.lines()
-            .any(|l| l == "agent\tai\tAgent session\thayato-agents --default"),
+            .any(|l| l == "all\tsession\tAll tools ›\tmenu:all"),
         "{text}"
     );
 }
@@ -1034,4 +1036,99 @@ fn root_search_indexes_desktop_apps_and_three_char_ask_fallback() {
     ] {
         assert!(rows_all.contains(want), "missing `{want}` in --rows --all");
     }
+}
+
+#[test]
+fn curated_root_fits_80x24_without_scroll_and_recent_never_duplicates_root() {
+    use hayato_cli::menu::frecency::Frecency;
+    use hayato_ui::Density;
+
+    let home = Home::new("r21-curated");
+
+    // 1. Cold start at 80x24 normal: shows all 16 fixed rows + cold-start tip with NO scrollbar.
+    let mut screen = MenuScreen::new(setup(&home, Surface::Root, None));
+    let compact = render(&mut screen, 80, 24);
+    assert!(compact.contains("Tip: type anything"), "{compact}");
+    assert!(compact.contains("Terminal"), "{compact}");
+    assert!(compact.contains("All tools ›"), "{compact}");
+    assert!(
+        !compact.contains('█'),
+        "80x24 normal curated root must fit without scrolling:\n{compact}"
+    );
+
+    // 2. Tip line is never a cursor stop: pressing Enter immediately launches Terminal.
+    assert_eq!(
+        drive(&mut screen, &[press(KeyCode::Enter)]),
+        Outcome::Done(0)
+    );
+    assert!(
+        matches!(&screen.chosen, Some(Picked::Run { key, .. }) if key == "terminal"),
+        "cursor must skip the cold-start tip and stand on Terminal: {:?}",
+        screen.chosen
+    );
+
+    // 3. Promoted frecency rows appear in Recent, never duplicate fixed root rows, and replace tip.
+    let mut frecency = Frecency::load(home.state().join("frecency.json"));
+    let now = hayato_cli::menu::now();
+    for _ in 0..4 {
+        frecency.record("terminal", now);
+        frecency.record("vpn", now);
+        frecency.record("calc", now);
+    }
+    frecency.save().unwrap();
+
+    let mut screen = MenuScreen::new(setup(&home, Surface::Root, None));
+    let wide = render(&mut screen, 152, 45);
+    assert!(!wide.contains("Tip: type anything"), "{wide}");
+    assert!(wide.contains("VPN"), "{wide}");
+    assert!(wide.contains("Calculator"), "{wide}");
+    assert_eq!(
+        wide.matches("Terminal").count(),
+        1,
+        "fixed root row must never be duplicated in Recent:\n{wide}"
+    );
+
+    // 4. Live media promotes Install Hayato into the adaptive slot.
+    let mut s = setup(&home, Surface::Root, None);
+    s.context.live_media = true;
+    let mut screen = MenuScreen::new(s);
+    let live = render(&mut screen, 80, 24);
+    assert!(live.contains("Install Hayato"), "{live}");
+
+    // 5. Tablet density & light theme (Flexoki Light) render cleanly at both grids.
+    let flexoki_palette = hayato_cli::greeter::load_theme_by_slug("flexoki-light")
+        .unwrap()
+        .palette();
+    let flexoki = Design::new(flexoki_palette, Density::Normal, true);
+    for (density, theme_design) in [
+        (Density::Tablet, design().with_density(Density::Tablet)),
+        (Density::Normal, flexoki.clone()),
+        (Density::Tablet, flexoki.with_density(Density::Tablet)),
+    ] {
+        for (w, h) in SIZES {
+            let mut screen = MenuScreen::new(setup(&home, Surface::Root, None));
+            let mut app = App::new(Header::new("Hayato"))
+                .design(theme_design.clone())
+                .screen(&mut screen);
+            let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+            terminal.draw(|frame| app.render(frame)).unwrap();
+            let rendered = text(terminal.backend().buffer());
+            assert!(
+                rendered.contains("Hayato") && rendered.contains("Menu"),
+                "{density:?} {w}x{h} missing header:\n{rendered}"
+            );
+        }
+    }
+
+    // 6. Choosing `All tools ›` switches to All tools and Escape returns to Menu.
+    let mut screen = MenuScreen::new(setup(&home, Surface::Root, None));
+    drive(&mut screen, &[press(KeyCode::End), press(KeyCode::Enter)]);
+    let all_view = render(&mut screen, 80, 24);
+    assert!(all_view.contains("Hayato · All tools"), "{all_view}");
+    assert_eq!(
+        drive(&mut screen, &[press(KeyCode::Esc)]),
+        Outcome::Continue
+    );
+    let back = render(&mut screen, 80, 24);
+    assert!(back.contains("Hayato · Menu"), "{back}");
 }

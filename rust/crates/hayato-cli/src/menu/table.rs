@@ -17,8 +17,9 @@ use crate::tools::{self, ToolId};
 /// The menu's groups, in the order they are drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
-    Workspace,
+    Work,
     Capture,
+    Play,
     Utilities,
     Ai,
     System,
@@ -26,24 +27,26 @@ pub enum Group {
 }
 
 impl Group {
-    /// Lowercase word shown in the value column and matched by typing.
+    /// Lowercase word shown in the value column, compact gutter, and matched by typing.
     pub fn label(self) -> &'static str {
         match self {
-            Group::Workspace => "workspace",
+            Group::Work => "work",
             Group::Capture => "capture",
-            Group::Utilities => "utilities",
+            Group::Play => "play",
+            Group::Utilities => "tools",
             Group::Ai => "ai",
             Group::System => "system",
             Group::Session => "session",
         }
     }
 
-    /// Section heading rendered above the group.
+    /// Section heading rendered above the group in wide layouts.
     pub fn heading(self) -> &'static str {
         match self {
-            Group::Workspace => "Workspace",
-            Group::Capture => "Create, Capture & Share",
-            Group::Utilities => "Utilities",
+            Group::Work => "Work",
+            Group::Capture => "Capture & Share",
+            Group::Play => "Play",
+            Group::Utilities => "Tools",
             Group::Ai => "AI",
             Group::System => "System",
             Group::Session => "Session",
@@ -53,12 +56,13 @@ impl Group {
     /// Order the headings appear in so surfaces appending rows keep groups contiguous.
     pub fn order(self) -> u8 {
         match self {
-            Group::Workspace => 0,
+            Group::Work => 0,
             Group::Capture => 1,
-            Group::Utilities => 2,
-            Group::Ai => 3,
-            Group::System => 4,
-            Group::Session => 5,
+            Group::Play => 2,
+            Group::Utilities => 3,
+            Group::Ai => 4,
+            Group::System => 5,
+            Group::Session => 6,
         }
     }
 }
@@ -134,6 +138,7 @@ pub enum Action {
     Password,
     Ask,
     Power,
+    AllTools,
     Session(SessionAction),
 }
 
@@ -174,100 +179,55 @@ const fn item(
     }
 }
 
-use Group::{Ai, Capture, Session, System, Utilities, Workspace};
+use Group::{Ai, Capture, Play, Session, System, Utilities, Work};
 
-/// The curated, zero-overlap `Alt+Space` root menu.
+/// The curated 16-row `Alt+Space` root menu (R21).
+///
+/// Fits 80×24 normal density without scrolling (16 fixed rows + 1 adaptive
+/// Recent/tip slot). Every other tool lives in [`PALETTE_EXTRA`] (`All tools`)
+/// and is searchable from `Alt+Space` via R20.
 pub const ROOT: &[MenuItem] = &[
-    // ── Workspace ──────────────────────────────────────────────────────────
+    // ── Work ───────────────────────────────────────────────────────────────
     item(
         "terminal",
-        "Terminal",
-        "foot",
+        tools::name(ToolId::Terminal),
+        "a shell",
         Glyph::Terminal,
-        Workspace,
+        Work,
         Action::Run {
             program: Program::System("foot"),
             args: &[],
         },
     ),
     item(
+        "browser",
+        tools::name(ToolId::Browser),
+        "the web",
+        Glyph::Globe,
+        Work,
+        session("hayato-browser"),
+    ),
+    item(
         "files",
         "Files",
-        "browse folders with preview",
+        "folders, search, drives",
         Glyph::Folder,
-        Workspace,
+        Work,
         session("hayato-files"),
     ),
     item(
-        "files-window",
-        tools::name(ToolId::Filer),
-        "folders, drag and drop, trash, devices",
-        Glyph::Window,
-        Workspace,
-        Action::Run {
-            program: Program::System("hayato-filer"),
-            args: &[Arg::Home],
-        },
-    ),
-    item(
         "notes",
-        "Notes",
-        "quick notes, ink notes, sign a PDF",
+        tools::name(ToolId::Notes),
+        "notes, ink, sign a PDF",
         Glyph::File,
-        Workspace,
+        Work,
         session("hayato-notes"),
     ),
-    item(
-        "grep",
-        "Search inside files",
-        "full-text ripgrep over home",
-        Glyph::Search,
-        Workspace,
-        session("hayato-grep"),
-    ),
-    item(
-        "places",
-        "Places & Drives",
-        "bookmarks, USB/SD mount, eject, format",
-        Glyph::Disk,
-        Workspace,
-        session("hayato-places"),
-    ),
-    item(
-        "download",
-        "Download",
-        "video or audio link → ~/Downloads",
-        Glyph::Download,
-        Workspace,
-        session("hayato-download"),
-    ),
-    item(
-        "cassette",
-        tools::name(ToolId::Music),
-        "Cassette: local library & Spotify",
-        Glyph::Music,
-        Workspace,
-        Action::Run {
-            program: Program::System("hayato-cassette"),
-            args: &[Arg::Lit("--toggle")],
-        },
-    ),
-    item(
-        "games",
-        "Games",
-        "retro ROMs & Hayato games",
-        Glyph::Play,
-        Workspace,
-        Action::Run {
-            program: Program::Hayato,
-            args: &[Arg::Lit("menu"), Arg::Lit("games")],
-        },
-    ),
-    // ── Create, Capture & Share ────────────────────────────────────────────
+    // ── Capture & Share ────────────────────────────────────────────────────
     item(
         "capture",
-        "Screenshot",
-        "snap screen, area or window, annotate",
+        "Capture",
+        "shot, record, camera, scan, colour",
         Glyph::Capture,
         Capture,
         Action::Run {
@@ -276,31 +236,9 @@ pub const ROOT: &[MenuItem] = &[
         },
     ),
     item(
-        "studio",
-        "Studio",
-        "screen record, webcam video & photo snap",
-        Glyph::Video,
-        Capture,
-        Action::Run {
-            program: Program::System("hayato"),
-            args: &[Arg::Lit("menu"), Arg::Lit("studio")],
-        },
-    ),
-    item(
-        "lens",
-        "Lens",
-        "read text (OCR), scan QR/link or translate",
-        Glyph::Eye,
-        Capture,
-        Action::Run {
-            program: Program::System("hayato"),
-            args: &[Arg::Lit("menu"), Arg::Lit("lens"), Arg::Lit("--detach")],
-        },
-    ),
-    item(
         "share",
         "Share",
-        "send/receive files, links, clipboard & Wi-Fi QR",
+        "send, receive, phone, QR",
         Glyph::Qr,
         Capture,
         Action::Run {
@@ -309,186 +247,69 @@ pub const ROOT: &[MenuItem] = &[
         },
     ),
     item(
-        "connect",
-        "Connect",
-        "encrypted phone workspace: QR pairing, clipboard, files, links",
-        Glyph::Wifi,
-        Capture,
-        Action::Run {
-            program: Program::System("hayato"),
-            args: &[Arg::Lit("connect")],
-        },
-    ),
-    // ── Utilities ──────────────────────────────────────────────────────────
-    item(
         "clip",
-        "Clipboard",
-        "paste history & saved images",
+        tools::name(ToolId::Clipboard),
+        "paste history",
         Glyph::Clipboard,
-        Utilities,
+        Capture,
         Action::Run {
             program: Program::System("hayato"),
             args: &[Arg::Lit("menu"), Arg::Lit("clip")],
         },
     ),
+    // ── Play ───────────────────────────────────────────────────────────────
     item(
-        "calc",
-        "Calculator",
-        "live math, Enter copies the result",
-        Glyph::Calculator,
-        Utilities,
+        "cassette",
+        tools::name(ToolId::Music),
+        "Cassette: library and Spotify",
+        Glyph::Music,
+        Play,
         Action::Run {
-            program: Program::System("hayato"),
-            args: &[Arg::Lit("menu"), Arg::Lit("calc")],
+            program: Program::System("hayato-cassette"),
+            args: &[Arg::Lit("--toggle")],
         },
     ),
     item(
-        "emoji",
-        "Emoji",
-        "type a name, insert the glyph",
-        Glyph::Smile,
-        Utilities,
+        "games",
+        tools::name(ToolId::Games),
+        "retro and HTML games",
+        Glyph::Play,
+        Play,
         Action::Run {
-            program: Program::System("hayato"),
-            args: &[Arg::Lit("menu"), Arg::Lit("emoji")],
+            program: Program::Hayato,
+            args: &[Arg::Lit("menu"), Arg::Lit("games")],
         },
-    ),
-    item(
-        "colour",
-        "Colour",
-        "pick a pixel hex & inspect palette",
-        Glyph::Brush,
-        Utilities,
-        Action::Run {
-            program: Program::System("hayato"),
-            args: &[Arg::Lit("menu"), Arg::Lit("colour")],
-        },
-    ),
-    item(
-        "remind",
-        "Reminders",
-        "write it now, be told later",
-        Glyph::Clock,
-        Utilities,
-        Action::Run {
-            program: Program::System("hayato"),
-            args: &[Arg::Lit("menu"), Arg::Lit("remind")],
-        },
-    ),
-    item(
-        "password",
-        "Password",
-        "32 random characters → clipboard",
-        Glyph::Key,
-        Utilities,
-        Action::Password,
     ),
     // ── AI ─────────────────────────────────────────────────────────────────
     item(
-        "agent",
-        "Agent session",
-        "the default agent, in ~/Work",
-        Glyph::Terminal,
-        Ai,
-        Action::Run {
-            program: Program::Session("hayato-agents"),
-            args: &[Arg::Lit("--default")],
-        },
-    ),
-    item(
-        "ask",
-        "Ask",
-        "one question, the answer here",
-        Glyph::Lightbulb,
-        Ai,
-        Action::Ask,
-    ),
-    item(
         "agents",
-        "Agents",
-        "Claude Code, Codex and the others",
+        tools::name(ToolId::Agents),
+        "Claude Code, Codex, local model",
         Glyph::People,
         Ai,
         session("hayato-agents"),
     ),
     item(
-        "dictate",
-        "Dictation",
-        "speak, and it is typed",
-        Glyph::Mic,
+        "ask",
+        tools::name(ToolId::Ask),
+        "one question, answered here",
+        Glyph::Lightbulb,
         Ai,
-        session("dictate"),
-    ),
-    item(
-        "model",
-        "Local model",
-        "a 1.7B model, offline, on four cores",
-        Glyph::Chip,
-        Ai,
-        session("hayato-model"),
+        Action::Ask,
     ),
     // ── System ─────────────────────────────────────────────────────────────
     item(
         "settings",
-        "Settings",
-        "network, display, input, power, system",
+        tools::name(ToolId::Settings),
+        "network, sound, look, input…",
         Glyph::Gear,
         System,
         session("hayato-settings"),
     ),
     item(
-        "wifi",
-        "Wi-Fi",
-        "pick a network",
-        Glyph::Wifi,
-        System,
-        session("bar-net"),
-    ),
-    item(
-        "bt",
-        "Bluetooth",
-        "scan, connect, disconnect",
-        Glyph::Bluetooth,
-        System,
-        Action::Run {
-            program: Program::System("hayato"),
-            args: &[Arg::Lit("menu"), Arg::Lit("bluetooth")],
-        },
-    ),
-    item(
-        "audio",
-        tools::name(ToolId::Sound),
-        "switch sink, mute, app mixer",
-        Glyph::Volume,
-        System,
-        Action::Run {
-            program: Program::System("hayato"),
-            args: &[Arg::Lit("menu"), Arg::Lit("audio")],
-        },
-    ),
-    item(
-        "theme",
-        tools::name(ToolId::Themes),
-        "browse and preview palettes & wallpapers",
-        Glyph::Theme,
-        System,
-        session("hayato-theme-picker"),
-    ),
-    item(
-        "notify",
-        "Notifications",
-        "history and do-not-disturb",
-        Glyph::Bell,
-        System,
-        Action::Run {
-            program: Program::System("hayato"),
-            args: &[Arg::Lit("menu"), Arg::Lit("notify")],
-        },
-    ),
-    item(
         "software",
-        "Software",
-        "discover apps by task, updates & cleanup",
+        tools::name(ToolId::Software),
+        "apps, updates, packages",
         Glyph::Box,
         System,
         Action::Run {
@@ -497,31 +318,9 @@ pub const ROOT: &[MenuItem] = &[
         },
     ),
     item(
-        "pkg",
-        "Packages",
-        "search, then install via apt",
-        Glyph::Box,
-        System,
-        Action::Run {
-            program: Program::System("hayato"),
-            args: &[Arg::Lit("menu"), Arg::Lit("pkg")],
-        },
-    ),
-    item(
-        "dev",
-        tools::name(ToolId::BackupHealth),
-        "profile export/restore & diagnostics",
-        Glyph::Database,
-        System,
-        Action::Run {
-            program: Program::System("hayato"),
-            args: &[Arg::Lit("menu"), Arg::Lit("dev")],
-        },
-    ),
-    item(
         "learn",
-        "Learn",
-        "the manual, with search",
+        "Help",
+        "manual, keys, tour, about",
         Glyph::Book,
         System,
         Action::Run {
@@ -529,52 +328,22 @@ pub const ROOT: &[MenuItem] = &[
             args: &[Arg::Lit("menu"), Arg::Lit("learn")],
         },
     ),
-    item(
-        "keys",
-        "Keybindings",
-        "every binding, from the configuration",
-        Glyph::Keyboard,
-        System,
-        Action::Run {
-            program: Program::System("hayato"),
-            args: &[Arg::Lit("menu"), Arg::Lit("keys")],
-        },
-    ),
-    item(
-        "about",
-        "About",
-        "kernel, uptime, memory, battery",
-        Glyph::Info,
-        System,
-        Action::Run {
-            program: Program::System("hayato"),
-            args: &[Arg::Lit("menu"), Arg::Lit("about")],
-        },
-    ),
     // ── Session ────────────────────────────────────────────────────────────
     item(
-        "lock",
-        "Lock",
-        "the session lock",
-        Glyph::Lock,
-        Session,
-        session("sway-lock"),
-    ),
-    item(
-        "screensaver",
-        "Screensaver",
-        "the idle screen, now",
-        Glyph::Display,
-        Session,
-        session("hayato-screensaver"),
-    ),
-    item(
         "power",
-        "Power",
-        "suspend, hibernate, log out, reboot, shut down",
+        tools::name(ToolId::Power),
+        "lock, sleep, log out, shut down",
         Glyph::Power,
         Session,
         Action::Power,
+    ),
+    item(
+        "all",
+        "All tools \u{203a}",
+        "every tool, by group",
+        Glyph::Search,
+        Session,
+        Action::AllTools,
     ),
 ];
 
@@ -630,15 +399,50 @@ pub const POWER: &[MenuItem] = &[
     ),
 ];
 
-/// Granular, power-user, and compatibility rows exposed in `hayato menu palette`
-/// so nothing is ever lost while keeping `Alt+Space` crisp and zero-overlap.
+/// Every tool outside the 16-row curated root, exposed in `All tools`
+/// (`hayato menu all` / `menu palette`) and searchable from `Alt+Space` (R20/R21).
 pub const PALETTE_EXTRA: &[MenuItem] = &[
+    item(
+        "files-window",
+        tools::name(ToolId::Filer),
+        "folders, drag and drop, trash, devices",
+        Glyph::Window,
+        Work,
+        Action::Run {
+            program: Program::System("hayato-filer"),
+            args: &[Arg::Home],
+        },
+    ),
+    item(
+        "grep",
+        "Search inside files",
+        "full-text ripgrep over home",
+        Glyph::Search,
+        Work,
+        session("hayato-grep"),
+    ),
+    item(
+        "places",
+        "Places & Drives",
+        "bookmarks, USB/SD mount, eject, format",
+        Glyph::Disk,
+        Work,
+        session("hayato-places"),
+    ),
+    item(
+        "download",
+        tools::name(ToolId::Download),
+        "video or audio link \u{2192} ~/Downloads",
+        Glyph::Download,
+        Utilities,
+        session("hayato-download"),
+    ),
     item(
         "eject",
         "Eject drive",
         "safely unmount a USB stick or SD card",
         Glyph::Undo,
-        Workspace,
+        Work,
         Action::Run {
             program: Program::Hayato,
             args: &[Arg::Lit("menu"), Arg::Lit("places"), Arg::Lit("--eject")],
@@ -649,7 +453,7 @@ pub const PALETTE_EXTRA: &[MenuItem] = &[
         tools::name(ToolId::Applications),
         "desktop entries, icons, frecency (Alt+D)",
         Glyph::Desktop,
-        Workspace,
+        Work,
         Action::Run {
             program: Program::System("hayato"),
             args: &[Arg::Lit("menu"), Arg::Lit("apps")],
@@ -660,7 +464,7 @@ pub const PALETTE_EXTRA: &[MenuItem] = &[
         tools::name(ToolId::Windows),
         "focus or close any window (Alt+Tab)",
         Glyph::Window,
-        Workspace,
+        Work,
         Action::Run {
             program: Program::System("hayato"),
             args: &[Arg::Lit("menu"), Arg::Lit("window")],
@@ -671,11 +475,232 @@ pub const PALETTE_EXTRA: &[MenuItem] = &[
         tools::name(ToolId::Run),
         "PATH completion, Shift+Enter in foot (Alt+Shift+D)",
         Glyph::Terminal,
-        Workspace,
+        Work,
         Action::Run {
             program: Program::System("hayato"),
             args: &[Arg::Lit("menu"), Arg::Lit("run")],
         },
+    ),
+    item(
+        "studio",
+        "Studio",
+        "screen record, webcam video & photo snap",
+        Glyph::Video,
+        Capture,
+        Action::Run {
+            program: Program::System("hayato"),
+            args: &[Arg::Lit("menu"), Arg::Lit("studio")],
+        },
+    ),
+    item(
+        "lens",
+        "Lens",
+        "read text (OCR), scan QR/link or translate",
+        Glyph::Eye,
+        Capture,
+        Action::Run {
+            program: Program::System("hayato"),
+            args: &[Arg::Lit("menu"), Arg::Lit("lens"), Arg::Lit("--detach")],
+        },
+    ),
+    item(
+        "connect",
+        "Connect",
+        "encrypted phone workspace: QR pairing, clipboard, files, links",
+        Glyph::Wifi,
+        Capture,
+        Action::Run {
+            program: Program::System("hayato"),
+            args: &[Arg::Lit("connect")],
+        },
+    ),
+    item(
+        "colour",
+        "Colour",
+        "pick a pixel hex & inspect palette",
+        Glyph::Brush,
+        Capture,
+        Action::Run {
+            program: Program::System("hayato"),
+            args: &[Arg::Lit("menu"), Arg::Lit("colour")],
+        },
+    ),
+    item(
+        "calc",
+        tools::name(ToolId::Calculator),
+        "live math, Enter copies the result",
+        Glyph::Calculator,
+        Utilities,
+        Action::Run {
+            program: Program::System("hayato"),
+            args: &[Arg::Lit("menu"), Arg::Lit("calc")],
+        },
+    ),
+    item(
+        "emoji",
+        tools::name(ToolId::Emoji),
+        "type a name, insert the glyph",
+        Glyph::Smile,
+        Utilities,
+        Action::Run {
+            program: Program::System("hayato"),
+            args: &[Arg::Lit("menu"), Arg::Lit("emoji")],
+        },
+    ),
+    item(
+        "remind",
+        tools::name(ToolId::Reminders),
+        "write it now, be told later",
+        Glyph::Clock,
+        Utilities,
+        Action::Run {
+            program: Program::System("hayato"),
+            args: &[Arg::Lit("menu"), Arg::Lit("remind")],
+        },
+    ),
+    item(
+        "password",
+        tools::name(ToolId::Password),
+        "32 random characters \u{2192} clipboard",
+        Glyph::Key,
+        Utilities,
+        Action::Password,
+    ),
+    item(
+        "agent",
+        "Agent session",
+        "the default agent, in ~/Work",
+        Glyph::Terminal,
+        Ai,
+        Action::Run {
+            program: Program::Session("hayato-agents"),
+            args: &[Arg::Lit("--default")],
+        },
+    ),
+    item(
+        "dictate",
+        tools::name(ToolId::Dictation),
+        "speak, and it is typed",
+        Glyph::Mic,
+        Ai,
+        session("dictate"),
+    ),
+    item(
+        "model",
+        "Local model",
+        "a 1.7B model, offline, on four cores",
+        Glyph::Chip,
+        Ai,
+        session("hayato-model"),
+    ),
+    item(
+        "wifi",
+        tools::name(ToolId::WiFi),
+        "pick a network",
+        Glyph::Wifi,
+        System,
+        session("bar-net"),
+    ),
+    item(
+        "bt",
+        tools::name(ToolId::Bluetooth),
+        "scan, connect, disconnect",
+        Glyph::Bluetooth,
+        System,
+        Action::Run {
+            program: Program::System("hayato"),
+            args: &[Arg::Lit("menu"), Arg::Lit("bluetooth")],
+        },
+    ),
+    item(
+        "audio",
+        tools::name(ToolId::Sound),
+        "switch sink, mute, app mixer",
+        Glyph::Volume,
+        System,
+        Action::Run {
+            program: Program::System("hayato"),
+            args: &[Arg::Lit("menu"), Arg::Lit("audio")],
+        },
+    ),
+    item(
+        "theme",
+        tools::name(ToolId::Themes),
+        "browse and preview palettes & wallpapers",
+        Glyph::Theme,
+        System,
+        session("hayato-theme-picker"),
+    ),
+    item(
+        "notify",
+        tools::name(ToolId::Notifications),
+        "history and do-not-disturb",
+        Glyph::Bell,
+        System,
+        Action::Run {
+            program: Program::System("hayato"),
+            args: &[Arg::Lit("menu"), Arg::Lit("notify")],
+        },
+    ),
+    item(
+        "pkg",
+        "Packages",
+        "search, then install via apt",
+        Glyph::Box,
+        System,
+        Action::Run {
+            program: Program::System("hayato"),
+            args: &[Arg::Lit("menu"), Arg::Lit("pkg")],
+        },
+    ),
+    item(
+        "dev",
+        tools::name(ToolId::BackupHealth),
+        "profile export/restore & diagnostics",
+        Glyph::Database,
+        System,
+        Action::Run {
+            program: Program::System("hayato"),
+            args: &[Arg::Lit("menu"), Arg::Lit("dev")],
+        },
+    ),
+    item(
+        "keys",
+        "Keybindings",
+        "every binding, from the configuration",
+        Glyph::Keyboard,
+        System,
+        Action::Run {
+            program: Program::System("hayato"),
+            args: &[Arg::Lit("menu"), Arg::Lit("keys")],
+        },
+    ),
+    item(
+        "about",
+        tools::name(ToolId::About),
+        "kernel, uptime, memory, battery",
+        Glyph::Info,
+        System,
+        Action::Run {
+            program: Program::System("hayato"),
+            args: &[Arg::Lit("menu"), Arg::Lit("about")],
+        },
+    ),
+    item(
+        "lock",
+        tools::name(ToolId::Lock),
+        "the session lock",
+        Glyph::Lock,
+        Session,
+        session("sway-lock"),
+    ),
+    item(
+        "screensaver",
+        tools::name(ToolId::Screensaver),
+        "the idle screen, now",
+        Glyph::Display,
+        Session,
+        session("hayato-screensaver"),
     ),
     item(
         "camera",

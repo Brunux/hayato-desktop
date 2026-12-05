@@ -1,45 +1,45 @@
-Hayato · Menu                                                                                                                               40 commands
+Hayato · Menu                                                                                                                                  16 tools
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ╭ Commands ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│  type to filter: a name, a word of it, or `system`                                                                                                  │
+│  Type a tool, a setting, an app or a question                                                                                                       │
 │                                                                                                                                                      │
-│  Workspace  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── █ │
-│ ▍   Terminal  foot                                                                                                                      workspace █ │
-│     Files  browse folders with preview                                                                                                  workspace █ │
-│     Filer  folders, drag and drop, trash, devices                                                                                       workspace █ │
-│     Notes  quick notes, ink notes, sign a PDF                                                                                           workspace █ │
-│     Search inside files  full-text ripgrep over home                                                                                    workspace █ │
-│     Places & Drives  bookmarks, USB/SD mount, eject, format                                                                             workspace █ │
-│     Download  video or audio link → ~/Downloads                                                                                         workspace █ │
-│     Music  Cassette: local library & Spotify                                                                                            workspace █ │
-│     Games  retro ROMs & Hayato games                                                                                                    workspace █ │
-│  Create, Capture & Share  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── █ │
-│     Screenshot  snap screen, area or window, annotate                                                                                     capture █ │
-│     Studio  screen record, webcam video & photo snap                                                                                      capture █ │
-│     Lens  read text (OCR), scan QR/link or translate                                                                                      capture █ │
-│     Share  send/receive files, links, clipboard & Wi-Fi QR                                                                                capture █ │
-│     Connect  encrypted phone workspace: QR pairing, clipboard, files, links                                                               capture █ │
-│  Utilities  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── █ │
-│     Clipboard  paste history & saved images                                                                                             utilities █ │
-│     Calculator  live math, Enter copies the result                                                                                      utilities █ │
-│     Emoji  type a name, insert the glyph                                                                                                utilities █ │
-│     Colour  pick a pixel hex & inspect palette                                                                                          utilities █ │
-│     Reminders  write it now, be told later                                                                                              utilities █ │
-│     Password  32 random characters → clipboard                                                                                          utilities █ │
-│  AI  ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── █ │
-│     Agent session  ● opencode, in ~/Work                                                                                                       ai █ │
-│     Ask  one question, the answer here                                                                                                         ai █ │
-│     Agents  Claude Code, Codex and the others                                                                                                  ai █ │
-│     Dictation  speak, and it is typed                                                                                                          ai █ │
-│     Local model  a 1.7B model, offline, on four cores                                                                                          ai █ │
-│  System  ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── █ │
-│     Settings  network, display, input, power, system                                                                                       system █ │
-│     Wi-Fi  pick a network                                                                                                                  system │ │
-│     Bluetooth  scan, connect, disconnect                                                                                                   system │ │
-│     Sound  switch sink, mute, app mixer                                                                                                    system │ │
-│     Themes  browse and preview palettes & wallpapers                                                                                       system │ │
-│     Notifications  history and do-not-disturb                                                                                              system │ │
-│     Software  discover apps by task, updates & cleanup                                                                                     system │ │
-│     Packages  search, then install via apt                                                                                                 system │ │
+│  Recent  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────   │
+│   Tip: type anything. Tools, settings, apps, or ask a question.                                                                                      │
+│  Work  ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────   │
+│ ▍   Terminal  a shell                                                                                                                        work   │
+│     Browser  the web                                                                                                                         work   │
+│     Files  folders, search, drives                                                                                                           work   │
+│     Notes  notes, ink, sign a PDF                                                                                                            work   │
+│  Capture & Share  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────   │
+│     Capture  shot, record, camera, scan, colour                                                                                           capture   │
+│     Share  send, receive, phone, QR                                                                                                       capture   │
+│     Clipboard  paste history                                                                                                              capture   │
+│  Play  ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────   │
+│     Music  Cassette: library and Spotify                                                                                                     play   │
+│     Games  retro and HTML games                                                                                                              play   │
+│  AI  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────   │
+│     Agents  Claude Code, Codex, local model                                                                                                    ai   │
+│     Ask  one question, answered here                                                                                                           ai   │
+│  System  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────   │
+│     Settings  network, sound, look, input…                                                                                                 system   │
+│     Software  apps, updates, packages                                                                                                      system   │
+│     Help  manual, keys, tour, about                                                                                                        system   │
+│  Session  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────   │
+│   ⏻  Power  lock, sleep, log out, shut down                                                                                                session   │
+│     All tools ›  every tool, by group                                                                                                               │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  [Enter]  open   [type]  filter   [↑↓]  move   [Esc]  close
