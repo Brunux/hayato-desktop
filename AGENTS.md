@@ -685,6 +685,13 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
     unhandled `F23` to `Ctrl+PageDown` (next tab), while screens that claim
     those keys directly (such as Games) keep priority (`tests/pad_verbs.rs`,
     `03-shortcuts.md`).
+46. **Filer cross-device moves preserve metadata and Rust pins `stable`**:
+    `hayato-filer`'s `copy_recursive_with` preserves timestamps, permissions,
+    ownership (`lchown`), and extended attributes (`llistxattr`/`lgetxattr`/
+    `lsetxattr`) best-effort across filesystems while refusing special nodes
+    (`C-011`, `10-files.md`). `desktop/rust/rust-toolchain.toml` pins the
+    `stable` channel with `rustfmt` and `clippy`, and `desktop/rust/Cargo.toml`
+    declares `rust-version = "1.85"`.
 
 ## Developer Profile Export
 - `hayato-profile export --include-home` streams the whole home through tar. The single

@@ -137,3 +137,10 @@ defaults are used, so the next save never erases what you wrote; fix the copy an
 move it back. A move to another drive (a USB stick) is flushed to the stick
 before the original is deleted, keeps the files' modified times, and stops with
 a message at a FIFO, socket or device node instead of hanging.
+
+## Cross-device moves (`B-desk-3`)
+
+When moving files or folders across filesystems (for example, between internal
+storage and a removable drive), **Filer** flushes data to disk (`sync_all`)
+before removing the source and preserves timestamps, permissions, ownership,
+and extended attributes (`xattrs`) wherever the destination filesystem permits.
