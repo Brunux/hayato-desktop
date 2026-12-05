@@ -585,3 +585,11 @@ and user state.
    thumbnail/trash cleanup.
 5. **Packages** (`--tab packages`, alias `hayato menu pkg` / `hayato-pkg`) —
    direct Debian APT search, install, remove, and full-upgrade with safety guard.
+
+## Activity (`hayato menu kill`)
+
+**Activity** lists running user processes sorted by memory alongside a live
+system memory gauge. Left-clicking the Waybar `sysmon` indicator opens
+**Activity** directly (never an external TUI first); press **`Ctrl+B`** (or
+click **Open btop** in the action strip) to launch `btop` when you want the
+full-screen monitor.

@@ -141,7 +141,7 @@
         "interval": 5,
         "signal": 8,
         "tooltip": true,
-        "on-click": "foot --app-id=hayato-wide --window-size-pixels=1220x800 -e btop",
+        "on-click": "hayato menu kill",
         "on-click-right": "foot --app-id=popup --window-size-pixels=940x620 -e ncdu ~"
     },
     // What busy is doing, as a spinner: only there while an action runs

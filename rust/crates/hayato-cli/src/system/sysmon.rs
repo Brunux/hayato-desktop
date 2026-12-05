@@ -517,7 +517,7 @@ fn bar_json_for_text(snap: &SysSnapshot, text: &str, class_override: Option<&str
     }
 
     tooltip.push_str(
-        "\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] btop · [RMB] ncdu ~</span>",
+        "\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] Activity · [RMB] Free space</span>",
     );
 
     serde_json::json!({
@@ -594,7 +594,7 @@ SwapFree:        1835008 kB
         assert!(tip.contains("24%"));
         assert!(tip.contains("46°C"));
         assert!(!tip.contains("SWP"), "idle swap should be omitted: {tip}");
-        assert!(tip.contains("[LMB] btop · [RMB] ncdu ~"));
+        assert!(tip.contains("[LMB] Activity · [RMB] Free space"));
 
         // Separate home partition >= 92% triggers warn with word + active swap row
         let mut high = snap.clone();

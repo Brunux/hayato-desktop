@@ -670,6 +670,10 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
     directly on `Tab::Packages` (`software::menu_pkg_alias`), preserving the
     alias while removing the standalone modal hop (`tests/software_hub.rs`,
     `05-system.md`).
+43. **A bar indicator opens a Hayato window, never an external TUI first**:
+    Waybar's `custom/sysmon` left-click opens **Activity** (`hayato menu kill`),
+    which offers **Open btop** (`Ctrl+B` / `ActionStrip`) inside the Hayato
+    surface (`tests/keys_contract.rs`, `05-system.md`, `03-shortcuts.md`).
 
 ## Developer Profile Export
 - `hayato-profile export --include-home` streams the whole home through tar. The single

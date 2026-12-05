@@ -1599,6 +1599,24 @@ pub fn rows() -> Vec<String> {
         .collect()
 }
 
+/// `hayato menu games [--tab controller]`: the window.
+pub fn menu_with_args(
+    args: &[String],
+    terminal: &mut ratatui::Terminal<ratatui::backend::CrosstermBackend<std::io::Stdout>>,
+    design: &Design,
+) -> Result<i32, crate::Failure> {
+    let want_controller = args
+        .windows(2)
+        .any(|w| w[0] == "--tab" && w[1].eq_ignore_ascii_case("controller"))
+        || args
+            .iter()
+            .any(|a| a.eq_ignore_ascii_case("--tab=controller") || a == "--controller");
+    if want_controller {
+        return super::pad::menu(terminal, design);
+    }
+    menu(terminal, design)
+}
+
 /// `hayato menu games`: the window.
 pub fn menu(
     terminal: &mut ratatui::Terminal<ratatui::backend::CrosstermBackend<std::io::Stdout>>,

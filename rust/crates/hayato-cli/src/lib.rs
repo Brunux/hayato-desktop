@@ -735,7 +735,7 @@ fn execute(
         "menu files" => files_menu(resolved, terminal, design),
         "menu find" => find_menu(resolved, terminal, design),
         "menu grep" => grep_menu(resolved, terminal, design),
-        "menu games" => system::games::menu(terminal, design),
+        "menu games" => system::games::menu_with_args(&resolved.args, terminal, design),
         "menu controller" => system::pad::menu(terminal, design),
         "menu media" => system::media::menu(terminal, design),
         "menu notify" => system::notify::menu(terminal, design),

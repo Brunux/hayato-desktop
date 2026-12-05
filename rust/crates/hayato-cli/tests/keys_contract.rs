@@ -231,6 +231,7 @@ fn waybar_click_contract_maps_left_to_tool_and_right_to_quick_action() {
     let expected = [
         ("custom/brand", "bar-menu", "hayato menu all"),
         ("custom/brand-dot", "bar-menu", "hayato menu all"),
+        ("custom/sysmon", "hayato menu kill", "ncdu ~"),
         (
             "custom/rec",
             "hayato menu studio --hud",

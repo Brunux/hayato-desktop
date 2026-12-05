@@ -131,6 +131,7 @@ impl KillScreen {
         let self_pid = std::process::id();
         let strip = ActionStrip::new(vec![
             ActionItem::new("refresh", "^R", "Refresh processes").glyph(Glyph::Sync),
+            ActionItem::new("btop", "^B", "Open btop").glyph(Glyph::Terminal),
         ]);
         let mut screen = Self {
             self_pid,
@@ -144,6 +145,7 @@ impl KillScreen {
                 .subtitle(crate::tools::name(crate::tools::ToolId::Activity)),
             keybar: vec![
                 KeyHint::new("Enter", "send SIGTERM"),
+                KeyHint::new("^B", "btop"),
                 KeyHint::new("^R", "refresh"),
                 KeyHint::new("Tab", "actions"),
                 KeyHint::new("Esc", "back"),
@@ -462,10 +464,24 @@ impl Screen for KillScreen {
                         self.reload(true);
                         return Outcome::Consumed;
                     }
+                    ActionStripEvent::Activated("btop") => {
+                        super::spawn_detached(
+                            "exec foot --app-id=hayato-wide --window-size-pixels=1220x800 -e btop",
+                        );
+                        return Outcome::Done(hayato_ui::app::exit::OK);
+                    }
                     ActionStripEvent::Activated(_) | ActionStripEvent::Consumed => {
                         return Outcome::Consumed;
                     }
                     ActionStripEvent::Ignored => {}
+                }
+                if key.modifiers.contains(KeyModifiers::CONTROL)
+                    && matches!(key.code, KeyCode::Char('b') | KeyCode::Char('B'))
+                {
+                    super::spawn_detached(
+                        "exec foot --app-id=hayato-wide --window-size-pixels=1220x800 -e btop",
+                    );
+                    return Outcome::Done(hayato_ui::app::exit::OK);
                 }
                 if key.modifiers.contains(KeyModifiers::CONTROL)
                     && matches!(key.code, KeyCode::Char('r') | KeyCode::Char('R'))

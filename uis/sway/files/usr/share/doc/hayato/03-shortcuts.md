@@ -431,6 +431,6 @@ hub tab), and **right-click** performs the one quick action named in its tooltip
 | `drives` | Files · Places | eject drives |
 | `cassette` | Music (Cassette) | play / pause |
 | `updates` | Software · Updates | refresh update count |
-| `sysmon` | Activity (`btop`) | Free space (`ncdu ~`) |
+| `sysmon` | Activity (`hayato menu kill`, `^B` opens `btop`) | Free space (`ncdu ~`) |
 | `battery` / `backlight` | Power / Displays | Settings › Power & Idle / toggle night light |
 | `keyboard-layout` | next layout | Settings › Input |
