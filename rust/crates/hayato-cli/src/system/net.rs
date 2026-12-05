@@ -132,7 +132,7 @@ fn signal_bars_4(signal: u8) -> &'static str {
 
 fn format_status_json(radio_enabled: bool, active: Option<&WifiAp>) -> String {
     if !radio_enabled {
-        return r#"{"text":"off","tooltip":"<span alpha='50%'>╭─</span> <b>NET // RADIO OFF</b>\n<span alpha='45%'>│</span> <span alpha='60%'>WIFI</span>  disabled\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] Wi-Fi · [RMB] VPN</span>","class":"disabled","percentage":0}"#
+        return r#"{"text":"off","tooltip":"<span alpha='50%'>╭─</span> <b>NET // RADIO OFF</b>\n<span alpha='45%'>│</span> <span alpha='60%'>WIFI</span>  disabled\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] Wi-Fi · [RMB] toggle radio</span>","class":"disabled","percentage":0}"#
             .to_string();
     }
 
@@ -145,7 +145,7 @@ fn format_status_json(radio_enabled: bool, active: Option<&WifiAp>) -> String {
         };
         let bars = signal_bars_4(active.signal);
         format!(
-            r#"{{"text":"{}","tooltip":"<span alpha='50%'>╭─</span> <b>NET // WI-FI</b>\n<span alpha='45%'>│</span> <span alpha='60%'>SSID</span>  {}\n<span alpha='45%'>│</span> <span alpha='60%'>SIG </span>  {}  {}%\n<span alpha='45%'>│</span> <span alpha='60%'>SEC </span>  {}\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] Wi-Fi · [RMB] VPN</span>","class":"connected","percentage":{}}}"#,
+            r#"{{"text":"{}","tooltip":"<span alpha='50%'>╭─</span> <b>NET // WI-FI</b>\n<span alpha='45%'>│</span> <span alpha='60%'>SSID</span>  {}\n<span alpha='45%'>│</span> <span alpha='60%'>SIG </span>  {}  {}%\n<span alpha='45%'>│</span> <span alpha='60%'>SEC </span>  {}\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] Wi-Fi · [RMB] toggle radio</span>","class":"connected","percentage":{}}}"#,
             escape_json(&active.ssid),
             escape_json(&ssid_pango),
             bars,
@@ -154,7 +154,7 @@ fn format_status_json(radio_enabled: bool, active: Option<&WifiAp>) -> String {
             active.signal
         )
     } else {
-        r#"{"text":"disconnected","tooltip":"<span alpha='50%'>╭─</span> <b>NET // OFFLINE</b>\n<span alpha='45%'>│</span> <span alpha='60%'>WIFI</span>  disconnected\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] Wi-Fi · [RMB] VPN</span>","class":"disconnected","percentage":0}"#
+        r#"{"text":"disconnected","tooltip":"<span alpha='50%'>╭─</span> <b>NET // OFFLINE</b>\n<span alpha='45%'>│</span> <span alpha='60%'>WIFI</span>  disconnected\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] Wi-Fi · [RMB] toggle radio</span>","class":"disconnected","percentage":0}"#
             .to_string()
     }
 }

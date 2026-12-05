@@ -647,6 +647,16 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
     `Files · Find`, `Alt+I` opens `Capture · Scan`, and `Alt+Ctrl+R` opens
     `Capture · Record`. `tests/keys_contract.rs` parses every Sway config file
     to enforce zero freed-key regressions and zero duplicate top-level bindings.
+40. **Waybar click contract (left opens tool/tab, right does quick action)**:
+    every Waybar module in `home/.config/waybar/config.jsonc` maps `on-click`
+    to its tool or hub tab (`brand` → Menu, `drives` → `Files · Places`,
+    `connect` → `Share · Phone`, `cassette` → Music, `updates` → `Software · Updates`,
+    `battery` → Power, `backlight` → Displays) and `on-click-right` to the one
+    quick action named in its tooltip (`brand` → All tools, `network`/`bluetooth`
+    → toggle radio, `cassette` → play/pause, `updates` → refresh count,
+    `drives` → eject, `backlight` → toggle night light, `battery` →
+    `Settings › Power & Idle`). `tests/keys_contract.rs` enforces the contract
+    on `config.jsonc`.
 
 ## Developer Profile Export
 - `hayato-profile export --include-home` streams the whole home through tar. The single
@@ -830,7 +840,7 @@ Every user-facing change ships with:
   `main()` so importing them does not write files or run `ffmpeg`. Run them with
   `python3 -m unittest discover -s scripts/tests -p 'test_*.py'`.
 - **Waybar `custom/sysmon` & static `H_` (`hayato sysmon --bar`)**: Stateless one-shot telemetry renders on `custom/sysmon` (`\uf4bc`, `dim` at rest, `accent` on hover, `.warn`/`.critical` colours at `>= 90%`/`95%` pressure) beside `clock` in `modules-center` (`[LMB]` `btop`, `[RMB]` `ncdu ~`), keeping `$XDG_RUNTIME_DIR/hayato/sysmon.stat` deltas non-blocking; `custom/brand` (`H`, reading colour) and `custom/brand-dot` (`_`, accent) stay static with the `HAYATO // DECK` quick-reference tooltip (`[LMB]` menu, `[RMB]` terminal).
-- **Waybar `custom/cassette` progress hairline (`hayato-cassette --bar`)**: Single pill showing `\u{f001}` (`♫ <track>`, `accent`) when playing and `\u{00b7}` (`· <track>`, `dim`) when paused, emitting quantized 5% `p0..p100` classes styled as a `2 px` bottom `linear-gradient` hairline (`accent` playing, `dim` paused) with `[LMB]` play/pause, `[RMB]` toggle, `[SCR]` next/prev.
+- **Waybar `custom/cassette` progress hairline (`hayato-cassette --bar`)**: Single pill showing `\u{f001}` (`♫ <track>`, `accent`) when playing and `\u{00b7}` (`· <track>`, `dim`) when paused, emitting quantized 5% `p0..p100` classes styled as a `2 px` bottom `linear-gradient` hairline (`accent` playing, `dim` paused) with `[LMB]` open, `[RMB]` play/pause, `[SCR]` next/prev.
 - **`.github/workflows/rust.yml`** runs both `cargo test --workspace --all-targets` and the Python suite.
 
 ## Shipped-path & key-list rules

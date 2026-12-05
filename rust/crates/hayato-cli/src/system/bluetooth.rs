@@ -918,13 +918,13 @@ fn format_status(powered: bool, connected_names: &[String]) -> String {
     const OFF: &str = "\u{f00b2}";
     if !powered {
         return format!(
-            "{{\"text\":\"<span font_desc='JetBrains Mono 13'>{}</span>\",\"class\":\"off\",\"tooltip\":\"<span alpha='50%'>╭─</span> <b>BT // OFF</b>\\n<span alpha='45%'>│</span> ○ radio disabled\\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] devices · [RMB] bluetoothctl</span>\"}}",
+            "{{\"text\":\"<span font_desc='JetBrains Mono 13'>{}</span>\",\"class\":\"off\",\"tooltip\":\"<span alpha='50%'>╭─</span> <b>BT // OFF</b>\\n<span alpha='45%'>│</span> ○ radio disabled\\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] devices · [RMB] toggle radio</span>\"}}",
             OFF
         );
     }
     if connected_names.is_empty() {
         format!(
-            "{{\"text\":\"<span font_desc='JetBrains Mono 13'>{}</span>\",\"class\":\"on\",\"tooltip\":\"<span alpha='50%'>╭─</span> <b>BT // READY</b>\\n<span alpha='45%'>│</span> ○ powered · no devices connected\\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] devices · [RMB] bluetoothctl</span>\"}}",
+            "{{\"text\":\"<span font_desc='JetBrains Mono 13'>{}</span>\",\"class\":\"on\",\"tooltip\":\"<span alpha='50%'>╭─</span> <b>BT // READY</b>\\n<span alpha='45%'>│</span> ○ powered · no devices connected\\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] devices · [RMB] toggle radio</span>\"}}",
             ON
         )
     } else {
@@ -933,7 +933,7 @@ fn format_status(powered: bool, connected_names: &[String]) -> String {
             .map(|name| format!("<span alpha='45%'>│</span> ● {}", pango_json_escape(name)))
             .collect();
         let tooltip = format!(
-            "<span alpha='50%'>╭─</span> <b>BT // {} CONNECTED</b>\\n{}\\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] devices · [RMB] bluetoothctl</span>",
+            "<span alpha='50%'>╭─</span> <b>BT // {} CONNECTED</b>\\n{}\\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] devices · [RMB] toggle radio</span>",
             connected_names.len(),
             lines.join("\\n")
         );

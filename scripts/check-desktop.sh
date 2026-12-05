@@ -1929,6 +1929,14 @@ if hayato menu files --tab places --rows 2>/dev/null | grep -q '^places	Mounted 
 else
 	fail "hayato menu files --tab places --rows did not list places Mounted drives (R26)"
 fi
+if [ -r "$HOME/.config/waybar/config.jsonc" ] &&
+	grep -qs '"on-click-right": "hayato menu all"' "$HOME/.config/waybar/config.jsonc" &&
+	grep -qs '"on-click": "hayato menu files --tab places"' "$HOME/.config/waybar/config.jsonc" &&
+	grep -qs '"on-click": "hayato share --tab phone"' "$HOME/.config/waybar/config.jsonc"; then
+	ok "Waybar config follows the R28 left=tool / right=quick-action contract"
+else
+	fail "Waybar config.jsonc drifted from the R28 click contract"
+fi
 
 # A root-menu row cannot lack an action any more - it is an enum in the table
 # (spec 007), and a test refuses one without a program - but the program it

@@ -87,5 +87,5 @@ while [ "$k" -lt 8 ]; do
 	k=$((k + 1))
 done
 
-printf '{"text":"%s","class":"pending","tooltip":"<span alpha='\''50%%'\''>╭─</span> <b>PKG // UPDATES</b>\\n<span alpha='\''45%%'\''>│</span> <span alpha='\''60%%'\''>QUE</span>  %s<span alpha='\''35%%'\''>%s</span>  %s %s\\n<span alpha='\''50%%'\''>╰─</span> <span alpha='\''65%%'\''>[LMB] open updater</span>"}\n' \
+printf '{"text":"%s","class":"pending","tooltip":"<span alpha='\''50%%'\''>╭─</span> <b>PKG // UPDATES</b>\\n<span alpha='\''45%%'\''>│</span> <span alpha='\''60%%'\''>QUE</span>  %s<span alpha='\''35%%'\''>%s</span>  %s %s\\n<span alpha='\''50%%'\''>╰─</span> <span alpha='\''65%%'\''>[LMB] updates · [RMB] refresh</span>"}\n' \
 	"$icon" "$bar_on" "$bar_off" "$n" "$unit"

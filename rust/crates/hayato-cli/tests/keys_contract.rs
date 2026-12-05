@@ -203,3 +203,96 @@ fn freed_bindings_stay_unbound_and_hub_bindings_point_to_tabs() {
         }
     }
 }
+
+fn strip_jsonc_comments(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for line in raw.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("//") {
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
+#[test]
+fn waybar_click_contract_maps_left_to_tool_and_right_to_quick_action() {
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let cfg_path = manifest_dir
+        .join("../../../uis/sway/files/home/.config/waybar/config.jsonc")
+        .canonicalize()
+        .expect("waybar config.jsonc exists");
+    let raw = fs::read_to_string(&cfg_path).expect("read waybar config.jsonc");
+    let json: serde_json::Value =
+        serde_json::from_str(&strip_jsonc_comments(&raw)).expect("valid JSONC");
+
+    let expected = [
+        ("custom/brand", "bar-menu", "hayato menu all"),
+        ("custom/brand-dot", "bar-menu", "hayato menu all"),
+        (
+            "custom/rec",
+            "hayato menu studio --hud",
+            "hayato menu studio --stop",
+        ),
+        (
+            "custom/cassette",
+            "hayato-cassette --toggle",
+            "playerctl -p hayato_cassette play-pause",
+        ),
+        (
+            "custom/updates",
+            "hayato menu software --updates",
+            "bar-updates --count",
+        ),
+        ("custom/vnc", "hayato-vnc", "hayato-vnc stop"),
+        (
+            "custom/drives",
+            "hayato menu files --tab places",
+            "hayato-places --eject",
+        ),
+        (
+            "custom/keyboard-layout",
+            "bar-key next",
+            "hayato menu settings --row input-layout",
+        ),
+        ("custom/bluetooth", "bar-bt", "rfkill toggle bluetooth"),
+        (
+            "custom/vpn",
+            "hayato menu vpn",
+            "hayato menu vpn --disconnect",
+        ),
+        (
+            "custom/connect",
+            "hayato share --tab phone",
+            "hayato connect --stop",
+        ),
+        ("network", "bar-net", "nmcli radio wifi"),
+        ("pulseaudio", "bar-audio", "wpctl set-mute"),
+        ("backlight", "hayato-display", "night-light"),
+        ("battery", "bar-power", "hayato menu settings --row idle"),
+    ];
+
+    for (module, left_needle, right_needle) in expected {
+        let obj = json
+            .get(module)
+            .unwrap_or_else(|| panic!("missing waybar module `{module}`"));
+        let left = obj
+            .get("on-click")
+            .and_then(|v| v.as_str())
+            .unwrap_or_else(|| panic!("module `{module}` missing on-click"));
+        let right = obj
+            .get("on-click-right")
+            .and_then(|v| v.as_str())
+            .unwrap_or_else(|| panic!("module `{module}` missing on-click-right"));
+        assert!(
+            left.contains(left_needle),
+            "module `{module}` on-click should contain `{left_needle}`, got `{left}`"
+        );
+        assert!(
+            right.contains(right_needle),
+            "module `{module}` on-click-right should contain `{right_needle}`, got `{right}`"
+        );
+    }
+}

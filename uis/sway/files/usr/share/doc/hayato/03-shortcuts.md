@@ -387,10 +387,10 @@ not by reading the mode's state directory, which such a session takes with it.
 | power menu | **Alt+Escape** |
 | audio / Bluetooth / network panels | **Alt+Ctrl+A** / **Alt+Ctrl+B** / **Alt+Ctrl+W** |
 | browser | **Alt+Shift+Return** (`hayato-browser` / `chromium`) |
-| screenshot | **Alt+Shift+S**, **Alt+Ctrl+Shift+S**, **Alt+Ctrl+S** |
-| capture menu (screenshot, OCR, QR, recording) | **Alt+Ctrl+C** |
-| studio / cassette / lens / share | **Alt+Ctrl+R** / **Alt+M** / **Alt+I** / **Alt+Ctrl+U** |
-| files | **Alt+Search**: newest 500 files; **Alt+Shift+F**: Hayato Files window; **Search+Shift**: `hayato-find`; **Alt+Ctrl+F**: browse directory |
+| screenshot (quick area) | **Alt+Shift+S** |
+| capture hub (Shot, Record, Camera, Scan, Colour) | **Alt+Ctrl+C** |
+| Capture · Record / Music / Capture · Scan / Share | **Alt+Ctrl+R** / **Alt+M** / **Alt+I** / **Alt+Ctrl+U** |
+| files | **Alt+Ctrl+F**: Files hub (`Browse`, `Find`, `Contents`, `Places`); **Alt+Ctrl+G**: `Files · Find`; **Alt+Shift+F**: Filer (GTK4) |
 | fullscreen | **Alt+F** |
 | volume, brightness, media keys | **XF86 keys** |
 | workspaces | **Alt+1..0** and three-finger swipe |
@@ -415,3 +415,22 @@ in-window verbs (`Esc` back/close, `Ctrl+C` hard cancel, `Ctrl+Y` copy, `Ctrl+S`
 share/save, `Ctrl+R` refresh, `Tab` row actions, `Ctrl+1..N` hub tabs), and
 session shortcuts. Press **`?`** or **`Esc`** to return; press **`Alt+/`** at any
 time for the full keybinding index (`Help · Keys`).
+
+## Waybar click contract
+
+Every pill on the top bar follows one rule: **left-click** opens the tool (or its
+hub tab), and **right-click** performs the one quick action named in its tooltip:
+
+| Module | Left click | Right click |
+|---|---|---|
+| `H_` brand | Menu | All tools |
+| `network` / `bluetooth` / `pulseaudio` | Wi-Fi / Bluetooth / Sound | toggle Wi-Fi / toggle BT / mute |
+| `vpn` / `vnc` | VPN / Screen sharing | disconnect / stop serving |
+| `connect` | Share · Phone | stop listening |
+| `rec` | Capture · Record HUD | stop recording |
+| `drives` | Files · Places | eject drives |
+| `cassette` | Music (Cassette) | play / pause |
+| `updates` | Software · Updates | refresh update count |
+| `sysmon` | Activity (`btop`) | Free space (`ncdu ~`) |
+| `battery` / `backlight` | Power / Displays | Settings › Power & Idle / toggle night light |
+| `keyboard-layout` | next layout | Settings › Input |
