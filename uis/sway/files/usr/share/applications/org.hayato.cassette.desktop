@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Cassette
+Name=Music
 GenericName=Music Player
 Comment=Local music library and Spotify player with live FFT visualizers
 Exec=hayato-cassette --toggle

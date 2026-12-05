@@ -1916,6 +1916,11 @@ if [ -n "$MENU_ROWS" ]; then
 		ok "unified menu search (--rows --all) reaches every catalog tool, Settings row and deep link" ||
 		fail "menu search (--rows --all) missed entries for:$_root_missing"
 fi
+if [ -r /usr/share/doc/hayato/06-troubleshooting.md ]; then
+	grep -q '^## Renamed tools (old name' /usr/share/doc/hayato/06-troubleshooting.md &&
+		ok "06-troubleshooting.md carries the canonical renamed-tools table" ||
+		fail "06-troubleshooting.md is missing the canonical renamed-tools table (R22)"
+fi
 
 # A root-menu row cannot lack an action any more - it is an enum in the table
 # (spec 007), and a test refuses one without a program - but the program it
@@ -3241,8 +3246,8 @@ fi
 # The launcher entry is a shadow of the package's (same file name, so it replaces
 # Debian's "PCMan File Manager"): without it the launcher shows "Files" (the
 # menu) next to "PCMan File Manager", which reads as two copies of one thing.
-if grep -qs '^Name=Files (window)' "$HOME/.local/share/applications/pcmanfm.desktop"; then
-	ok "the launcher names the window 'Files (window)'"
+if grep -qsE '^Name=(Filer|Files \(window\))' "$HOME/.local/share/applications/pcmanfm.desktop"; then
+	ok "the launcher names the GTK file manager canonically"
 else
 	warn "$HOME/.local/share/applications/pcmanfm.desktop is missing or has wrong name: the launcher shows the wrong file manager name"
 fi

@@ -6,12 +6,12 @@ Hayato · Menu                                                                  
 │  Workspace  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── █ │
 │ ▍   Terminal  foot                                                                                                                      workspace █ │
 │     Files  browse folders with preview                                                                                                  workspace █ │
-│     Files (window)  folders, drag and drop, trash, devices                                                                              workspace █ │
+│     Filer  folders, drag and drop, trash, devices                                                                                       workspace █ │
 │     Notes  quick notes, ink notes, sign a PDF                                                                                           workspace █ │
 │     Search inside files  full-text ripgrep over home                                                                                    workspace █ │
 │     Places & Drives  bookmarks, USB/SD mount, eject, format                                                                             workspace █ │
 │     Download  video or audio link → ~/Downloads                                                                                         workspace █ │
-│     Cassette  music player: local library & Spotify                                                                                     workspace █ │
+│     Music  Cassette: local library & Spotify                                                                                            workspace █ │
 │     Games  retro ROMs & Hayato games                                                                                                    workspace █ │
 │  Create, Capture & Share  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── █ │
 │     Screenshot  snap screen, area or window, annotate                                                                                     capture █ │
@@ -36,7 +36,7 @@ Hayato · Menu                                                                  
 │     Settings  network, display, input, power, system                                                                                       system █ │
 │     Wi-Fi  pick a network                                                                                                                  system │ │
 │     Bluetooth  scan, connect, disconnect                                                                                                   system │ │
-│     Audio output  switch sink, mute, app mixer                                                                                             system │ │
+│     Sound  switch sink, mute, app mixer                                                                                                    system │ │
 │     Themes  browse and preview palettes & wallpapers                                                                                       system │ │
 │     Notifications  history and do-not-disturb                                                                                              system │ │
 │     Software  discover apps by task, updates & cleanup                                                                                     system │ │

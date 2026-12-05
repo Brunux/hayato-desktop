@@ -213,7 +213,8 @@ impl DevScreen {
             selected: None,
             list,
             banner: banner.into(),
-            header: Header::new("Hayato").subtitle("Developer"),
+            header: Header::new("Hayato")
+                .subtitle(crate::tools::name(crate::tools::ToolId::BackupHealth)),
             keybar: vec![
                 KeyHint::new("Enter", "open"),
                 KeyHint::new("type", "filter"),

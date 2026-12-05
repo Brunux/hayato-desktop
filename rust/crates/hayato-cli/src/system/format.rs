@@ -178,7 +178,8 @@ impl FormatScreen {
             fs_idx: 0,
             list: ListState::new().with_empty("no removable drives available"),
             mode: FormatMode::Select,
-            header: Header::new("Hayato").subtitle("Format Studio"),
+            header: Header::new("Hayato")
+                .subtitle(crate::tools::name(crate::tools::ToolId::Format)),
             keybar: vec![
                 KeyHint::new("Enter", "format disk"),
                 KeyHint::new("Tab", "exFAT / ext4"),
@@ -209,18 +210,17 @@ impl FormatScreen {
             })
             .collect();
         self.list.set_rows(rows);
-        self.header =
-            Header::new("Hayato")
-                .subtitle("Format Studio")
-                .status(if self.disks.is_empty() {
-                    "No unmounted removable drives · plug one in and press Ctrl+R".into()
-                } else {
-                    format!(
-                        "{} removable candidate{} · system & mounted disks excluded",
-                        self.disks.len(),
-                        if self.disks.len() == 1 { "" } else { "s" }
-                    )
-                });
+        self.header = Header::new("Hayato")
+            .subtitle(crate::tools::name(crate::tools::ToolId::Format))
+            .status(if self.disks.is_empty() {
+                "No unmounted removable drives · plug one in and press Ctrl+R".into()
+            } else {
+                format!(
+                    "{} removable candidate{} · system & mounted disks excluded",
+                    self.disks.len(),
+                    if self.disks.len() == 1 { "" } else { "s" }
+                )
+            });
     }
 
     fn split_panes(area: Rect) -> (Rect, Option<Rect>) {

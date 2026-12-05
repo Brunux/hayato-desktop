@@ -161,7 +161,8 @@ impl AppsScreen {
             entries: entries.clone(),
             filtered: entries,
             list,
-            header: Header::new("Hayato").subtitle("Search"),
+            header: Header::new("Hayato")
+                .subtitle(crate::tools::name(crate::tools::ToolId::Applications)),
             keybar: vec![
                 KeyHint::new("Enter", "launch"),
                 KeyHint::new("Shift+Enter", "launch in foot"),

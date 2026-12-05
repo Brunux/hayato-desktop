@@ -296,7 +296,8 @@ impl TranslateScreen {
             clipboard_sample: clip,
             translated: None,
             banner: None,
-            header: Header::new("Hayato").subtitle("Translate Studio"),
+            header: Header::new("Hayato")
+                .subtitle(crate::tools::name(crate::tools::ToolId::Translate)),
             keybar: vec![
                 KeyHint::new("Enter", "set target"),
                 KeyHint::new("^T", "translate clipboard"),
@@ -323,7 +324,7 @@ impl TranslateScreen {
             .collect();
         self.list.update_rows(rows);
         self.header = Header::new("Hayato")
-            .subtitle("Translate Studio")
+            .subtitle(crate::tools::name(crate::tools::ToolId::Translate))
             .status(format!(
                 "Auto-detect → {} ({})",
                 name_of(&self.current),

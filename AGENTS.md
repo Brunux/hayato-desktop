@@ -593,6 +593,13 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
     still prints Root, `hayato menu --rows --all` prints every static indexed
     row, and `Frecency::load` migrates legacy keys through `tools::canonical_key`
     without bumping `VERSION`.
+34. **One name per tool, from `tools.rs`**: every non-hub tool's plain canonical
+    name lives once in `hayato-cli/src/tools.rs` (`ToolId` + `tools::name`).
+    Menu rows (`menu/table.rs`), screen `Header` subtitles, `.desktop` `Name=`
+    entries, and the manual (`06-troubleshooting.md` old→new table) all use that
+    exact string; brand names (`Cassette`, `Studio`, `Lens`, `Connect`) and old
+    titles stay as search keywords and CLI aliases only. `tests/names.rs`
+    enforces menu-label, header-subtitle, and `.desktop` equality in CI.
 
 ## Developer Profile Export
 - `hayato-profile export --include-home` streams the whole home through tar. The single

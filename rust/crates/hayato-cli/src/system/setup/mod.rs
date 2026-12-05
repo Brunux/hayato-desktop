@@ -181,7 +181,7 @@ impl SetupScreen {
             probe_rx: Some(rx),
             job_rx: None,
             phase: SetupPhase::Probing,
-            header: Header::new("Hayato").subtitle("Personal Setup Assistant"),
+            header: Header::new("Hayato").subtitle(crate::tools::name(crate::tools::ToolId::Setup)),
             keybar: Self::default_keybar(),
             rows_height: Cell::new(12),
             rows_area: Cell::new(Rect::default()),
@@ -217,7 +217,7 @@ impl SetupScreen {
             probe_rx: None,
             job_rx: None,
             phase: SetupPhase::Interactive,
-            header: Header::new("Hayato").subtitle("Personal Setup Assistant"),
+            header: Header::new("Hayato").subtitle(crate::tools::name(crate::tools::ToolId::Setup)),
             keybar: Self::default_keybar(),
             rows_height: Cell::new(12),
             rows_area: Cell::new(Rect::default()),
@@ -1488,10 +1488,11 @@ pub fn menu(
 
     loop {
         let rc = {
-            let mut app =
-                hayato_ui::App::new(Header::new("Hayato").subtitle("Personal Setup Assistant"))
-                    .design(current_design.clone())
-                    .screen(&mut screen);
+            let mut app = hayato_ui::App::new(
+                Header::new("Hayato").subtitle(crate::tools::name(crate::tools::ToolId::Setup)),
+            )
+            .design(current_design.clone())
+            .screen(&mut screen);
             app.run(terminal)
                 .map_err(|e| Failure::new("setup assistant error", e.to_string()))?
         };

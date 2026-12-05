@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Developer
+Name=Backup & Health
 GenericName=Profile and diagnostics
 Comment=Export your profile to a disk, restore one, or save a report
 Exec=hayato-dev

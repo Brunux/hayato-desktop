@@ -308,7 +308,7 @@ impl AudioScreen {
                 .to_string(),
             strip: ActionStrip::default(),
             list: ListState::new(),
-            header: Header::new("Hayato").subtitle("Audio & Per-App Mixer"),
+            header: Header::new("Hayato").subtitle(crate::tools::name(crate::tools::ToolId::Sound)),
             keybar: vec![
                 KeyHint::new("Enter", "switch/route"),
                 KeyHint::new("\u{2190}/\u{2192}", "volume \u{00b1}5%"),
@@ -345,7 +345,7 @@ impl AudioScreen {
             .is_some_and(|s| s.contains("yes"));
         self.build_rows(preserve);
         self.header = Header::new("Hayato")
-            .subtitle("Audio & Per-App Mixer")
+            .subtitle(crate::tools::name(crate::tools::ToolId::Sound))
             .status(self.status.clone());
     }
 

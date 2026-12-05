@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Audio output
+Name=Sound
 GenericName=Sound output device
 Comment=Switch the sink: speakers, headphones or a Bluetooth headset
 Exec=bar-audio

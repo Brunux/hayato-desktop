@@ -1,4 +1,4 @@
-Hayato · Personal Setup Assistant                                               
+Hayato · Setup                                                                  
 ────────────────────────────────────────────────────────────────────────────────
 ╭ Step 1/8: Welcome · 0/8 ready ───────────────────────────────────────────────╮
 │   1○Wel   2!Sec   3●Net   4○Thm   5○HW   6○App   7○Prv   8○Saf               │

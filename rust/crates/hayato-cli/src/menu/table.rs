@@ -12,6 +12,8 @@
 
 use hayato_ui::Glyph;
 
+use crate::tools::{self, ToolId};
+
 /// The menu's groups, in the order they are drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
@@ -198,7 +200,7 @@ pub const ROOT: &[MenuItem] = &[
     ),
     item(
         "files-window",
-        "Files (window)",
+        tools::name(ToolId::Filer),
         "folders, drag and drop, trash, devices",
         Glyph::Window,
         Workspace,
@@ -241,8 +243,8 @@ pub const ROOT: &[MenuItem] = &[
     ),
     item(
         "cassette",
-        "Cassette",
-        "music player: local library & Spotify",
+        tools::name(ToolId::Music),
+        "Cassette: local library & Spotify",
         Glyph::Music,
         Workspace,
         Action::Run {
@@ -455,7 +457,7 @@ pub const ROOT: &[MenuItem] = &[
     ),
     item(
         "audio",
-        "Audio output",
+        tools::name(ToolId::Sound),
         "switch sink, mute, app mixer",
         Glyph::Volume,
         System,
@@ -466,7 +468,7 @@ pub const ROOT: &[MenuItem] = &[
     ),
     item(
         "theme",
-        "Themes",
+        tools::name(ToolId::Themes),
         "browse and preview palettes & wallpapers",
         Glyph::Theme,
         System,
@@ -507,7 +509,7 @@ pub const ROOT: &[MenuItem] = &[
     ),
     item(
         "dev",
-        "Developer",
+        tools::name(ToolId::BackupHealth),
         "profile export/restore & diagnostics",
         Glyph::Database,
         System,
@@ -644,7 +646,7 @@ pub const PALETTE_EXTRA: &[MenuItem] = &[
     ),
     item(
         "apps",
-        "Applications",
+        tools::name(ToolId::Applications),
         "desktop entries, icons, frecency (Alt+D)",
         Glyph::Desktop,
         Workspace,
@@ -655,7 +657,7 @@ pub const PALETTE_EXTRA: &[MenuItem] = &[
     ),
     item(
         "window",
-        "Window switcher",
+        tools::name(ToolId::Windows),
         "focus or close any window (Alt+Tab)",
         Glyph::Window,
         Workspace,
@@ -666,7 +668,7 @@ pub const PALETTE_EXTRA: &[MenuItem] = &[
     ),
     item(
         "run",
-        "Run command",
+        tools::name(ToolId::Run),
         "PATH completion, Shift+Enter in foot (Alt+Shift+D)",
         Glyph::Terminal,
         Workspace,
@@ -718,7 +720,7 @@ pub const PALETTE_EXTRA: &[MenuItem] = &[
     ),
     item(
         "vnc",
-        "Remote Desktop (VNC)",
+        tools::name(ToolId::ScreenSharing),
         "read-only or remote control over SSH",
         Glyph::Eye,
         System,
@@ -726,7 +728,7 @@ pub const PALETTE_EXTRA: &[MenuItem] = &[
     ),
     item(
         "ssh",
-        "SSH",
+        tools::name(ToolId::RemoteLogin),
         "remote login status",
         Glyph::Server,
         System,
@@ -737,7 +739,7 @@ pub const PALETTE_EXTRA: &[MenuItem] = &[
     ),
     item(
         "dns",
-        "DNS",
+        tools::name(ToolId::Dns),
         "the resolver this connection uses",
         Glyph::Cloud,
         System,
@@ -748,7 +750,7 @@ pub const PALETTE_EXTRA: &[MenuItem] = &[
     ),
     item(
         "tz",
-        "Time zone",
+        tools::name(ToolId::DateTime),
         "and network time",
         Glyph::Clock,
         System,
@@ -756,7 +758,7 @@ pub const PALETTE_EXTRA: &[MenuItem] = &[
     ),
     item(
         "display",
-        "Display arrangement",
+        tools::name(ToolId::Displays),
         "the external monitor",
         Glyph::Display,
         System,
@@ -764,7 +766,7 @@ pub const PALETTE_EXTRA: &[MenuItem] = &[
     ),
     item(
         "clean",
-        "Free space",
+        tools::name(ToolId::FreeSpace),
         "what is using it, and clean up",
         Glyph::Trash,
         System,
@@ -772,7 +774,7 @@ pub const PALETTE_EXTRA: &[MenuItem] = &[
     ),
     item(
         "swap",
-        "Auxiliary swap",
+        tools::name(ToolId::Swap),
         "a card as more memory, on every boot",
         Glyph::Chip,
         System,
@@ -780,7 +782,7 @@ pub const PALETTE_EXTRA: &[MenuItem] = &[
     ),
     item(
         "format",
-        "Format a disk",
+        tools::name(ToolId::Format),
         "erase a stick or a card",
         Glyph::Disk,
         System,
@@ -788,7 +790,7 @@ pub const PALETTE_EXTRA: &[MenuItem] = &[
     ),
     item(
         "install",
-        "Install Hayato",
+        tools::name(ToolId::InstallHayato),
         "copy this system to the internal disk - asks twice",
         Glyph::Save,
         System,
@@ -796,7 +798,7 @@ pub const PALETTE_EXTRA: &[MenuItem] = &[
     ),
     item(
         "kill",
-        "End a process",
+        tools::name(ToolId::Activity),
         "the heaviest twenty",
         Glyph::Bug,
         System,
@@ -834,7 +836,7 @@ pub const PALETTE_EXTRA: &[MenuItem] = &[
     ),
     item(
         "setup",
-        "Setup Assistant",
+        tools::name(ToolId::Setup),
         "guided 8-step setup: security, network, hardware, software, privacy, backup",
         Glyph::Sparkle,
         System,
@@ -845,7 +847,7 @@ pub const PALETTE_EXTRA: &[MenuItem] = &[
     ),
     item(
         "vpn",
-        "VPN",
+        tools::name(ToolId::Vpn),
         "WireGuard & OpenVPN tunnels: import, connect, autoconnect",
         Glyph::Shield,
         System,
@@ -856,7 +858,7 @@ pub const PALETTE_EXTRA: &[MenuItem] = &[
     ),
     item(
         "greeter-settings",
-        "Greeter settings",
+        tools::name(ToolId::LoginScreen),
         "login defaults, user pills, clock, sessions",
         Glyph::Gear,
         System,

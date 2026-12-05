@@ -526,7 +526,7 @@ impl SwapScreen {
 
         Self {
             header: Header::new("Hayato")
-                .subtitle("Memory & Swap Studio")
+                .subtitle(crate::tools::name(crate::tools::ToolId::Swap))
                 .status(status.line()),
             status,
             mem_used_pct,

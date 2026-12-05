@@ -140,7 +140,8 @@ impl KillScreen {
             list: ListState::new().with_empty("no matching processes"),
             mode: KillMode::List,
             status_note: None,
-            header: Header::new("Hayato").subtitle("Processes"),
+            header: Header::new("Hayato")
+                .subtitle(crate::tools::name(crate::tools::ToolId::Activity)),
             keybar: vec![
                 KeyHint::new("Enter", "send SIGTERM"),
                 KeyHint::new("^R", "refresh"),
@@ -212,7 +213,9 @@ impl KillScreen {
                 )
             }
         });
-        self.header = Header::new("Hayato").subtitle("Processes").status(status);
+        self.header = Header::new("Hayato")
+            .subtitle(crate::tools::name(crate::tools::ToolId::Activity))
+            .status(status);
     }
 
     fn split_panes(area: Rect) -> (Rect, Option<Rect>) {

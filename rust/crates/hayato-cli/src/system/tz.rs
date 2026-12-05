@@ -63,7 +63,7 @@ impl TzScreen {
         list.set_rows(rows);
         Self {
             header: Header::new("Hayato")
-                .subtitle("Date & Time Studio")
+                .subtitle(crate::tools::name(crate::tools::ToolId::DateTime))
                 .status(format!(
                     "{current} · NTP {}",
                     if ntp { "on" } else { "off" }

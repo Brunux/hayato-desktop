@@ -167,7 +167,7 @@ impl SshScreen {
             list,
             banner,
             header: Header::new("Hayato")
-                .subtitle("Remote Login (SSH)")
+                .subtitle(crate::tools::name(crate::tools::ToolId::RemoteLogin))
                 .status(if active {
                     "● sshd running on port 22"
                 } else {
