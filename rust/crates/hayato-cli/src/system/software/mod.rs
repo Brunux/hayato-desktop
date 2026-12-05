@@ -1032,13 +1032,18 @@ impl SoftwareScreen {
                 KeyHint::new("^1-5/Tab", "view"),
                 KeyHint::new("Esc", "back"),
             ],
-            Phase::Tab(Tab::Packages) => vec![
-                KeyHint::new("Enter", "search / run"),
-                KeyHint::new("^U", "apt update"),
-                KeyHint::new("^G", "full-upgrade"),
-                KeyHint::new("^1-5", "view"),
-                KeyHint::new("Esc", "back"),
-            ],
+            Phase::Tab(Tab::Packages) => {
+                let mut hints: Vec<KeyHint> = self
+                    .pkg
+                    .as_ref()
+                    .and_then(|p| p.keybar())
+                    .map(|s| s.to_vec())
+                    .unwrap_or_default();
+                if !hints.iter().any(|h| h.key == "^1-5") {
+                    hints.push(KeyHint::new("^1-5", "view"));
+                }
+                hints
+            }
             Phase::Detail { app, .. } => {
                 let pkg = app.package_name(&self.catalog);
                 let is_inst = self.installed.contains_key(pkg);

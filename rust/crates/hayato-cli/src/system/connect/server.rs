@@ -2891,7 +2891,7 @@ mod tests {
         let ssl = connector.build();
 
         let send_http = |req: String| -> String {
-            let tcp = TcpStream::connect(("127.0.0.1", srv.port)).unwrap();
+            let tcp = TcpStream::connect((srv.ip.as_str(), srv.port)).unwrap();
             let mut s = ssl.connect("localhost", tcp).unwrap();
             s.write_all(req.as_bytes()).unwrap();
             let mut out = String::new();
