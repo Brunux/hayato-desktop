@@ -45,6 +45,80 @@ pub enum Tab {
     Installed,
     Updates,
     Cleanup,
+    Packages,
+}
+
+impl Tab {
+    pub const ALL: [Tab; 5] = [
+        Tab::Discover,
+        Tab::Installed,
+        Tab::Updates,
+        Tab::Cleanup,
+        Tab::Packages,
+    ];
+
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Tab::Discover => "discover",
+            Tab::Installed => "installed",
+            Tab::Updates => "updates",
+            Tab::Cleanup => "cleanup",
+            Tab::Packages => "packages",
+        }
+    }
+
+    pub fn from_slug(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "discover" | "apps" => Some(Tab::Discover),
+            "installed" => Some(Tab::Installed),
+            "updates" | "update" => Some(Tab::Updates),
+            "cleanup" | "clean" => Some(Tab::Cleanup),
+            "packages" | "pkg" | "apt" => Some(Tab::Packages),
+            _ => None,
+        }
+    }
+}
+
+/// Static headless row summary for `hayato menu software [--tab <slug>] --rows`.
+pub fn rows(tab: Tab) -> Vec<&'static str> {
+    match tab {
+        Tab::Discover => vec!["Browse by task", "Search apps", "Installed apps"],
+        Tab::Installed => vec!["Installed software", "Open app", "Remove app"],
+        Tab::Updates => vec!["Available updates", "Update all", "Refresh lists"],
+        Tab::Cleanup => vec!["Autoremove unused", "APT cache", "Residual configs"],
+        Tab::Packages => vec![
+            "Search Debian APT packages",
+            "Update package lists",
+            "Upgrade installed packages",
+        ],
+    }
+}
+
+/// Parse `--tab <slug>`, `--tab=<slug>`, or legacy tab flags (`--updates`,
+/// `--installed`, `--cleanup`, `--packages`).
+pub fn parse_tab_arg(args: &[String]) -> Option<Tab> {
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if a == "--tab" {
+            if let Some(val) = args.get(i + 1) {
+                return Tab::from_slug(val);
+            }
+        } else if let Some(val) = a.strip_prefix("--tab=") {
+            return Tab::from_slug(val);
+        } else if let Some(t) = match a {
+            "--discover" | "discover" => Some(Tab::Discover),
+            "--installed" | "installed" => Some(Tab::Installed),
+            "--updates" | "updates" => Some(Tab::Updates),
+            "--cleanup" | "cleanup" => Some(Tab::Cleanup),
+            "--packages" | "packages" | "--pkg" => Some(Tab::Packages),
+            _ => None,
+        } {
+            return Some(t);
+        }
+        i += 1;
+    }
+    None
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -157,7 +231,7 @@ enum CleanKind {
 
 #[derive(Default)]
 struct HitBoxes {
-    tabs: [(Tab, Rect); 4],
+    tabs: [(Tab, Rect); 5],
     search_box: Rect,
     advanced_btn: Rect,
     list_area: Rect,
@@ -205,6 +279,7 @@ pub struct SoftwareScreen {
     hits: RefCell<HitBoxes>,
     bg_rx: Option<Receiver<BgMsg>>,
     bg_tx: mpsc::Sender<BgMsg>,
+    pkg: Option<super::pkg::PkgScreen>,
     pub open_advanced_pkg: bool,
 }
 
@@ -240,10 +315,14 @@ impl SoftwareScreen {
             hits: RefCell::new(HitBoxes::default()),
             bg_rx: Some(bg_rx),
             bg_tx,
+            pkg: (initial_tab == Tab::Packages)
+                .then(|| super::pkg::PkgScreen::new_with_query(initial_query)),
             open_advanced_pkg: false,
         };
 
-        if let Some(q) = initial_query.filter(|s| !s.trim().is_empty()) {
+        if initial_tab == Tab::Packages {
+            screen.sync_chrome();
+        } else if let Some(q) = initial_query.filter(|s| !s.trim().is_empty()) {
             screen.search_input.set(q.trim());
             screen.trigger_search(q.trim());
         } else {
@@ -545,6 +624,7 @@ impl SoftwareScreen {
             hits: RefCell::new(HitBoxes::default()),
             bg_rx: None,
             bg_tx,
+            pkg: None,
             open_advanced_pkg: false,
         }
     }
@@ -583,6 +663,12 @@ impl SoftwareScreen {
         let mut s = Self::snapshot_base();
         s.set_phase(Phase::Tab(Tab::Cleanup));
         s.rebuild_list();
+        s
+    }
+
+    pub fn for_snapshot_packages() -> Self {
+        let mut s = Self::snapshot_base();
+        s.switch_tab(Tab::Packages);
         s
     }
 
@@ -861,7 +947,8 @@ impl SoftwareScreen {
                     tags.push(RowTag::Heading);
                 }
             }
-            Phase::Search { .. }
+            Phase::Tab(Tab::Packages)
+            | Phase::Search { .. }
             | Phase::Detail { .. }
             | Phase::Confirm(_)
             | Phase::Running { .. } => {
@@ -904,6 +991,7 @@ impl SoftwareScreen {
                 .as_ref()
                 .map(|c| format!("{} reclaimable", format_bytes(c.total_reclaimable_bytes())))
                 .unwrap_or_else(|| "Scanning…".to_string()),
+            Phase::Tab(Tab::Packages) => "APT package search & upgrade".to_string(),
             Phase::Search { .. } => "Search".to_string(),
             Phase::Confirm(k) => match &**k {
                 ConfirmKind::Ask { .. } => "Confirm".to_string(),
@@ -941,7 +1029,14 @@ impl SoftwareScreen {
             Phase::Tab(Tab::Cleanup) => vec![
                 KeyHint::new("Space", "toggle"),
                 KeyHint::new("c/Enter", "clean"),
-                KeyHint::new("1-4/Tab", "view"),
+                KeyHint::new("^1-5/Tab", "view"),
+                KeyHint::new("Esc", "back"),
+            ],
+            Phase::Tab(Tab::Packages) => vec![
+                KeyHint::new("Enter", "search / run"),
+                KeyHint::new("^U", "apt update"),
+                KeyHint::new("^G", "full-upgrade"),
+                KeyHint::new("^1-5", "view"),
                 KeyHint::new("Esc", "back"),
             ],
             Phase::Detail { app, .. } => {
@@ -1073,11 +1168,14 @@ impl SoftwareScreen {
         if tab == Tab::Cleanup && self.cleanup.is_none() {
             self.spawn_cleanup_scan();
         }
+        if tab == Tab::Packages && self.pkg.is_none() {
+            self.pkg = Some(super::pkg::PkgScreen::new());
+        }
         self.rebuild_list();
     }
 
     fn cycle_tab(&mut self, forward: bool) {
-        let tabs = [Tab::Discover, Tab::Installed, Tab::Updates, Tab::Cleanup];
+        let tabs = Tab::ALL;
         let cur = match self.base_phase() {
             Phase::Tab(t) => *t,
             Phase::Category { .. } | Phase::Results { .. } => Tab::Discover,
@@ -1500,11 +1598,12 @@ impl SoftwareScreen {
         } else {
             format!(" Updates({}) ", self.updates.len())
         };
-        let tabs: [(Tab, &str); 4] = [
+        let tabs: [(Tab, &str); 5] = [
             (Tab::Discover, " Discover "),
             (Tab::Installed, " Installed "),
             (Tab::Updates, upd_lbl.as_str()),
             (Tab::Cleanup, " Cleanup "),
+            (Tab::Packages, " Packages "),
         ];
 
         let mut x = area.x;
@@ -1936,6 +2035,7 @@ impl Screen for SoftwareScreen {
             Phase::Tab(Tab::Installed) => "installed",
             Phase::Tab(Tab::Updates) => "updates",
             Phase::Tab(Tab::Cleanup) => "cleanup",
+            Phase::Tab(Tab::Packages) => "packages",
             Phase::Category { .. } => "category",
             Phase::Results { .. } => "results",
             Phase::Search { .. } => "search",
@@ -2044,6 +2144,23 @@ impl Screen for SoftwareScreen {
             area.height.saturating_sub(1),
         );
 
+        if matches!(self.phase, Phase::Tab(Tab::Packages)) {
+            if self.pkg.is_none() {
+                self.pkg = Some(super::pkg::PkgScreen::new());
+            }
+            hb.list_area = body_area;
+            *self.hits.borrow_mut() = hb;
+            if let Some(pkg) = self.pkg.as_mut() {
+                let mut child_ctx = BodyCtx {
+                    area: body_area,
+                    buf: ctx.buf,
+                    design: ctx.design,
+                };
+                pkg.draw(&mut child_ctx);
+            }
+            return;
+        }
+
         if let Phase::Detail { app, .. } = &self.phase {
             self.draw_detail(ctx.buf, body_area, ctx.design, app, &mut hb);
             *self.hits.borrow_mut() = hb;
@@ -2056,6 +2173,7 @@ impl Screen for SoftwareScreen {
             Phase::Tab(Tab::Installed) => "Installed Software",
             Phase::Tab(Tab::Updates) => "Available Updates",
             Phase::Tab(Tab::Cleanup) => "Cleanup & Reclaim Space",
+            Phase::Tab(Tab::Packages) => "Packages (APT)",
             Phase::Category { intent_idx } => self.catalog.intents[*intent_idx].title.as_str(),
             Phase::Results { .. } => "Search Results",
             _ => "Software",
@@ -2150,6 +2268,55 @@ impl Screen for SoftwareScreen {
             && matches!(key.code, KeyCode::Char('c' | 'C'))
         {
             return Outcome::Continue;
+        }
+
+        if key.modifiers.contains(KeyModifiers::CONTROL) {
+            match key.code {
+                KeyCode::Char('1') => {
+                    self.switch_tab(Tab::Discover);
+                    return Outcome::Consumed;
+                }
+                KeyCode::Char('2') => {
+                    self.switch_tab(Tab::Installed);
+                    return Outcome::Consumed;
+                }
+                KeyCode::Char('3') => {
+                    self.switch_tab(Tab::Updates);
+                    return Outcome::Consumed;
+                }
+                KeyCode::Char('4') => {
+                    self.switch_tab(Tab::Cleanup);
+                    return Outcome::Consumed;
+                }
+                KeyCode::Char('5') => {
+                    self.switch_tab(Tab::Packages);
+                    return Outcome::Consumed;
+                }
+                KeyCode::PageDown => {
+                    self.cycle_tab(true);
+                    return Outcome::Consumed;
+                }
+                KeyCode::PageUp => {
+                    self.cycle_tab(false);
+                    return Outcome::Consumed;
+                }
+                _ => {}
+            }
+        }
+        if key.code == KeyCode::F(23) {
+            self.cycle_tab(true);
+            return Outcome::Consumed;
+        }
+
+        if matches!(self.phase, Phase::Tab(Tab::Packages)) {
+            if self.pkg.is_none() {
+                self.pkg = Some(super::pkg::PkgScreen::new());
+            }
+            if let Some(pkg) = self.pkg.as_mut() {
+                let res = pkg.key(key, design);
+                self.sync_chrome();
+                return res;
+            }
         }
 
         if let Phase::Confirm(kind) = &mut self.phase {
@@ -2261,9 +2428,9 @@ impl Screen for SoftwareScreen {
                     self.switch_tab(Tab::Cleanup);
                     return Outcome::Consumed;
                 }
-                KeyCode::Char('a') => {
-                    self.open_advanced_pkg = true;
-                    return Outcome::Done(0);
+                KeyCode::Char('5') | KeyCode::Char('a') => {
+                    self.switch_tab(Tab::Packages);
+                    return Outcome::Consumed;
                 }
                 KeyCode::Esc | KeyCode::Backspace => {
                     return match &self.phase {
@@ -2520,11 +2687,9 @@ impl Screen for SoftwareScreen {
             101 => self.switch_tab(Tab::Installed),
             102 => self.switch_tab(Tab::Updates),
             103 => self.switch_tab(Tab::Cleanup),
+            104 => self.switch_tab(Tab::Packages),
             110 => self.enter_search(),
-            111 => {
-                self.open_advanced_pkg = true;
-                return Outcome::Done(0);
-            }
+            111 => self.switch_tab(Tab::Packages),
             112 => {
                 let safe_pkgs: Vec<String> = self
                     .updates
@@ -2697,7 +2862,7 @@ pub fn menu_with_args(
         ));
     }
 
-    let mut initial_tab = Tab::Discover;
+    let mut initial_tab = parse_tab_arg(args).unwrap_or(Tab::Discover);
     let mut initial_query: Option<String> = None;
     let mut i = 0;
     while i < args.len() {
@@ -2705,6 +2870,10 @@ pub fn menu_with_args(
             "--updates" | "updates" => initial_tab = Tab::Updates,
             "--installed" | "installed" => initial_tab = Tab::Installed,
             "--cleanup" | "cleanup" => initial_tab = Tab::Cleanup,
+            "--packages" | "packages" | "--pkg" => initial_tab = Tab::Packages,
+            "--tab" => {
+                i += 1;
+            }
             "--search" => {
                 if let Some(q) = args.get(i + 1) {
                     initial_query = Some(q.clone());
@@ -2720,12 +2889,35 @@ pub fn menu_with_args(
         let mut screen = SoftwareScreen::new(initial_tab, initial_query.as_deref());
         let code = crate::run_screen(terminal, design, "Software", &mut screen)?;
         if screen.open_advanced_pkg {
-            let _ = crate::system::pkg::menu(terminal, design)?;
+            initial_tab = Tab::Packages;
             initial_query = None;
             continue;
         }
         return Ok(code);
     }
+}
+
+/// Alias entrypoint for `hayato menu pkg [QUERY]` (`hayato-pkg`): opens
+/// Software directly on the `Packages` tab with an optional initial query.
+pub fn menu_pkg_alias(
+    args: &[String],
+    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    design: &Design,
+) -> Result<i32, Failure> {
+    if let Some(said) = missing(NEEDED) {
+        return Err(Failure::new(
+            "Hayato Software",
+            format!("{said} (apt, dpkg, sudo)"),
+        ));
+    }
+    let query_words: Vec<&str> = args
+        .iter()
+        .map(String::as_str)
+        .filter(|a| !a.starts_with('-'))
+        .collect();
+    let initial_query = (!query_words.is_empty()).then(|| query_words.join(" "));
+    let mut screen = SoftwareScreen::new(Tab::Packages, initial_query.as_deref());
+    crate::run_screen(terminal, design, "Software", &mut screen)
 }
 
 #[cfg(test)]

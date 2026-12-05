@@ -571,3 +571,17 @@ Upgrading `hayato` refreshes `/usr/bin/hayato*`, system configs, user helper
 scripts in `~/.config/bin/`, and re-renders the active theme headlessly while
 preserving personal credentials (`~/.config/opencode/{cli.json,service.json}`)
 and user state.
+
+## Software (`hayato menu software`)
+
+**Software** unifies five tabs switched with **`Ctrl+1` … `Ctrl+5`**,
+**`Ctrl+PgDn` / `Ctrl+PgUp`**, gamepad **`F23`**, or clicking a tab pill:
+
+1. **Discover** (`--tab discover`) — curated task-oriented catalog.
+2. **Installed** (`--tab installed`) — installed applications and packages.
+3. **Updates** (`--tab updates`, also opened by the Waybar updates pill) —
+   pending APT and security updates.
+4. **Cleanup** (`--tab cleanup`) — autoremove, APT cache, residual configs, and
+   thumbnail/trash cleanup.
+5. **Packages** (`--tab packages`, alias `hayato menu pkg` / `hayato-pkg`) —
+   direct Debian APT search, install, remove, and full-upgrade with safety guard.

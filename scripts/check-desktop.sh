@@ -1934,6 +1934,11 @@ if hayato menu agents --tab local --rows 2>/dev/null | grep -q '^local	Open Loca
 else
 	fail "hayato menu agents --tab local --rows did not list local model chat (R29)"
 fi
+if hayato menu software --tab packages --rows 2>/dev/null | grep -q '^packages	Search Debian APT packages'; then
+	ok "Software hub exposes headless --tab packages --rows"
+else
+	fail "hayato menu software --tab packages --rows did not list APT packages (R30)"
+fi
 if [ -r "$HOME/.config/waybar/config.jsonc" ] &&
 	grep -qs '"on-click-right": "hayato menu all"' "$HOME/.config/waybar/config.jsonc" &&
 	grep -qs '"on-click": "hayato menu files --tab places"' "$HOME/.config/waybar/config.jsonc" &&

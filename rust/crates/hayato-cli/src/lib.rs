@@ -556,6 +556,15 @@ fn query(resolved: &Resolved) -> Option<i32> {
             println!("{}", system::notes::notes_dir().display());
             Some(EXIT_OK)
         }
+        ("menu software", _) if resolved.args.iter().any(|a| a == "--rows" || a == "rows") => {
+            let tab = system::software::parse_tab_arg(&resolved.args)
+                .unwrap_or(system::software::Tab::Discover);
+            let mut out = io::stdout();
+            for label in system::software::rows(tab) {
+                let _ = writeln!(out, "{}\t{label}", tab.slug());
+            }
+            Some(EXIT_OK)
+        }
         ("menu agents", _) if resolved.args.iter().any(|a| a == "--rows" || a == "rows") => {
             let tab = system::agents_hub::parse_tab_arg(&resolved.args)
                 .unwrap_or(system::agents_hub::AgentsTab::Agents);
@@ -750,7 +759,7 @@ fn execute(
         "menu help" => system::help::menu(&resolved.args, terminal, design),
         "menu learn" => system::help::menu_tab(system::help::HelpTab::Manual, terminal, design),
         "menu keys" => system::help::menu_tab(system::help::HelpTab::Keys, terminal, design),
-        "menu pkg" => system::pkg::menu_with_args(&resolved.args, terminal, design),
+        "menu pkg" => system::software::menu_pkg_alias(&resolved.args, terminal, design),
         "menu software" => system::software::menu_with_args(&resolved.args, terminal, design),
         "menu dev" => system::dev::menu(terminal, design),
         "menu about" => system::help::menu_tab(system::help::HelpTab::About, terminal, design),

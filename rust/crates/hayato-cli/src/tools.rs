@@ -679,7 +679,12 @@ pub const HUB_TABS: &[DeepLink] = &[
         home: "Software",
         keywords: &["software", "apps", "catalog", "discover"],
         glyph: Glyph::Box,
-        action: hayato(&[Arg::Lit("menu"), Arg::Lit("software")]),
+        action: hayato(&[
+            Arg::Lit("menu"),
+            Arg::Lit("software"),
+            Arg::Lit("--tab"),
+            Arg::Lit("discover"),
+        ]),
     },
     DeepLink {
         key: "software:updates",
@@ -687,7 +692,12 @@ pub const HUB_TABS: &[DeepLink] = &[
         home: "Software",
         keywords: &["updates", "upgrade", "apt", "software"],
         glyph: Glyph::Box,
-        action: hayato(&[Arg::Lit("menu"), Arg::Lit("software")]),
+        action: hayato(&[
+            Arg::Lit("menu"),
+            Arg::Lit("software"),
+            Arg::Lit("--tab"),
+            Arg::Lit("updates"),
+        ]),
     },
     DeepLink {
         key: "software:packages",
@@ -695,7 +705,12 @@ pub const HUB_TABS: &[DeepLink] = &[
         home: "Software",
         keywords: &["pkg", "packages", "apt", "hayato-pkg"],
         glyph: Glyph::Box,
-        action: hayato(&[Arg::Lit("menu"), Arg::Lit("pkg")]),
+        action: hayato(&[
+            Arg::Lit("menu"),
+            Arg::Lit("software"),
+            Arg::Lit("--tab"),
+            Arg::Lit("packages"),
+        ]),
     },
     DeepLink {
         key: "software:cleanup",
@@ -703,7 +718,12 @@ pub const HUB_TABS: &[DeepLink] = &[
         home: "Software",
         keywords: &["clean", "cleanup", "free space", "software"],
         glyph: Glyph::Trash,
-        action: session("hayato-clean"),
+        action: hayato(&[
+            Arg::Lit("menu"),
+            Arg::Lit("software"),
+            Arg::Lit("--tab"),
+            Arg::Lit("cleanup"),
+        ]),
     },
     // Help hub
     DeepLink {

@@ -663,6 +663,13 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
     offline Qwen3.5-0.8B model (`Local model`) behind one `AgentsTab` enum
     (`Ctrl+1..3`, `Ctrl+PgDn/PgUp`, `F23`, clickable pills) while preserving
     `--default`, `--env`, and `--new` CLI flags (`tests/agents_hub.rs`, `07-agents.md`).
+42. **Software absorbs Packages as its 5th tab**: `SoftwareScreen`
+    (`hayato menu software [--tab discover|installed|updates|cleanup|packages]`)
+    embeds `PkgScreen` directly as `Tab::Packages` (`Ctrl+1..5`, `Ctrl+PgDn/PgUp`,
+    `F23`, clickable pills). `hayato menu pkg` (`hayato-pkg`) opens Software
+    directly on `Tab::Packages` (`software::menu_pkg_alias`), preserving the
+    alias while removing the standalone modal hop (`tests/software_hub.rs`,
+    `05-system.md`).
 
 ## Developer Profile Export
 - `hayato-profile export --include-home` streams the whole home through tar. The single
