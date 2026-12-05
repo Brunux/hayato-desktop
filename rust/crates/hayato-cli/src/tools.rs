@@ -500,7 +500,12 @@ pub const HUB_TABS: &[DeepLink] = &[
         home: "Files",
         keywords: &["files", "hayato-files", "folders", "preview"],
         glyph: Glyph::Folder,
-        action: session("hayato-files"),
+        action: hayato(&[
+            Arg::Lit("menu"),
+            Arg::Lit("files"),
+            Arg::Lit("--tab"),
+            Arg::Lit("browse"),
+        ]),
     },
     DeepLink {
         key: "files:find",
@@ -508,7 +513,12 @@ pub const HUB_TABS: &[DeepLink] = &[
         home: "Files",
         keywords: &["find", "hayato-find", "search files", "fd"],
         glyph: Glyph::Search,
-        action: hayato(&[Arg::Lit("menu"), Arg::Lit("find")]),
+        action: hayato(&[
+            Arg::Lit("menu"),
+            Arg::Lit("files"),
+            Arg::Lit("--tab"),
+            Arg::Lit("find"),
+        ]),
     },
     DeepLink {
         key: "files:contents",
@@ -516,7 +526,12 @@ pub const HUB_TABS: &[DeepLink] = &[
         home: "Files",
         keywords: &["grep", "hayato-grep", "ripgrep", "search inside files"],
         glyph: Glyph::Search,
-        action: hayato(&[Arg::Lit("menu"), Arg::Lit("grep")]),
+        action: hayato(&[
+            Arg::Lit("menu"),
+            Arg::Lit("files"),
+            Arg::Lit("--tab"),
+            Arg::Lit("contents"),
+        ]),
     },
     DeepLink {
         key: "files:places",
@@ -524,7 +539,12 @@ pub const HUB_TABS: &[DeepLink] = &[
         home: "Files",
         keywords: &["places", "eject", "drives", "usb", "sd", "hayato-places"],
         glyph: Glyph::Disk,
-        action: session("hayato-places"),
+        action: hayato(&[
+            Arg::Lit("menu"),
+            Arg::Lit("files"),
+            Arg::Lit("--tab"),
+            Arg::Lit("places"),
+        ]),
     },
     // Capture hub
     DeepLink {

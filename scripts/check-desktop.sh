@@ -1931,6 +1931,11 @@ if hayato share --tab phone --rows 2>/dev/null | grep -q '^phone	Overview'; then
 else
 	fail "hayato share --tab phone --rows did not list phone Overview (R25)"
 fi
+if hayato menu files --tab places --rows 2>/dev/null | grep -q '^places	Mounted drives'; then
+	ok "Files hub exposes headless --tab places --rows"
+else
+	fail "hayato menu files --tab places --rows did not list places Mounted drives (R26)"
+fi
 
 # A root-menu row cannot lack an action any more - it is an enum in the table
 # (spec 007), and a test refuses one without a program - but the program it

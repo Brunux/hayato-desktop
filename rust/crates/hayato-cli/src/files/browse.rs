@@ -69,6 +69,7 @@ pub enum Mode {
     Search,
 }
 
+#[derive(Clone)]
 pub struct Setup {
     pub dir: PathBuf,
     pub mode: Mode,

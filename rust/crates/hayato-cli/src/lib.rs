@@ -504,6 +504,15 @@ fn query(resolved: &Resolved) -> Option<i32> {
             system::clean::dry_run();
             Some(EXIT_OK)
         }
+        ("menu files", _) if resolved.args.iter().any(|a| a == "--rows" || a == "rows") => {
+            let tab =
+                files::hub::parse_tab_arg(&resolved.args).unwrap_or(files::hub::FilesTab::Browse);
+            let mut out = io::stdout();
+            for label in files::hub::rows(tab) {
+                let _ = writeln!(out, "{}\t{label}", tab.slug());
+            }
+            Some(EXIT_OK)
+        }
         ("menu places", ["--rows"] | ["rows"]) => {
             let mut out = io::stdout();
             for (key, label, target) in system::places::rows() {
@@ -1063,7 +1072,7 @@ pub(crate) fn run_screen(
         .map_err(|error| Failure::new("the terminal stopped answering", error.to_string()))
 }
 
-/// `hayato menu files [--hidden] [--search] [DIR]` (`hayato-files`).
+/// `hayato menu files [--tab browse|find|contents|places] [--hidden] [--search] [DIR]` (`hayato-files`).
 fn files_menu(
     resolved: &Resolved,
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
@@ -1071,16 +1080,40 @@ fn files_menu(
 ) -> Result<i32, Failure> {
     let (home, state) = file_paths()?;
     let (mut hidden, mut search, mut dir) = (false, false, None);
+    let mut tab = files::hub::parse_tab_arg(&resolved.args).unwrap_or(files::hub::FilesTab::Browse);
     let mut words = resolved.args.iter();
     while let Some(word) = words.next() {
         match word.as_str() {
             "--hidden" => hidden = true,
             "--search" => search = true,
+            "--tab" => {
+                let Some(val) = words.next() else {
+                    return Err(Failure::new(
+                        "`--tab` needs a tab name",
+                        "try: hayato menu files --tab browse|find|contents|places",
+                    ));
+                };
+                tab = files::hub::FilesTab::from_slug(val).ok_or_else(|| {
+                    Failure::new(
+                        format!("unknown Files tab `{val}`"),
+                        "try: hayato menu files --tab browse|find|contents|places",
+                    )
+                })?;
+            }
+            arg if arg.starts_with("--tab=") => {
+                let val = &arg[6..];
+                tab = files::hub::FilesTab::from_slug(val).ok_or_else(|| {
+                    Failure::new(
+                        format!("unknown Files tab `{val}`"),
+                        "try: hayato menu files --tab browse|find|contents|places",
+                    )
+                })?;
+            }
             "--" => dir = words.next(),
             flag if flag.starts_with('-') => {
                 return Err(Failure::new(
                     format!("`{flag}` is not something this list knows"),
-                    "try: hayato menu files [--hidden] [--search] [DIR]",
+                    "try: hayato menu files [--tab browse|find|contents|places] [--hidden] [--search] [DIR]",
                 ));
             }
             _ => dir = Some(word),
@@ -1100,22 +1133,115 @@ fn files_menu(
     if mode == files::browse::Mode::Browse {
         files::browse::remember(&memory, &start);
     }
+    let path_var = std::env::var("PATH").unwrap_or_default();
     let setup = files::browse::Setup {
-        dir: start,
+        dir: start.clone(),
         mode,
         hidden,
         home: home.clone(),
         memory,
-        path_var: std::env::var("PATH").unwrap_or_default(),
+        path_var: path_var.clone(),
     };
-    let mut screen =
-        files::browse::FilesScreen::new(setup, Some(files::preview::Previewer::for_session(&home)));
-    let code = run_screen(terminal, design, "Files", &mut screen)?;
-    Ok(files::finish(
-        screen.chosen.take(),
-        code,
-        &home.display().to_string(),
-    ))
+    let mut screen = files::hub::FilesHubScreen::new(
+        tab,
+        setup,
+        given.unwrap_or_else(|| home.clone()),
+        None,
+        home.clone(),
+        path_var,
+    );
+    loop {
+        let code = run_screen(terminal, design, "Files", &mut screen)?;
+        if code != 0 {
+            return Ok(code);
+        }
+        if let Some(place_key) = screen.take_place_choice() {
+            match place_key.as_str() {
+                "action:eject" => {
+                    let mut eject = system::places::EjectScreen::new();
+                    let _ = run_screen(terminal, design, "Eject Drives", &mut eject)?;
+                    screen.refresh_places(None);
+                    continue;
+                }
+                k if k.starts_with("eject:") => {
+                    let mp = &k[6..];
+                    let note = if let Some(drive) = system::places::mounted_drives()
+                        .into_iter()
+                        .find(|d| d.mountpoint == mp)
+                    {
+                        match system::places::unmount_drive(&drive) {
+                            Ok(msg) | Err(msg) => msg,
+                        }
+                    } else {
+                        format!("{mp} is not a removable drive")
+                    };
+                    screen.refresh_places(Some(note));
+                    continue;
+                }
+                "action:swap" => {
+                    let res = system::swap::menu(terminal, design)?;
+                    if res == hayato_ui::app::exit::ESCAPE {
+                        screen.refresh_places(None);
+                        continue;
+                    }
+                    return Ok(res);
+                }
+                "action:format" => {
+                    let res = system::format::menu(terminal, design)?;
+                    if res == hayato_ui::app::exit::ESCAPE {
+                        screen.refresh_places(None);
+                        continue;
+                    }
+                    return Ok(res);
+                }
+                k if k.starts_with("term:") => {
+                    let path = &k[5..];
+                    let escaped = path.replace('\'', "'\\''");
+                    system::spawn_detached(&format!("exec foot --working-directory '{escaped}'"));
+                    return Ok(0);
+                }
+                k if k.starts_with("open:") => {
+                    let path = std::path::PathBuf::from(&k[5..]);
+                    screen.open_dir_in_browse(path);
+                    continue;
+                }
+                k if k.starts_with("mount:") => {
+                    let dev = &k[6..];
+                    let out = std::process::Command::new("udisksctl")
+                        .args(["mount", "-b", dev])
+                        .output();
+                    match out {
+                        Ok(res) if res.status.success() => {
+                            let text = String::from_utf8_lossy(&res.stdout);
+                            if let Some(pos) = text.rfind(" at ") {
+                                let mp = text[pos + 4..].trim().trim_end_matches('.');
+                                screen.open_dir_in_browse(std::path::PathBuf::from(mp));
+                                continue;
+                            }
+                            screen.refresh_places(Some(format!("Mounted {dev}")));
+                            continue;
+                        }
+                        Ok(res) => {
+                            let err = String::from_utf8_lossy(&res.stderr);
+                            screen.refresh_places(Some(format!(
+                                "Could not mount {dev}: {}",
+                                err.trim()
+                            )));
+                            continue;
+                        }
+                        Err(e) => {
+                            screen.refresh_places(Some(format!("Could not mount {dev}: {e}")));
+                            continue;
+                        }
+                    }
+                }
+                _ => return Ok(0),
+            }
+        }
+        let chosen = screen.take_chosen();
+        drop(screen);
+        return Ok(files::finish(chosen, code, &home.display().to_string()));
+    }
 }
 
 /// `hayato menu find [DIR]` (`hayato-find`, Search+Shift).

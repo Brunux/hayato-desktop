@@ -1,10 +1,16 @@
-# The Files window
+# Files & Filer
 
-**Hayato Files** (`hayato-filer`) is the native GTK4 file browser of the session,
-bound to **`Alt+Shift+F`**. It is the windowed companion of the terminal
-list (`hayato menu files`, the old `hayato-files`): the list is one folder with a
-preview beside it, and this is a Finder / elementary OS window with a sidebar,
-tabs, a grid or a list, and drag-and-drop.
+Hayato ships two complementary file tools:
+
+* **Files** (`hayato menu files`, bound to **`Alt+F`**) — the terminal **Files hub**
+  with four tabs switched by **`Ctrl+1` … `Ctrl+4`**, **`Ctrl+PgDn` / `Ctrl+PgUp`**,
+  gamepad **`F23`**, or clicking a tab pill:
+  1. **Browse** (`hayato menu files --tab browse [DIR]`) — folder list with live preview and file actions.
+  2. **Find** (`hayato menu files --tab find`, alias `hayato menu find`) — live filename search (`fd`).
+  3. **Contents** (`hayato menu files --tab contents`, alias `hayato menu grep`) — live text search inside files (`rg`).
+  4. **Places** (`hayato menu files --tab places`, alias `hayato menu places`) — XDG folders, mounted drives, Eject, Swap, and Format Drive.
+* **Filer** (`hayato-filer`, bound to **`Alt+Shift+F`**) — the native GTK4 graphical
+  file browser with sidebar, tabs, grid/list views, Quick Look, Shelf, and drag-and-drop.
 
 It reads the filesystem directly (no index, no daemon), draws its icons from the
 session's Font Awesome alphabet, and follows the live theme like every other

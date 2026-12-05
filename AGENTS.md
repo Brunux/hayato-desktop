@@ -630,6 +630,15 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
     leaving `Send`, `Receive`, or an idle `Phone` tab (`ConnectScreen::is_session_live`
     keeps an active transfer/pairing alive until completion or close;
     `tests/share_hub.rs`, `12-share.md`).
+38. **Files hub owns Browse, Find, Contents, and Places**: `FilesHubScreen`
+    (`hayato menu files [--tab browse|find|contents|places]`) unifies
+    `FilesScreen` (`Browse`), `FindScreen` (`Find`), `GrepScreen` (`Contents`),
+    and `PlacesScreen` (`Places`, including Eject/Swap/Format actions and
+    opening a mounted drive directly in `Browse`) behind one `FilesTab` enum
+    (`Ctrl+1..4`, `Ctrl+PgDn/PgUp`, `F23`, clickable pills). Leaving `Find` or
+    `Contents` drops its background `fd`/`rg` walker cleanly. Standalone
+    aliases (`menu find`, `menu grep`, `menu places`) remain valid; `Filer`
+    (`hayato-filer`) remains the GTK4 companion (`tests/files_hub.rs`, `10-files.md`).
 
 ## Developer Profile Export
 - `hayato-profile export --include-home` streams the whole home through tar. The single
