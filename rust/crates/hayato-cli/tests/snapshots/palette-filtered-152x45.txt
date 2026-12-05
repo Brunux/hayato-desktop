@@ -1,4 +1,4 @@
-Hayato · All tools                                                                                                                           24 matches
+Hayato · All tools                                                                                                                           25 matches
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ╭ All tools ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │  theme                                                                                                                                              │
@@ -21,13 +21,13 @@ Hayato · All tools                                                             
 │     Theme: Hackerman  Settings › Appearance                                                                                                 theme   │
 │     Theme: Lumon  Settings › Appearance                                                                                                     theme   │
 │     Theme: Matte Black  Settings › Appearance                                                                                               theme   │
+│     Theme: Obsidian  Settings › Appearance                                                                                                  theme   │
 │     Theme: Omacon  Settings › Appearance                                                                                                    theme   │
 │     Theme: Catppuccin Latte  Settings › Appearance                                                                                          theme   │
 │     Theme: Flexoki Light  Settings › Appearance                                                                                             theme   │
 │     Next preset  Settings › Appearance                                                                                                   settings   │
 │     Next wallpaper  System                                                                                                                 system   │
 │     Ask opencode: "theme"  AI · one question                                                                                                  ask   │
-│                                                                                                                                                      │
 │                                                                                                                                                      │
 │                                                                                                                                                      │
 │                                                                                                                                                      │
