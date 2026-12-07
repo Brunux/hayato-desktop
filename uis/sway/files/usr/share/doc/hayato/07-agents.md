@@ -33,24 +33,33 @@ agent runs in an empty private directory, Claude Code with no tools and no saved
 session, and nothing of it stays running afterwards. `02-menus.md` § *The root
 menu, the palette and Ask* has the details.
 
-**The console, one key away.** **Alt+grave** drops a terminal from the top of
-the screen - full width, 60% tall, no border - running Hayato's native **Local
-Agent Console** (`hayato agent-console --quake`, defaulting to **Qwen3.5-0.8B**
-with **Qwen3-1.7B** downloadable from `Ctrl+M`), or the configured external
-coding agent when one is explicitly set as default. The local console is a
-dual-pane Ratatui command deck with live SSE streaming over a managed local
-`llama-server` (pinned to big cores with `oom_score_adj=1000` so the kernel OOM
-killer never touches Swayfx; set `HAYATO_LLM_GPU=1` when `llama-vulkan` /
-`libvulkan_panfrost` is installed to offload to Mali-G57), in-process `hayato-mcp` desktop tools
-(intent-routed to keep the base prompt ~450 tokens), bounded workspace ops
-(`read_file`, `list_dir`, `grep_files`, plus `Confirm`-gated `shell_exec` and
-`write_file` where **Deny** is selected by default), built-in voice dictation
-(`Ctrl+D` records via PipeWire + Whisper directly into the composer), live
-`tok/s` & context gauge, model picker & downloader (`Ctrl+M`), tools drawer
-(`Ctrl+T`), rail toggle (`Ctrl+B`), copy (`Ctrl+Y`), clear (`Ctrl+L`), reload
-(`Ctrl+R`), and quit (`Ctrl+Q` to stop `llama-server` and reclaim RAM; `Esc`
-hides back to scratchpad). Pressing `Alt+grave` again hides it in Sway's
-scratchpad, so the agent keeps its session and scrollback. It is
+**The console, one key away.** **Alt+grave** drops a floating editorial sheet
+8 px below Waybar (12 px side margins, 2 px theme accent border, **Peek 60%**
+default or **Tall 88%** via `Ctrl+X` / `F11` / `/tall`, multi-monitor aware)
+running Hayato's native **Local Agent Console** (`hayato agent-console --quake`,
+defaulting to **Qwen3.5-0.8B** with **Qwen3-1.7B** downloadable from `Ctrl+M`).
+Quake defaults to Hayato's local harness even when external CLIs like `opencode`
+are installed; you can explicitly opt in to an external CLI or shell via
+**Agents → Console** or `hayato quake backend <local|shell|agent:name>`
+(persisted in `~/.config/hayato/quake.conf`). The local console is a dual-pane
+Ratatui command deck with an empty-state launchpad (`Ctrl+1`–`Ctrl+4` or click
+starter prompts), inline `/` slash-command suggestions (`Tab` autocomplete,
+`/model`, `/tools`, `/clear`, `/cwd`, `/copy`, `/tall`, `/peek`, `/quit`), live
+SSE streaming over a managed local `llama-server` (pinned to big cores with
+`oom_score_adj=1000` so the kernel OOM killer never touches Swayfx; set
+`HAYATO_LLM_GPU=1` when `llama-vulkan` / `libvulkan_panfrost` is installed to
+offload to Mali-G57), in-process `hayato-mcp` desktop tools (intent-routed to
+keep the base prompt ~450 tokens), bounded workspace ops (`read_file`,
+`list_dir`, `grep_files`, plus `Confirm`-gated `shell_exec` and `write_file`
+where **Deny** is selected by default), built-in voice dictation (`Ctrl+D`
+records via PipeWire + Whisper directly into the composer), live `tok/s` &
+context gauge, model picker & downloader (`Ctrl+M`), tools drawer (`Ctrl+T`),
+sheet height toggle (`Ctrl+X` / `F11`), rail toggle (`Ctrl+B`), copy (`Ctrl+Y`),
+clear (`Ctrl+L`), reload (`Ctrl+R`), and quit (`Ctrl+Q` or `/quit` to stop
+`llama-server` and reclaim RAM; `Esc` hides back to scratchpad while preserving
+background warmup or model downloads). Pressing `Alt+grave` again hides it in
+Sway's scratchpad (or pulls it to the focused monitor when invoked on another
+output), so the session and scrollback survive between toggles. It is
 `hayato-quake`, also reachable from **Agents → Console** and **Agents → Local
 model**. The scratchpad bag keeps its own keys, **Alt+minus** (show or hide the
 next window) and **Alt+Shift+minus** (send the focused window there), so a

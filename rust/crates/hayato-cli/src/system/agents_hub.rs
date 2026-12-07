@@ -142,6 +142,11 @@ impl SimpleActionTab {
         } else {
             quake::state().unwrap_or(ConsoleState::Absent).label()
         };
+        let cfg = if for_test {
+            quake::QuakeConfig::default()
+        } else {
+            quake::QuakeConfig::load()
+        };
         let default_name = if for_test {
             "Claude Code"
         } else {
@@ -151,21 +156,44 @@ impl SimpleActionTab {
         list.set_rows(vec![
             Row::new("Toggle Agent Console")
                 .glyph(Glyph::Terminal)
-                .detail(format!("Alt+` · currently {state_label}")),
-            Row::new("Launch default agent in terminal")
+                .detail(format!(
+                    "Alt+` · {} · {}",
+                    cfg.backend.display_label(),
+                    state_label
+                )),
+            Row::new("Toggle sheet height")
+                .glyph(Glyph::Display)
+                .detail(format!(
+                    "Currently {} (or ^X inside console)",
+                    cfg.height.label()
+                )),
+            Row::new("Switch console backend")
+                .glyph(Glyph::Sliders)
+                .detail(format!(
+                    "Active: {} · Enter cycles local / {} / shell",
+                    cfg.backend.display_label(),
+                    default_name
+                )),
+            Row::new("Launch default coding CLI")
                 .glyph(Glyph::People)
-                .detail(format!("Default: {default_name}")),
+                .detail(format!("Opens {default_name} in a terminal in ~/Work")),
             Row::new("Close console session")
                 .glyph(Glyph::Power)
                 .detail("Ends the scratchpad hayato-quake window"),
         ]);
         Self {
             list,
-            actions: vec!["console:toggle", "console:default", "console:close"],
+            actions: vec![
+                "console:toggle",
+                "console:height",
+                "console:backend",
+                "console:default",
+                "console:close",
+            ],
             title: "Agent Console",
             header: Header::new("Hayato")
                 .subtitle("Agents \u{00b7} Console")
-                .status(format!("Console: {state_label}")),
+                .status(format!("Console: {state_label} · {}", cfg.height.label())),
             keybar: vec![KeyHint::new("Enter", "run"), KeyHint::new("Esc", "close")],
             rows_height: Cell::new(10),
             chosen: None,
@@ -627,6 +655,33 @@ pub fn menu(
                 "console:toggle" => {
                     let _ = quake::toggle();
                     return Ok(0);
+                }
+                "console:height" => {
+                    initial = AgentsTab::Console;
+                    banner = match quake::apply_height(None) {
+                        Ok(h) => Some(format!("Quake sheet height set to {}", h.label())),
+                        Err(e) => Some(format!("Failed to update height: {e}")),
+                    };
+                    continue;
+                }
+                "console:backend" => {
+                    initial = AgentsTab::Console;
+                    let mut cfg = quake::QuakeConfig::load();
+                    cfg.backend = match &cfg.backend {
+                        quake::QuakeBackend::Local => get_default_agent()
+                            .map(|a| quake::QuakeBackend::Agent(a.binary.to_string()))
+                            .unwrap_or(quake::QuakeBackend::Shell),
+                        quake::QuakeBackend::Agent(_) => quake::QuakeBackend::Shell,
+                        quake::QuakeBackend::Shell => quake::QuakeBackend::Local,
+                    };
+                    banner = match cfg.save() {
+                        Ok(()) => Some(format!(
+                            "Quake backend set to {} (close session to apply)",
+                            cfg.backend.display_label()
+                        )),
+                        Err(e) => Some(format!("Failed to save backend: {e}")),
+                    };
+                    continue;
                 }
                 "console:default" => {
                     if let Some(agent) = get_default_agent() {

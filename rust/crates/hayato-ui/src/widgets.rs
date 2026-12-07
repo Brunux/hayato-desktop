@@ -249,13 +249,15 @@ pub fn draw_keybar(buf: &mut Buffer, area: Rect, design: &Design, hints: &[KeyHi
         .fold(0u16, |sum, hint| sum.saturating_add(width(hint)))
         .saturating_add(3 * hints.len().saturating_sub(1) as u16);
     // When the bar overflows, the last hint is the way out and keeps its place
-    // on the right; the middle falls to an ellipsis. A label is never cut.
+    // on the right; the middle falls to an ellipsis with at least 3 columns of
+    // breathing room so a label never touches the pinned exit hint.
     let reserve = hints
         .last()
         .filter(|_| hints.len() > 1 && area.x + 1 + total > area.right())
         .map(width)
         .filter(|width| width + 2 <= area.width);
-    let limit = reserve.map_or(area.right(), |width| area.right().saturating_sub(width + 1));
+    let exit_x = reserve.map(|width| area.right().saturating_sub(width + 1));
+    let limit = exit_x.map_or(area.right(), |ex| ex.saturating_sub(3));
     let mut x = area.x + 1;
     for (index, hint) in hints.iter().enumerate() {
         if reserve.is_some() && index == hints.len() - 1 {
@@ -263,22 +265,15 @@ pub fn draw_keybar(buf: &mut Buffer, area: Rect, design: &Design, hints: &[KeyHi
         }
         let hint_width = width(hint);
         if x + hint_width > limit {
-            if limit.saturating_sub(x) >= 2 {
+            if exit_x.unwrap_or(area.right()).saturating_sub(x) >= 2 {
                 put(buf, x, area.y, "\u{2026}", 1, design.style(TextStyle::Dim));
             }
             break;
         }
-        x = draw(buf, area.right(), x, area.y, hint, design);
+        x = draw(buf, exit_x.unwrap_or(area.right()), x, area.y, hint, design);
     }
-    if let (Some(last), Some(width)) = (hints.last(), reserve) {
-        draw(
-            buf,
-            area.right(),
-            area.right().saturating_sub(width + 1),
-            area.y,
-            last,
-            design,
-        );
+    if let (Some(last), Some(ex)) = (hints.last(), exit_x) {
+        draw(buf, area.right(), ex, area.y, last, design);
     }
 }
 
@@ -4180,6 +4175,38 @@ mod tests {
         assert_eq!(
             strip.hit(area, expected.chars().count() as u16 - 1, 0),
             Some("scan")
+        );
+    }
+
+    #[test]
+    fn keybar_overflow_leaves_breathing_room_before_exit_hint() {
+        let design = Design::solarized();
+        let hints = [
+            KeyHint::new("^D", "dictate"),
+            KeyHint::new("^M", "model"),
+            KeyHint::new("^T", "tools"),
+            KeyHint::new("^B", "rail"),
+            KeyHint::new("^Y", "copy"),
+            KeyHint::new("^L", "clear"),
+            KeyHint::new("Esc", "hide"),
+        ];
+        let area = Rect::new(0, 0, 80, 1);
+        let mut buf = Buffer::empty(area);
+        draw_keybar(&mut buf, area, &design, &hints);
+        let line: String = (0..80)
+            .map(|x| buf.cell((x, 0)).unwrap().symbol().to_string())
+            .collect();
+        assert!(
+            line.contains("[Esc]  hide"),
+            "exit hint must stay pinned on the right: {line:?}"
+        );
+        assert!(
+            !line.contains("copy[Esc]"),
+            "previous hint must never touch [Esc]: {line:?}"
+        );
+        assert!(
+            line.contains('\u{2026}'),
+            "overflowing keybar should show ellipsis: {line:?}"
         );
     }
 }

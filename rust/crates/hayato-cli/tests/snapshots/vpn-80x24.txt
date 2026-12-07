@@ -21,4 +21,4 @@ Hayato · VPN                                     1 active · WireGuard & OpenVP
 │ ──────────────────────────────────────────────────────────────────────────── │
 │  work-wg · wg0 · 203.0.113.10:51820 · autoconnect on                         │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- [Enter]  toggle   [n]  new   [e]  edit   [i]  import   [v]  paste [Esc]  close 
+ [Enter]  toggle   [n]  new   [e]  edit   [i]  import   …          [Esc]  close 

@@ -1,7 +1,7 @@
-Hayato · Agent Console                 Qwen3.5-0.8B · local · /home/brunux/Work 
+Hayato · Agent Console                        ● ready · 60% · /home/brunux/Work 
 ────────────────────────────────────────────────────────────────────────────────
 ╭ Transcript ──────────────────────────────────────────────────────────────────╮
-│ you  check memory and tell me which theme is active                          │
+│ you   check memory and tell me which theme is active                         │
 │                                                                              │
 │   ✓ desktop_status  read · mcp · 12 ms  [▸]                                  │
 │     ram 1.4 / 3.8 GiB (37%) · swap 0% · bat 82% · theme: obsidian            │
@@ -17,8 +17,8 @@ Hayato · Agent Console                 Qwen3.5-0.8B · local · /home/brunux/Wo
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- Qwen3.5-0.8B · 18.4 t/s · ctx 29% (1.2k/4k) · mcp:18 · /home/brunux/Work       
+ Qwen3.5-0.8B ▾ │ 18.4 t/s · ctx 29% (1.2k/4k) │ tools:23 │ [60%]               
 ╭ Ask or command (/ for commands) ─────────────────────────────────────────────╮
 │ ▍Ask Qwen3.5-0.8B anything, or run a desktop tool…                           │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- [^D]  dictate   [^M]  model   [^T]  tools   [^B]  rail   [^Y]  copy[Esc]  hide 
+ [^D]  dictate   [^M]  model   [^T]  tools   [^X]  tall   …         [Esc]  hide 

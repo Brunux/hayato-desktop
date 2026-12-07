@@ -16,7 +16,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
-use hayato_ui::widgets::{BRAILLE_SPINNER, draw_card, draw_card_with, draw_gauge, put, put_trunc};
+use hayato_ui::widgets::{
+    BRAILLE_SPINNER, draw_card, draw_card_with, draw_gauge, draw_scrollbar, put, put_trunc,
+};
 use hayato_ui::{
     App, BodyCtx, ColorRole, Design, Glyph, Header, Input, KeyHint, ListAction, ListState, Outcome,
     Row, Screen, TextStyle,
@@ -44,9 +46,40 @@ use tools::{
 
 const HIT_TOOL_CARD_BASE: usize = 10_000;
 const HIT_APPROVE_BASE: usize = 20_000;
+const HIT_STARTER_BASE: usize = 25_000;
+const HIT_UNAVAIL_BASE: usize = 26_000;
 const HIT_MODEL_BADGE: usize = 30_001;
 const HIT_TOOLS_BADGE: usize = 30_002;
 const HIT_COMPOSER: usize = 30_003;
+const HIT_HEIGHT_TOGGLE: usize = 30_004;
+const HIT_SCROLL_LATEST: usize = 30_005;
+
+const STARTER_PROMPTS: [(&str, &str); 4] = [
+    (
+        "Check RAM, battery, and active theme",
+        "desktop_status · read · mcp",
+    ),
+    (
+        "Summarize files in this workspace",
+        "list_dir · read · local",
+    ),
+    ("List available desktop themes", "theme_list · read · mcp"),
+    (
+        "Check disk usage in workspace",
+        "shell_exec · confirm · local",
+    ),
+];
+
+const SLASH_COMMANDS: [(&str, &str); 8] = [
+    ("/model", "switch or fetch model"),
+    ("/tools", "inspect MCP & workspace tools"),
+    ("/clear", "new session"),
+    ("/cwd", "change directory"),
+    ("/copy", "copy last reply"),
+    ("/tall", "expand sheet to 88%"),
+    ("/peek", "return sheet to 60%"),
+    ("/quit", "stop engine & exit"),
+];
 
 const MAX_TOOL_RETRIES: u8 = 2;
 
@@ -126,6 +159,9 @@ pub enum TranscriptItem {
 #[derive(Clone, Debug)]
 struct CachedLine {
     text: String,
+    /// Optional byte length of a leading speaker tag (`you `, `qwen`) styled
+    /// in bold accent while the remainder renders uniformly in `TextStyle::Body`.
+    prefix_len: u8,
     kind: LineKind,
     /// Optional tool card index for mouse click expand/collapse.
     tool_idx: Option<usize>,
@@ -148,11 +184,19 @@ enum LineKind {
 pub enum Phase {
     Booting {
         detail: String,
+        started_at: Instant,
+    },
+    FetchingModel {
+        slug: String,
+        display_name: String,
+        approx_mb: u64,
+        started_at: Instant,
     },
     Unavailable {
         summary: String,
         detail: String,
         can_fetch: bool,
+        selected_action: usize,
     },
     Ready {
         focus: ReadyFocus,
@@ -199,6 +243,7 @@ impl Phase {
     pub const fn slug(&self) -> &'static str {
         match self {
             Self::Booting { .. } => "booting",
+            Self::FetchingModel { .. } => "fetching_model",
             Self::Unavailable { .. } => "unavailable",
             Self::Ready { .. } => "ready",
             Self::Streaming { .. } => "streaming",
@@ -247,6 +292,8 @@ pub struct AgentConsoleScreen {
     prompt_history: Vec<String>,
     history_cursor: Option<usize>,
     show_rail: bool,
+    sheet_tall: bool,
+    wide_keybar: bool,
     last_tok_per_sec: f32,
     last_ttft_ms: Option<u32>,
     used_tokens: u32,
@@ -274,6 +321,8 @@ impl AgentConsoleScreen {
         let active_model = models.first().cloned();
         let ctx_tokens = active_model.as_ref().map_or(4096, |m| m.ctx_tokens);
         let base_tokens = estimate_base_tokens(SYSTEM_PROMPT, &openai_tools_for_prompt(""));
+        let sheet_tall =
+            quake_mode && quake::QuakeConfig::load().height == quake::SheetHeight::Tall;
         let mut screen = Self {
             quake_mode,
             cwd,
@@ -300,6 +349,8 @@ impl AgentConsoleScreen {
             prompt_history: Vec::new(),
             history_cursor: None,
             show_rail: true,
+            sheet_tall,
+            wide_keybar: true,
             last_tok_per_sec: 0.0,
             last_ttft_ms: None,
             used_tokens: base_tokens,
@@ -309,6 +360,7 @@ impl AgentConsoleScreen {
             status_toast: None,
             phase: Phase::Booting {
                 detail: "Starting local inference engine…".into(),
+                started_at: Instant::now(),
             },
             header: Header::new("Hayato").subtitle("Agent Console"),
             keybar: Vec::new(),
@@ -373,6 +425,8 @@ impl AgentConsoleScreen {
             prompt_history: Vec::new(),
             history_cursor: None,
             show_rail: true,
+            sheet_tall: false,
+            wide_keybar: true,
             last_tok_per_sec: 18.4,
             last_ttft_ms: Some(310),
             used_tokens: 1180,
@@ -410,6 +464,7 @@ impl AgentConsoleScreen {
                 summary: "Qwen3.5-0.8B (default model) is not downloaded yet".into(),
                 detail: "Press Enter to download Qwen3.5-0.8B Q4_K_M (517 MB, SHA256 verified), or press ^M to choose another model (e.g. Qwen3-1.7B).".into(),
                 can_fetch: true,
+                selected_action: 0,
             };
             self.sync_chrome();
             return;
@@ -429,6 +484,7 @@ impl AgentConsoleScreen {
         self.boot_abort = Some(abort);
         self.phase = Phase::Booting {
             detail: format!("Starting llama-server ({label}) on 4 big cores…"),
+            started_at: Instant::now(),
         };
         self.sync_chrome();
     }
@@ -454,80 +510,84 @@ impl AgentConsoleScreen {
             .unwrap_or_else(|| "no model".into())
     }
 
-    fn sync_chrome(&mut self) {
-        let model = self.model_label();
-        let cwd = self.display_cwd();
-        let status = match &self.phase {
-            Phase::Booting { .. } => format!("starting · {model}"),
-            Phase::Unavailable { .. } => "local model unavailable".into(),
-            Phase::Ready { .. } => format!("{model} · local · {cwd}"),
-            Phase::Streaming { .. } => {
-                let spin = BRAILLE_SPINNER[self.spinner_tick % BRAILLE_SPINNER.len()];
-                if self.last_tok_per_sec > 0.1 {
-                    format!(
-                        "{spin} streaming · {:.1} tok/s · {model}",
-                        self.last_tok_per_sec
-                    )
-                } else {
-                    format!("{spin} streaming · {model}")
-                }
-            }
-            Phase::RunningTool { call, attempt, .. } => {
-                let spin = BRAILLE_SPINNER[self.spinner_tick % BRAILLE_SPINNER.len()];
-                if *attempt > 1 {
-                    format!(
-                        "{spin} retrying {attempt}/{MAX_TOOL_RETRIES} · {}",
-                        call.name
-                    )
-                } else {
-                    format!("{spin} running {} · {model}", call.name)
-                }
-            }
-            Phase::ApproveTool { .. } => format!("approval required · {model} · {cwd}"),
-            Phase::ModelPicker { .. } => "select or download local model".into(),
-            Phase::ToolsDrawer { .. } => "MCP & workspace tools".into(),
-            Phase::Dictating { started_at, .. } => {
-                format!(
-                    "● recording voice ({:.1} s)",
-                    started_at.elapsed().as_secs_f32()
-                )
-            }
-            Phase::Transcribing { .. } => {
-                let spin = BRAILLE_SPINNER[self.spinner_tick % BRAILLE_SPINNER.len()];
-                format!("{spin} transcribing speech…")
-            }
-        };
-        self.header = Header::new("Hayato")
-            .subtitle("Agent Console")
-            .status(status);
+    fn sheet_pct(&self) -> u32 {
+        if self.sheet_tall {
+            quake::TALL_HEIGHT_PERCENT
+        } else {
+            quake::HEIGHT_PERCENT
+        }
+    }
 
+    fn toggle_sheet_height(&mut self, target: Option<quake::SheetHeight>) {
+        if !self.quake_mode {
+            return;
+        }
+        let next = target.unwrap_or(if self.sheet_tall {
+            quake::SheetHeight::Peek
+        } else {
+            quake::SheetHeight::Tall
+        });
+        self.sheet_tall = next == quake::SheetHeight::Tall;
+        if !self.snapshot_mode {
+            let _ = quake::apply_height(Some(next));
+        }
+        self.status_toast = Some(format!("Quake sheet: {}", next.label()));
+        self.sync_chrome();
+    }
+
+    fn sync_keybar(&mut self) {
         let way_out = if self.quake_mode { "hide" } else { "close" };
+        let sheet_verb = if self.sheet_tall { "peek" } else { "tall" };
         self.keybar = match &self.phase {
-            Phase::Booting { .. } => vec![KeyHint::new("Esc", way_out)],
-            Phase::Unavailable { .. } => vec![
-                KeyHint::new("Enter", "download 0.8B"),
-                KeyHint::new("^M", "model"),
-                KeyHint::new("^R", "reload"),
-                KeyHint::new("^Q", "quit"),
-                KeyHint::new("Esc", way_out),
-            ],
-            Phase::Ready { .. } => vec![
-                KeyHint::new("^D", "dictate"),
-                KeyHint::new("^M", "model"),
-                KeyHint::new("^T", "tools"),
-                KeyHint::new("^B", "rail"),
-                KeyHint::new("^Y", "copy"),
-                KeyHint::new("^L", "clear"),
-                KeyHint::new("^R", "reload"),
-                KeyHint::new("^Q", "quit"),
-                KeyHint::new("Esc", way_out),
-            ],
-            Phase::Streaming { .. } | Phase::RunningTool { .. } => vec![
-                KeyHint::new("^C", "stop"),
-                KeyHint::new("^B", "rail"),
-                KeyHint::new("↑↓", "scroll"),
-                KeyHint::new("Esc", "stop"),
-            ],
+            Phase::Booting { .. } => vec![KeyHint::new("^C", "stop"), KeyHint::new("Esc", way_out)],
+            Phase::FetchingModel { .. } => {
+                vec![KeyHint::new("^C", "cancel"), KeyHint::new("Esc", way_out)]
+            }
+            Phase::Unavailable { can_fetch, .. } => {
+                let mut hints = Vec::new();
+                if *can_fetch {
+                    hints.push(KeyHint::new("Enter", "download 0.8B"));
+                } else {
+                    hints.push(KeyHint::new("Enter", "run"));
+                }
+                hints.push(KeyHint::new("^M", "model"));
+                hints.push(KeyHint::new("^R", "reload"));
+                hints.push(KeyHint::new("^Q", "quit"));
+                hints.push(KeyHint::new("Esc", way_out));
+                hints
+            }
+            Phase::Ready { .. } => {
+                let mut hints = vec![
+                    KeyHint::new("^D", "dictate"),
+                    KeyHint::new("^M", "model"),
+                    KeyHint::new("^T", "tools"),
+                ];
+                if self.quake_mode {
+                    hints.push(KeyHint::new("^X", sheet_verb));
+                }
+                if self.wide_keybar {
+                    hints.push(KeyHint::new("^B", "rail"));
+                }
+                hints.extend([
+                    KeyHint::new("^Y", "copy"),
+                    KeyHint::new("^L", "clear"),
+                    KeyHint::new("^R", "reload"),
+                    KeyHint::new("^Q", "quit"),
+                    KeyHint::new("Esc", way_out),
+                ]);
+                hints
+            }
+            Phase::Streaming { .. } | Phase::RunningTool { .. } => {
+                let mut hints = vec![KeyHint::new("^C", "stop")];
+                if self.quake_mode {
+                    hints.push(KeyHint::new("^X", sheet_verb));
+                }
+                if self.wide_keybar {
+                    hints.push(KeyHint::new("^B", "rail"));
+                }
+                hints.extend([KeyHint::new("↑↓", "scroll"), KeyHint::new("Esc", "stop")]);
+                hints
+            }
             Phase::Dictating { .. } => vec![
                 KeyHint::new("Enter", "transcribe"),
                 KeyHint::new("^D", "transcribe"),
@@ -552,16 +612,90 @@ impl AgentConsoleScreen {
         };
     }
 
+    fn sync_chrome(&mut self) {
+        let model = self.model_label();
+        let cwd = self.display_cwd();
+        let pct = self.sheet_pct();
+        let status = match &self.phase {
+            Phase::Booting { started_at, .. } => {
+                let spin = BRAILLE_SPINNER[self.spinner_tick % BRAILLE_SPINNER.len()];
+                format!(
+                    "{spin} starting · {model} ({}s)",
+                    started_at.elapsed().as_secs()
+                )
+            }
+            Phase::FetchingModel {
+                display_name,
+                started_at,
+                ..
+            } => {
+                let spin = BRAILLE_SPINNER[self.spinner_tick % BRAILLE_SPINNER.len()];
+                format!(
+                    "{spin} downloading {display_name} ({}s)",
+                    started_at.elapsed().as_secs()
+                )
+            }
+            Phase::Unavailable { .. } => "local model setup".into(),
+            Phase::Ready { .. } => {
+                if self.quake_mode {
+                    format!("\u{25cf} ready · {pct}% · {cwd}")
+                } else {
+                    format!("\u{25cf} ready · {cwd}")
+                }
+            }
+            Phase::Streaming { .. } => {
+                let spin = BRAILLE_SPINNER[self.spinner_tick % BRAILLE_SPINNER.len()];
+                if self.last_tok_per_sec > 0.1 {
+                    format!("{spin} streaming · {:.1} t/s", self.last_tok_per_sec)
+                } else {
+                    format!("{spin} streaming · {model}")
+                }
+            }
+            Phase::RunningTool { call, attempt, .. } => {
+                let spin = BRAILLE_SPINNER[self.spinner_tick % BRAILLE_SPINNER.len()];
+                if *attempt > 1 {
+                    format!(
+                        "{spin} retrying {attempt}/{MAX_TOOL_RETRIES} · {}",
+                        call.name
+                    )
+                } else {
+                    format!("{spin} running {}", call.name)
+                }
+            }
+            Phase::ApproveTool { .. } => format!("approval required · {cwd}"),
+            Phase::ModelPicker { .. } => "select or download local model".into(),
+            Phase::ToolsDrawer { .. } => "MCP & workspace tools".into(),
+            Phase::Dictating { started_at, .. } => {
+                format!(
+                    "\u{25cf} recording voice ({:.1} s)",
+                    started_at.elapsed().as_secs_f32()
+                )
+            }
+            Phase::Transcribing { .. } => {
+                let spin = BRAILLE_SPINNER[self.spinner_tick % BRAILLE_SPINNER.len()];
+                format!("{spin} transcribing speech…")
+            }
+        };
+        self.header = Header::new("Hayato")
+            .subtitle("Agent Console")
+            .status(status);
+        self.sync_keybar();
+    }
+
     fn compute_layout(&self, area: Rect) -> LayoutBoxes {
         let wide = area.width >= DUAL_PANE_MIN_WIDTH && self.show_rail;
+        let slash_active =
+            matches!(self.phase, Phase::Ready { .. }) && self.input.text().starts_with('/');
         let bottom_h: u16 = match &self.phase {
             Phase::ApproveTool { .. } => 5.min(area.height),
             _ => 3.min(area.height),
         };
-        let strip_h: u16 = if wide || matches!(self.phase, Phase::ApproveTool { .. }) {
+        let strip_h: u16 = if matches!(self.phase, Phase::ApproveTool { .. }) {
             0
-        } else {
+        } else if !wide || slash_active {
             1
+        } else {
+            0
         };
         let top_h = area.height.saturating_sub(bottom_h + strip_h);
         let (transcript, rail) = if wide {
@@ -596,17 +730,9 @@ impl AgentConsoleScreen {
         self.cache_dirty = false;
 
         if self.transcript.is_empty() {
-            self.cached_lines.push(CachedLine {
-                text: "Ready. Ask Qwen anything or invoke Hayato desktop MCP & workspace tools."
-                    .into(),
-                kind: LineKind::Muted,
-                tool_idx: None,
-            });
-            self.cached_lines.push(CachedLine {
-                text: "Slash commands: /model  /tools  /clear  /cwd <path>  /copy  /quit".into(),
-                kind: LineKind::Muted,
-                tool_idx: None,
-            });
+            // Empty-state Launchpad is drawn directly in `draw()` so clickable
+            // starter prompt chips scale with `design.row_stride()` and register
+            // exact mouse/touch hit rects.
             return;
         }
 
@@ -616,13 +742,15 @@ impl AgentConsoleScreen {
                     for (li, line) in wrap_text(text, w.saturating_sub(6)).into_iter().enumerate() {
                         if li == 0 {
                             self.cached_lines.push(CachedLine {
-                                text: format!("you  {line}"),
+                                text: format!("you   {line}"),
+                                prefix_len: 6,
                                 kind: LineKind::UserHeader,
                                 tool_idx: None,
                             });
                         } else {
                             self.cached_lines.push(CachedLine {
-                                text: format!("     {line}"),
+                                text: format!("      {line}"),
+                                prefix_len: 0,
                                 kind: LineKind::Body,
                                 tool_idx: None,
                             });
@@ -630,6 +758,7 @@ impl AgentConsoleScreen {
                     }
                     self.cached_lines.push(CachedLine {
                         text: String::new(),
+                        prefix_len: 0,
                         kind: LineKind::Body,
                         tool_idx: None,
                     });
@@ -640,16 +769,18 @@ impl AgentConsoleScreen {
                     } else {
                         text.as_str()
                     };
-                    for (li, line) in wrap_text(body, w.saturating_sub(7)).into_iter().enumerate() {
+                    for (li, line) in wrap_text(body, w.saturating_sub(6)).into_iter().enumerate() {
                         if li == 0 {
                             self.cached_lines.push(CachedLine {
                                 text: format!("qwen  {line}"),
+                                prefix_len: 6,
                                 kind: LineKind::AssistantHeader,
                                 tool_idx: None,
                             });
                         } else {
                             self.cached_lines.push(CachedLine {
                                 text: format!("      {line}"),
+                                prefix_len: 0,
                                 kind: LineKind::Body,
                                 tool_idx: None,
                             });
@@ -657,6 +788,7 @@ impl AgentConsoleScreen {
                     }
                     self.cached_lines.push(CachedLine {
                         text: String::new(),
+                        prefix_len: 0,
                         kind: LineKind::Body,
                         tool_idx: None,
                     });
@@ -699,6 +831,7 @@ impl AgentConsoleScreen {
                             card.origin.label(),
                             status
                         ),
+                        prefix_len: 0,
                         kind,
                         tool_idx: Some(idx),
                     });
@@ -709,6 +842,7 @@ impl AgentConsoleScreen {
                     };
                     self.cached_lines.push(CachedLine {
                         text: format!("    {summary_line}"),
+                        prefix_len: 0,
                         kind: LineKind::ToolBody,
                         tool_idx: Some(idx),
                     });
@@ -717,6 +851,7 @@ impl AgentConsoleScreen {
                             for wrapped in wrap_text(out_line, w.saturating_sub(6)) {
                                 self.cached_lines.push(CachedLine {
                                     text: format!("    │ {wrapped}"),
+                                    prefix_len: 0,
                                     kind: LineKind::Muted,
                                     tool_idx: Some(idx),
                                 });
@@ -725,6 +860,7 @@ impl AgentConsoleScreen {
                     }
                     self.cached_lines.push(CachedLine {
                         text: String::new(),
+                        prefix_len: 0,
                         kind: LineKind::Body,
                         tool_idx: None,
                     });
@@ -732,6 +868,7 @@ impl AgentConsoleScreen {
                 TranscriptItem::Notice(msg) => {
                     self.cached_lines.push(CachedLine {
                         text: format!("  · {msg}"),
+                        prefix_len: 0,
                         kind: LineKind::Muted,
                         tool_idx: None,
                     });
@@ -861,18 +998,17 @@ impl AgentConsoleScreen {
         self.sync_chrome();
     }
 
-    fn submit_prompt(&mut self) {
-        let text = self.input.text().trim().to_string();
+    fn submit_text(&mut self, text: String) -> Outcome {
+        let text = text.trim().to_string();
         if text.is_empty() {
-            return;
+            return Outcome::Consumed;
         }
         self.input.clear();
         self.history_cursor = None;
         self.prompt_history.push(text.clone());
 
         if let Some(cmd) = text.strip_prefix('/') {
-            self.handle_slash_command(cmd.trim());
-            return;
+            return self.handle_slash_command(cmd.trim());
         }
 
         self.tool_retries_used = 0;
@@ -884,9 +1020,15 @@ impl AgentConsoleScreen {
         self.cache_dirty = true;
         self.auto_follow = true;
         self.start_streaming();
+        Outcome::Consumed
     }
 
-    fn handle_slash_command(&mut self, cmd: &str) {
+    fn submit_prompt(&mut self) -> Outcome {
+        let text = self.input.text().to_string();
+        self.submit_text(text)
+    }
+
+    fn handle_slash_command(&mut self, cmd: &str) -> Outcome {
         let mut parts = cmd.splitn(2, char::is_whitespace);
         let verb = parts.next().unwrap_or("");
         let rest = parts.next().unwrap_or("").trim();
@@ -895,6 +1037,8 @@ impl AgentConsoleScreen {
             "model" => self.open_model_picker(),
             "tools" => self.open_tools_drawer(),
             "copy" => self.copy_last_reply(),
+            "tall" => self.toggle_sheet_height(Some(quake::SheetHeight::Tall)),
+            "peek" => self.toggle_sheet_height(Some(quake::SheetHeight::Peek)),
             "cwd" => {
                 if rest.is_empty() {
                     self.transcript.push(TranscriptItem::Notice(format!(
@@ -927,18 +1071,37 @@ impl AgentConsoleScreen {
             }
             "quit" | "exit" => {
                 self.server = None;
-                self.transcript.push(TranscriptItem::Notice(
-                    "Use Ctrl+Q to quit and stop llama-server.".into(),
-                ));
-                self.cache_dirty = true;
+                return Outcome::Done(hayato_ui::app::exit::OK);
             }
             _ => {
                 self.transcript.push(TranscriptItem::Notice(format!(
-                    "Unknown command `/{verb}`. Available: /model /tools /clear /cwd /copy"
+                    "Unknown command `/{verb}`. Available: /model /tools /clear /cwd /copy /tall /peek /quit"
                 )));
                 self.cache_dirty = true;
             }
         }
+        Outcome::Consumed
+    }
+
+    fn autocomplete_slash(&mut self) -> bool {
+        let raw = self.input.text().trim();
+        if !raw.starts_with('/') || raw.contains(' ') {
+            return false;
+        }
+        let needle = raw.to_ascii_lowercase();
+        if let Some((cmd, _)) = SLASH_COMMANDS
+            .iter()
+            .find(|(c, _)| c.starts_with(&needle) && *c != needle)
+        {
+            let completed = if *cmd == "/cwd" {
+                format!("{cmd} ")
+            } else {
+                (*cmd).to_string()
+            };
+            self.input = Input::with_text(completed);
+            return true;
+        }
+        false
     }
 
     fn clear_session(&mut self) {
@@ -992,8 +1155,11 @@ impl AgentConsoleScreen {
                 let _ = tx.send(fetch_model_blocking(&slug_bg));
             });
         self.fetch_rx = Some(rx);
-        self.phase = Phase::Booting {
-            detail: format!("Downloading {display_name} (~{approx_mb} MB, SHA256 verified)…"),
+        self.phase = Phase::FetchingModel {
+            slug,
+            display_name,
+            approx_mb,
+            started_at: Instant::now(),
         };
         self.sync_chrome();
     }
@@ -1012,9 +1178,7 @@ impl AgentConsoleScreen {
             self.status_toast = Some("Dictation requires `parecord` and `whisper-cli`".into());
             return;
         }
-        let base = std::env::var_os("XDG_RUNTIME_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("/tmp"));
+        let base = hayato_ui::runtime::runtime_dir();
         let wav_path = base.join("hayato-agent-dictate.wav");
         let _ = std::fs::remove_file(&wav_path);
         match std::process::Command::new("parecord")
@@ -1229,6 +1393,7 @@ impl AgentConsoleScreen {
                         summary: "Model download failed".into(),
                         detail: err,
                         can_fetch: true,
+                        selected_action: 0,
                     };
                     self.sync_chrome();
                     changed = true;
@@ -1303,6 +1468,7 @@ impl AgentConsoleScreen {
                         summary: "Local inference engine could not start".into(),
                         detail: err,
                         can_fetch: crate::system::have("hayato-model"),
+                        selected_action: 0,
                     };
                     self.sync_chrome();
                     changed = true;
@@ -1474,6 +1640,7 @@ impl AgentConsoleScreen {
         if matches!(
             self.phase,
             Phase::Booting { .. }
+                | Phase::FetchingModel { .. }
                 | Phase::Streaming { .. }
                 | Phase::RunningTool { .. }
                 | Phase::Dictating { .. }
@@ -1500,6 +1667,51 @@ impl AgentConsoleScreen {
             card.expanded = !card.expanded;
             self.selected_tool = Some(idx);
             self.cache_dirty = true;
+        }
+    }
+    fn step_selected_tool(&mut self, delta: isize) {
+        let indices: Vec<usize> = self
+            .transcript
+            .iter()
+            .enumerate()
+            .filter_map(|(i, item)| matches!(item, TranscriptItem::Tool(_)).then_some(i))
+            .collect();
+        if indices.is_empty() {
+            self.selected_tool = None;
+            return;
+        }
+        let next = match self
+            .selected_tool
+            .and_then(|cur| indices.iter().position(|&i| i == cur))
+        {
+            Some(pos) => {
+                let len = indices.len() as isize;
+                let idx = (pos as isize + delta).rem_euclid(len) as usize;
+                indices[idx]
+            }
+            None => {
+                if delta < 0 {
+                    *indices.last().unwrap()
+                } else {
+                    indices[0]
+                }
+            }
+        };
+        self.selected_tool = Some(next);
+        self.cache_dirty = true;
+    }
+
+    fn activate_unavailable_action(&mut self, action: usize) {
+        match action {
+            0 => {
+                self.start_fetch_model(
+                    DEFAULT_MODEL_SLUG.to_string(),
+                    "Qwen3.5-0.8B".to_string(),
+                    517,
+                );
+            }
+            1 => self.open_model_picker(),
+            _ => self.start_boot(),
         }
     }
 }
@@ -1529,6 +1741,7 @@ impl Screen for AgentConsoleScreen {
     fn needs_tick(&self) -> Option<Duration> {
         match self.phase {
             Phase::Booting { .. }
+            | Phase::FetchingModel { .. }
             | Phase::Streaming { .. }
             | Phase::RunningTool { .. }
             | Phase::Dictating { .. }
@@ -1549,6 +1762,13 @@ impl Screen for AgentConsoleScreen {
         self.poll_background();
         self.hit_rects.borrow_mut().clear();
 
+        // Keep keybar responsive to grid width (omit `^B rail` when below 84 cols).
+        let wide_capable = ctx.area.width >= DUAL_PANE_MIN_WIDTH;
+        if wide_capable != self.wide_keybar {
+            self.wide_keybar = wide_capable;
+            self.sync_keybar();
+        }
+
         // Body-replacing phases (Invariant 11: never float modals over transcript).
         match &mut self.phase {
             Phase::ModelPicker { list, .. } => {
@@ -1567,44 +1787,169 @@ impl Screen for AgentConsoleScreen {
                 list.render(inner, ctx.buf, ctx.design, true);
                 return;
             }
-            Phase::Unavailable {
-                summary, detail, ..
+            Phase::FetchingModel {
+                display_name,
+                approx_mb,
+                started_at,
+                ..
             } => {
+                let inner = draw_card(
+                    ctx.buf,
+                    ctx.area,
+                    ctx.design,
+                    Some("Downloading model"),
+                    true,
+                );
+                let sp = BRAILLE_SPINNER[self.spinner_tick % BRAILLE_SPINNER.len()];
+                let secs = started_at.elapsed().as_secs();
+                let x = inner.x + 1;
+                let w = inner.width.saturating_sub(2);
+                if inner.height >= 2 {
+                    put_trunc(
+                        ctx.buf,
+                        x,
+                        inner.y + 1,
+                        &format!("{sp} Downloading {display_name} (~{approx_mb} MB) · {secs}s"),
+                        w,
+                        Style::default()
+                            .fg(ctx.design.color(ColorRole::Accent))
+                            .add_modifier(Modifier::BOLD),
+                    );
+                }
+                if inner.height >= 4 {
+                    put_trunc(
+                        ctx.buf,
+                        x,
+                        inner.y + 3,
+                        "Verifying SHA-256 checksum into ~/.local/share/hayato/models/",
+                        w,
+                        ctx.design.style(TextStyle::Body),
+                    );
+                }
+                if inner.height >= 6 {
+                    let tip = if self.quake_mode {
+                        "Tip: Press Esc to hide in the scratchpad while downloading, or Ctrl+C to cancel."
+                    } else {
+                        "Press Ctrl+C to cancel."
+                    };
+                    put_trunc(
+                        ctx.buf,
+                        x,
+                        inner.y + 5,
+                        tip,
+                        w,
+                        ctx.design.style(TextStyle::Dim),
+                    );
+                }
+                return;
+            }
+            Phase::Unavailable {
+                summary,
+                detail,
+                can_fetch,
+                selected_action,
+            } => {
+                let mut hits = Vec::new();
                 let inner = draw_card_with(
                     ctx.buf,
                     ctx.area,
                     ctx.design,
-                    Some("Local model unavailable"),
+                    Some("Local model setup"),
                     ColorRole::Warn,
                     ctx.design.style(TextStyle::Title),
                 );
-                put_trunc(
-                    ctx.buf,
-                    inner.x + 1,
-                    inner.y + 1,
-                    summary,
-                    inner.width.saturating_sub(2),
-                    Style::default()
-                        .fg(ctx.design.color(ColorRole::Warn))
-                        .add_modifier(Modifier::BOLD),
-                );
-                for (i, line) in wrap_text(detail, inner.width.saturating_sub(2) as usize)
-                    .into_iter()
-                    .enumerate()
-                {
-                    let y = inner.y + 3 + i as u16;
-                    if y >= inner.bottom() {
-                        break;
-                    }
+                let x = inner.x + 1;
+                let w = inner.width.saturating_sub(2);
+                let mut y = inner.y + 1;
+                if y < inner.bottom() {
                     put_trunc(
                         ctx.buf,
-                        inner.x + 1,
+                        x,
                         y,
-                        &line,
-                        inner.width.saturating_sub(2),
-                        ctx.design.style(TextStyle::Body),
+                        summary,
+                        w,
+                        Style::default()
+                            .fg(ctx.design.color(ColorRole::Warn))
+                            .add_modifier(Modifier::BOLD),
+                    );
+                    y += 2;
+                }
+                if *can_fetch && y + 3 < inner.bottom() {
+                    let meta = [
+                        ("Model", "Qwen3.5-0.8B · Q4_K_M · 517 MB · SHA-256 verified"),
+                        ("Runtime", "llama-server · 4 big cores (~18 tok/s, offline)"),
+                        ("Path", "~/.local/share/hayato/models/"),
+                    ];
+                    for (k, v) in meta {
+                        if y >= inner.bottom() {
+                            break;
+                        }
+                        put_trunc(ctx.buf, x + 2, y, k, 9, ctx.design.style(TextStyle::Dim));
+                        put_trunc(
+                            ctx.buf,
+                            x + 12,
+                            y,
+                            v,
+                            w.saturating_sub(12),
+                            ctx.design.style(TextStyle::Body),
+                        );
+                        y += 1;
+                    }
+                    y += 1;
+                } else {
+                    for line in wrap_text(detail, w as usize) {
+                        if y + 2 >= inner.bottom() {
+                            break;
+                        }
+                        put_trunc(ctx.buf, x, y, &line, w, ctx.design.style(TextStyle::Body));
+                        y += 1;
+                    }
+                    y += 1;
+                }
+                if y < inner.bottom() {
+                    let actions: &[(usize, &str)] = if *can_fetch {
+                        &[
+                            (0, "Download Qwen3.5-0.8B (517 MB)"),
+                            (1, "Choose model (^M)"),
+                            (2, "Retry (^R)"),
+                        ]
+                    } else {
+                        &[(1, "Choose model (^M)"), (2, "Retry (^R)")]
+                    };
+                    let mut cx = x + 2;
+                    for &(act_id, label) in actions {
+                        let is_sel = *selected_action == act_id;
+                        let text = if is_sel {
+                            format!("[ {label} ]")
+                        } else {
+                            format!("  {label}  ")
+                        };
+                        let aw = text.chars().count() as u16;
+                        if cx + aw > inner.right() {
+                            break;
+                        }
+                        let st = if is_sel {
+                            ctx.design.style(TextStyle::Key)
+                        } else {
+                            ctx.design.style(TextStyle::Dim)
+                        };
+                        put(ctx.buf, cx, y, &text, aw, st);
+                        hits.push((HIT_UNAVAIL_BASE + act_id, Rect::new(cx, y, aw, 1)));
+                        cx = cx.saturating_add(aw + 2);
+                    }
+                    y += 2;
+                }
+                if y < inner.bottom() && self.quake_mode {
+                    put_trunc(
+                        ctx.buf,
+                        x + 2,
+                        y,
+                        "Tip: Press Esc while downloading to hide in the scratchpad.",
+                        w.saturating_sub(2),
+                        ctx.design.style(TextStyle::Dim),
                     );
                 }
+                *self.hit_rects.borrow_mut() = hits;
                 return;
             }
             _ => {}
@@ -1629,47 +1974,247 @@ impl Screen for AgentConsoleScreen {
         );
         self.transcript_height.set(t_inner.height.max(1));
 
-        if self.cache_dirty || self.cached_width != t_inner.width {
-            self.rebuild_line_cache(t_inner.width);
-        }
-        let visible_h = t_inner.height as usize;
-        let total = self.cached_lines.len();
-        let max_scroll = total.saturating_sub(visible_h);
-        if self.auto_follow || self.scroll > max_scroll {
-            self.scroll = max_scroll;
-        }
+        let (r_cnt, a_cnt, p_cnt) = mcp_tier_counts();
+        let mcp_total = r_cnt + a_cnt + p_cnt;
 
-        for (row_i, line) in self
-            .cached_lines
-            .iter()
-            .skip(self.scroll)
-            .take(visible_h)
-            .enumerate()
-        {
-            let y = t_inner.y + row_i as u16;
-            let style = match line.kind {
-                LineKind::UserHeader => Style::default()
-                    .fg(ctx.design.color(ColorRole::AccentAlt))
-                    .add_modifier(Modifier::BOLD),
-                LineKind::AssistantHeader => Style::default()
-                    .fg(ctx.design.color(ColorRole::Accent))
-                    .add_modifier(Modifier::BOLD),
-                LineKind::Body => ctx.design.style(TextStyle::Body),
-                LineKind::Muted => ctx.design.style(TextStyle::Dim),
-                LineKind::ToolRunning => Style::default()
-                    .fg(ctx.design.color(ColorRole::Accent))
-                    .add_modifier(Modifier::BOLD),
-                LineKind::ToolOk => Style::default().fg(ctx.design.color(ColorRole::Ok)),
-                LineKind::ToolWarn => Style::default().fg(ctx.design.color(ColorRole::Warn)),
-                LineKind::ToolDanger => Style::default().fg(ctx.design.color(ColorRole::Danger)),
-                LineKind::ToolBody => ctx.design.style(TextStyle::Body),
-            };
-            put_trunc(ctx.buf, t_inner.x, y, &line.text, t_inner.width, style);
-            if let Some(tidx) = line.tool_idx {
+        if self.transcript.is_empty() && matches!(self.phase, Phase::Ready { .. }) {
+            // Editorial Empty-State Launchpad with clickable/tappable starter chips.
+            let stride = ctx.design.row_stride().max(1);
+            let pad_x = t_inner.x.saturating_add(1);
+            let inner_w = t_inner.width.saturating_sub(2);
+            let mut ly = t_inner.y;
+            if ly < t_inner.bottom() {
+                let intro = if layout.wide {
+                    format!(
+                        "On-device local assistant · {mcp_total} desktop MCP + 5 workspace tools · zero cloud, zero account"
+                    )
+                } else {
+                    format!(
+                        "On-device assistant · {mcp_total} desktop MCP + 5 workspace tools · offline"
+                    )
+                };
+                put_trunc(
+                    ctx.buf,
+                    pad_x,
+                    ly,
+                    &intro,
+                    inner_w,
+                    ctx.design.style(TextStyle::Dim),
+                );
+                ly += 2;
+            }
+            if ly < t_inner.bottom() {
+                put_trunc(
+                    ctx.buf,
+                    pad_x,
+                    ly,
+                    "Try a prompt (click or Ctrl+1..4):",
+                    inner_w,
+                    ctx.design.style(TextStyle::Title),
+                );
+                ly += 1;
+            }
+            for (i, (prompt, hint)) in STARTER_PROMPTS.iter().enumerate() {
+                if ly >= t_inner.bottom() {
+                    break;
+                }
+                let tag = format!("  [^{}]  ", i + 1);
+                let tw = tag.chars().count() as u16;
+                put(
+                    ctx.buf,
+                    pad_x,
+                    ly,
+                    &tag,
+                    tw,
+                    ctx.design.style(TextStyle::Key),
+                );
+                let rem_x = pad_x.saturating_add(tw);
+                let rem_w = inner_w.saturating_sub(tw);
+                if layout.wide && rem_w > 48 {
+                    let hint_w = hint.chars().count() as u16;
+                    let prompt_w = rem_w.saturating_sub(hint_w + 3);
+                    put_trunc(
+                        ctx.buf,
+                        rem_x,
+                        ly,
+                        prompt,
+                        prompt_w,
+                        ctx.design.style(TextStyle::Body),
+                    );
+                    let hx = pad_x + inner_w.saturating_sub(hint_w);
+                    put_trunc(
+                        ctx.buf,
+                        hx,
+                        ly,
+                        hint,
+                        hint_w,
+                        ctx.design.style(TextStyle::Dim),
+                    );
+                } else {
+                    put_trunc(
+                        ctx.buf,
+                        rem_x,
+                        ly,
+                        prompt,
+                        rem_w,
+                        ctx.design.style(TextStyle::Body),
+                    );
+                }
+                let hit_h = stride.min(t_inner.bottom().saturating_sub(ly));
                 hits.push((
-                    HIT_TOOL_CARD_BASE + tidx,
-                    Rect::new(t_inner.x, y, t_inner.width, 1),
+                    HIT_STARTER_BASE + i,
+                    Rect::new(t_inner.x, ly, t_inner.width, hit_h.max(1)),
                 ));
+                ly = ly.saturating_add(stride);
+            }
+            ly += 1;
+            if ly < t_inner.bottom() {
+                if layout.wide && ly + 3 < t_inner.bottom() {
+                    put_trunc(
+                        ctx.buf,
+                        pad_x,
+                        ly,
+                        "Slash commands:",
+                        inner_w,
+                        ctx.design.style(TextStyle::Title),
+                    );
+                    ly += 1;
+                    let rows = [
+                        (
+                            "/model   switch or fetch local GGUF model",
+                            "/cwd <path>  change workspace directory",
+                        ),
+                        (
+                            "/tools   inspect MCP & workspace tools",
+                            "/tall        toggle 60% peek / 88% tall sheet",
+                        ),
+                        (
+                            "/clear   start a fresh conversation",
+                            "/copy        copy last reply or tool output",
+                        ),
+                    ];
+                    let col_w = inner_w / 2;
+                    for (left, right) in rows {
+                        if ly >= t_inner.bottom() {
+                            break;
+                        }
+                        put_trunc(
+                            ctx.buf,
+                            pad_x + 2,
+                            ly,
+                            left,
+                            col_w.saturating_sub(3),
+                            ctx.design.style(TextStyle::Dim),
+                        );
+                        put_trunc(
+                            ctx.buf,
+                            pad_x + col_w,
+                            ly,
+                            right,
+                            col_w,
+                            ctx.design.style(TextStyle::Dim),
+                        );
+                        ly += 1;
+                    }
+                } else {
+                    put_trunc(
+                        ctx.buf,
+                        pad_x,
+                        ly,
+                        "Commands: /model  /tools  /clear  /cwd <path>  /copy  /tall  /quit",
+                        inner_w,
+                        ctx.design.style(TextStyle::Dim),
+                    );
+                }
+            }
+        } else {
+            let content_w = t_inner.width.saturating_sub(1).max(16);
+            if self.cache_dirty || self.cached_width != content_w {
+                self.rebuild_line_cache(content_w);
+            }
+            let visible_h = t_inner.height as usize;
+            let total = self.cached_lines.len();
+            let max_scroll = total.saturating_sub(visible_h);
+            if self.auto_follow || self.scroll > max_scroll {
+                self.scroll = max_scroll;
+            }
+            let draw_w = if total > visible_h {
+                content_w
+            } else {
+                t_inner.width
+            };
+
+            for (row_i, line) in self
+                .cached_lines
+                .iter()
+                .skip(self.scroll)
+                .take(visible_h)
+                .enumerate()
+            {
+                let y = t_inner.y + row_i as u16;
+                let style = match line.kind {
+                    LineKind::UserHeader => Style::default()
+                        .fg(ctx.design.color(ColorRole::AccentAlt))
+                        .add_modifier(Modifier::BOLD),
+                    LineKind::AssistantHeader => Style::default()
+                        .fg(ctx.design.color(ColorRole::Accent))
+                        .add_modifier(Modifier::BOLD),
+                    LineKind::Body => ctx.design.style(TextStyle::Body),
+                    LineKind::Muted => ctx.design.style(TextStyle::Dim),
+                    LineKind::ToolRunning => Style::default()
+                        .fg(ctx.design.color(ColorRole::Accent))
+                        .add_modifier(Modifier::BOLD),
+                    LineKind::ToolOk => Style::default().fg(ctx.design.color(ColorRole::Ok)),
+                    LineKind::ToolWarn => Style::default().fg(ctx.design.color(ColorRole::Warn)),
+                    LineKind::ToolDanger => {
+                        Style::default().fg(ctx.design.color(ColorRole::Danger))
+                    }
+                    LineKind::ToolBody => ctx.design.style(TextStyle::Body),
+                };
+                if line.prefix_len > 0 && line.text.len() >= line.prefix_len as usize {
+                    let split = line.prefix_len as usize;
+                    let (prefix, rest) = line.text.split_at(split);
+                    let pw = prefix.chars().count() as u16;
+                    put(ctx.buf, t_inner.x, y, prefix, pw.min(draw_w), style);
+                    if draw_w > pw {
+                        put_trunc(
+                            ctx.buf,
+                            t_inner.x + pw,
+                            y,
+                            rest,
+                            draw_w - pw,
+                            ctx.design.style(TextStyle::Body),
+                        );
+                    }
+                } else {
+                    put_trunc(ctx.buf, t_inner.x, y, &line.text, draw_w, style);
+                }
+                if let Some(tidx) = line.tool_idx {
+                    hits.push((
+                        HIT_TOOL_CARD_BASE + tidx,
+                        Rect::new(t_inner.x, y, draw_w, 1),
+                    ));
+                }
+            }
+
+            if total > visible_h {
+                draw_scrollbar(
+                    ctx.buf,
+                    t_inner,
+                    ctx.design,
+                    self.scroll,
+                    visible_h,
+                    total,
+                    transcript_focused,
+                );
+            }
+            if !self.auto_follow && max_scroll > 0 && t_inner.width > 16 {
+                let pill = " [↓ latest] ";
+                let pw = pill.chars().count() as u16;
+                let px = t_inner.right().saturating_sub(pw + 1);
+                let py = t_inner.bottom().saturating_sub(1);
+                put(ctx.buf, px, py, pill, pw, ctx.design.style(TextStyle::Key));
+                hits.push((HIT_SCROLL_LATEST, Rect::new(px, py, pw, 1)));
             }
         }
 
@@ -1679,8 +2224,6 @@ impl Screen for AgentConsoleScreen {
         } else {
             0.0
         };
-        let (r_cnt, a_cnt, p_cnt) = mcp_tier_counts();
-        let mcp_total = r_cnt + a_cnt + p_cnt;
 
         if let Some(rail_rect) = layout.rail {
             let r_in = draw_card(ctx.buf, rail_rect, ctx.design, Some("Session"), false);
@@ -1701,10 +2244,22 @@ impl Screen for AgentConsoleScreen {
                 &model_str,
                 Some(ColorRole::Accent),
             );
+            if rw > 28 {
+                let mh = "[^M]";
+                put(
+                    ctx.buf,
+                    r_in.right().saturating_sub(mh.len() as u16),
+                    model_y,
+                    mh,
+                    mh.len() as u16,
+                    ctx.design.style(TextStyle::Dim),
+                );
+            }
             hits.push((HIT_MODEL_BADGE, Rect::new(r_in.x, model_y, rw, 1)));
 
             let eng = match &self.phase {
                 Phase::Booting { .. } => "starting…",
+                Phase::FetchingModel { .. } => "downloading",
                 Phase::Streaming { .. } => "streaming",
                 Phase::RunningTool { .. } => "tool call",
                 Phase::ApproveTool { .. } => "paused",
@@ -1730,9 +2285,9 @@ impl Screen for AgentConsoleScreen {
                     ctx.design.style(TextStyle::Dim),
                 );
                 ry += 1;
+                // `draw_gauge` already renders `{pct}%`; pass only token counts.
                 let ctx_txt = format!(
-                    "{:.0}% {:.1}k/{:.0}k",
-                    pct,
+                    "{:.1}k/{:.0}k",
                     self.used_tokens as f32 / 1000.0,
                     self.ctx_tokens as f32 / 1000.0
                 );
@@ -1765,33 +2320,163 @@ impl Screen for AgentConsoleScreen {
             let grants = format!("{} session grant(s)", self.session_grants.len());
             draw_rail_row(ctx, r_in, &mut ry, "grants", &grants, None);
             ry += 1;
+
+            if self.quake_mode && ry + 1 < r_in.bottom() {
+                let sheet_y = ry;
+                put_trunc(
+                    ctx.buf,
+                    r_in.x,
+                    ry,
+                    "Sheet [^X]",
+                    rw,
+                    ctx.design.style(TextStyle::Dim),
+                );
+                ry += 1;
+                let sheet_val = if self.sheet_tall {
+                    "Tall 88% · [Peek 60%]"
+                } else {
+                    "Peek 60% · [Expand 88%]"
+                };
+                draw_rail_row(
+                    ctx,
+                    r_in,
+                    &mut ry,
+                    "height",
+                    sheet_val,
+                    Some(ColorRole::Accent),
+                );
+                hits.push((HIT_HEIGHT_TOGGLE, Rect::new(r_in.x, sheet_y, rw, 2)));
+                ry += 1;
+            }
+
             let cwd_s = self.display_cwd();
             draw_rail_row(ctx, r_in, &mut ry, "cwd", &cwd_s, None);
         }
 
-        // ── Compact 1-line Telemetry Strip ─────────────────────────────────
+        // ── Compact 1-line Telemetry Strip OR Inline Slash-Command Bar ─────
         if let Some(strip) = layout.telemetry_strip {
-            let line = format!(
-                " {} · {:.1} t/s · ctx {:.0}% ({:.1}k/{:.0}k) · mcp:{mcp_total} · {}",
-                self.model_label(),
-                self.last_tok_per_sec,
-                pct,
-                self.used_tokens as f32 / 1000.0,
-                self.ctx_tokens as f32 / 1000.0,
-                self.display_cwd()
-            );
-            put_trunc(
-                ctx.buf,
-                strip.x,
-                strip.y,
-                &line,
-                strip.width,
-                ctx.design.style(TextStyle::Dim),
-            );
-            hits.push((
-                HIT_MODEL_BADGE,
-                Rect::new(strip.x, strip.y, 16.min(strip.width), 1),
-            ));
+            let input_txt = self.input.text().trim();
+            if matches!(self.phase, Phase::Ready { .. }) && input_txt.starts_with('/') {
+                let needle = input_txt
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("/")
+                    .to_ascii_lowercase();
+                let matches: Vec<&str> = SLASH_COMMANDS
+                    .iter()
+                    .filter(|(c, _)| c.starts_with(&needle))
+                    .map(|(c, desc)| if needle.len() > 1 { *desc } else { *c })
+                    .collect();
+                let mut bar = String::from(" ");
+                let mut shown = 0usize;
+                for (c, desc) in SLASH_COMMANDS {
+                    if !c.starts_with(&needle) {
+                        continue;
+                    }
+                    if shown > 0 {
+                        bar.push_str("  ·  ");
+                    }
+                    bar.push_str(c);
+                    if needle.len() > 1 || matches.len() <= 3 {
+                        bar.push(' ');
+                        bar.push_str(desc);
+                    }
+                    shown += 1;
+                    if shown >= 5 {
+                        break;
+                    }
+                }
+                if shown == 0 {
+                    bar.push_str("No matching command (try /model, /tools, /clear, /cwd, /tall)");
+                } else {
+                    bar.push_str("   [Tab complete]");
+                }
+                put_trunc(
+                    ctx.buf,
+                    strip.x,
+                    strip.y,
+                    &bar,
+                    strip.width,
+                    Style::default().fg(ctx.design.color(ColorRole::Accent)),
+                );
+            } else {
+                let spd = if self.last_tok_per_sec > 0.1 {
+                    format!("{:.1} t/s", self.last_tok_per_sec)
+                } else {
+                    "idle".into()
+                };
+                let model_pill = format!(" {} ▾", self.model_label());
+                let mid = format!(
+                    " │ {spd} · ctx {:.0}% ({:.1}k/{:.0}k) │ ",
+                    pct,
+                    self.used_tokens as f32 / 1000.0,
+                    self.ctx_tokens as f32 / 1000.0,
+                );
+                let tools_pill = format!("tools:{}", mcp_total + 5);
+                let height_pill = if self.quake_mode {
+                    format!(" │ [{}%]", self.sheet_pct())
+                } else {
+                    String::new()
+                };
+
+                let mut sx = strip.x;
+                let mw = model_pill.chars().count() as u16;
+                put_trunc(
+                    ctx.buf,
+                    sx,
+                    strip.y,
+                    &model_pill,
+                    strip.right().saturating_sub(sx),
+                    Style::default().fg(ctx.design.color(ColorRole::Accent)),
+                );
+                hits.push((
+                    HIT_MODEL_BADGE,
+                    Rect::new(sx, strip.y, mw.min(strip.width), 1),
+                ));
+                sx = sx.saturating_add(mw);
+
+                let mid_w = mid.chars().count() as u16;
+                if sx < strip.right() {
+                    put_trunc(
+                        ctx.buf,
+                        sx,
+                        strip.y,
+                        &mid,
+                        strip.right().saturating_sub(sx),
+                        ctx.design.style(TextStyle::Dim),
+                    );
+                    sx = sx.saturating_add(mid_w);
+                }
+
+                let tw = tools_pill.chars().count() as u16;
+                if sx + tw <= strip.right() {
+                    put(
+                        ctx.buf,
+                        sx,
+                        strip.y,
+                        &tools_pill,
+                        tw,
+                        ctx.design.style(TextStyle::Dim),
+                    );
+                    hits.push((HIT_TOOLS_BADGE, Rect::new(sx, strip.y, tw, 1)));
+                    sx = sx.saturating_add(tw);
+                }
+
+                if !height_pill.is_empty() {
+                    let hw = height_pill.chars().count() as u16;
+                    if sx + hw <= strip.right() {
+                        put(
+                            ctx.buf,
+                            sx,
+                            strip.y,
+                            &height_pill,
+                            hw,
+                            ctx.design.style(TextStyle::Key),
+                        );
+                        hits.push((HIT_HEIGHT_TOGGLE, Rect::new(sx, strip.y, hw, 1)));
+                    }
+                }
+            }
         }
 
         // ── Bottom Anchored Deck (Composer OR Inline Approval Gate) ─────────
@@ -1868,7 +2553,7 @@ impl Screen for AgentConsoleScreen {
                     }
                 }
             }
-            Phase::Booting { detail } => {
+            Phase::Booting { detail, .. } => {
                 let b_in = draw_card(ctx.buf, layout.bottom, ctx.design, Some("Starting…"), false);
                 let sp = BRAILLE_SPINNER[self.spinner_tick % BRAILLE_SPINNER.len()];
                 put_trunc(
@@ -2005,6 +2690,18 @@ impl Screen for AgentConsoleScreen {
             self.resolve_approval(choice);
             return Outcome::Consumed;
         }
+        if (HIT_STARTER_BASE..HIT_STARTER_BASE + STARTER_PROMPTS.len()).contains(&id)
+            && matches!(self.phase, Phase::Ready { .. })
+        {
+            let prompt = STARTER_PROMPTS[id - HIT_STARTER_BASE].0.to_string();
+            return self.submit_text(prompt);
+        }
+        if (HIT_UNAVAIL_BASE..HIT_UNAVAIL_BASE + 3).contains(&id)
+            && matches!(self.phase, Phase::Unavailable { .. })
+        {
+            self.activate_unavailable_action(id - HIT_UNAVAIL_BASE);
+            return Outcome::Consumed;
+        }
         if id == HIT_MODEL_BADGE
             && matches!(self.phase, Phase::Ready { .. } | Phase::Unavailable { .. })
         {
@@ -2013,6 +2710,22 @@ impl Screen for AgentConsoleScreen {
         }
         if id == HIT_TOOLS_BADGE && matches!(self.phase, Phase::Ready { .. }) {
             self.open_tools_drawer();
+            return Outcome::Consumed;
+        }
+        if id == HIT_HEIGHT_TOGGLE
+            && self.quake_mode
+            && matches!(
+                self.phase,
+                Phase::Ready { .. } | Phase::Streaming { .. } | Phase::RunningTool { .. }
+            )
+        {
+            self.toggle_sheet_height(None);
+            return Outcome::Consumed;
+        }
+        if id == HIT_SCROLL_LATEST
+            && matches!(self.phase, Phase::Ready { .. } | Phase::Streaming { .. })
+        {
+            self.auto_follow = true;
             return Outcome::Consumed;
         }
         if id == HIT_COMPOSER && matches!(self.phase, Phase::Ready { .. }) {
@@ -2060,6 +2773,19 @@ impl Screen for AgentConsoleScreen {
             return Outcome::Done(hayato_ui::app::exit::OK);
         }
 
+        // Ctrl+X or F11: toggle Quake sheet height (Peek 60% <-> Tall 88%).
+        if self.quake_mode
+            && ((ctrl && !alt && matches!(key.code, KeyCode::Char('x' | 'X')))
+                || (!ctrl && !alt && key.code == KeyCode::F(11)))
+            && matches!(
+                self.phase,
+                Phase::Ready { .. } | Phase::Streaming { .. } | Phase::RunningTool { .. }
+            )
+        {
+            self.toggle_sheet_height(None);
+            return Outcome::Consumed;
+        }
+
         // Ctrl+B: toggle Inspector Rail on wide screens.
         if ctrl && !alt && matches!(key.code, KeyCode::Char('b' | 'B')) {
             self.show_rail = !self.show_rail;
@@ -2069,42 +2795,50 @@ impl Screen for AgentConsoleScreen {
 
         // Phase-specific handling.
         match &mut self.phase {
-            Phase::ModelPicker { list, models } => match key.code {
-                KeyCode::Esc => {
-                    self.phase = Phase::Ready {
-                        focus: ReadyFocus::Composer,
-                    };
-                    self.sync_chrome();
-                    return Outcome::Consumed;
+            Phase::ModelPicker { list, models } => {
+                if ctrl && !alt && matches!(key.code, KeyCode::Char('c' | 'C')) {
+                    return Outcome::Continue;
                 }
-                KeyCode::Enter => {
-                    if let Some(idx) = list.selected_index()
-                        && let Some(chosen) = models.get(idx).cloned()
-                    {
-                        if let Some(spec) = chosen.installed {
-                            self.active_model = Some(spec);
-                            self.start_boot();
-                        } else {
-                            self.start_fetch_model(
-                                chosen.slug,
-                                chosen.display_name,
-                                chosen.approx_mb,
-                            );
-                        }
+                match key.code {
+                    KeyCode::Esc => {
+                        self.phase = Phase::Ready {
+                            focus: ReadyFocus::Composer,
+                        };
+                        self.sync_chrome();
                         return Outcome::Consumed;
                     }
-                    self.phase = Phase::Ready {
-                        focus: ReadyFocus::Composer,
-                    };
-                    self.sync_chrome();
-                    return Outcome::Consumed;
+                    KeyCode::Enter => {
+                        if let Some(idx) = list.selected_index()
+                            && let Some(chosen) = models.get(idx).cloned()
+                        {
+                            if let Some(spec) = chosen.installed {
+                                self.active_model = Some(spec);
+                                self.start_boot();
+                            } else {
+                                self.start_fetch_model(
+                                    chosen.slug,
+                                    chosen.display_name,
+                                    chosen.approx_mb,
+                                );
+                            }
+                            return Outcome::Consumed;
+                        }
+                        self.phase = Phase::Ready {
+                            focus: ReadyFocus::Composer,
+                        };
+                        self.sync_chrome();
+                        return Outcome::Consumed;
+                    }
+                    _ => {
+                        let _ = list.handle(key, 12, design);
+                        return Outcome::Consumed;
+                    }
                 }
-                _ => {
-                    let _ = list.handle(key, 12, design);
-                    return Outcome::Consumed;
-                }
-            },
+            }
             Phase::ToolsDrawer { list, .. } => {
+                if ctrl && !alt && matches!(key.code, KeyCode::Char('c' | 'C')) {
+                    return Outcome::Continue;
+                }
                 if key.code == KeyCode::Esc {
                     self.phase = Phase::Ready {
                         focus: ReadyFocus::Composer,
@@ -2115,34 +2849,40 @@ impl Screen for AgentConsoleScreen {
                 let _ = list.handle(key, 12, design);
                 return Outcome::Consumed;
             }
-            Phase::ApproveTool { selected, .. } => match key.code {
-                KeyCode::Esc | KeyCode::Char('n' | 'N') if !ctrl && !alt => {
+            Phase::ApproveTool { selected, .. } => {
+                if ctrl && !alt && matches!(key.code, KeyCode::Char('c' | 'C')) {
                     self.resolve_approval(ApprovalChoice::Deny);
-                    return Outcome::Consumed;
+                    return Outcome::Continue;
                 }
-                KeyCode::Char('y' | 'Y') if !ctrl && !alt => {
-                    self.resolve_approval(ApprovalChoice::AllowOnce);
-                    return Outcome::Consumed;
+                match key.code {
+                    KeyCode::Esc | KeyCode::Char('n' | 'N') if !ctrl && !alt => {
+                        self.resolve_approval(ApprovalChoice::Deny);
+                        return Outcome::Consumed;
+                    }
+                    KeyCode::Char('y' | 'Y') if !ctrl && !alt => {
+                        self.resolve_approval(ApprovalChoice::AllowOnce);
+                        return Outcome::Consumed;
+                    }
+                    KeyCode::Char('a' | 'A') if !ctrl && !alt => {
+                        self.resolve_approval(ApprovalChoice::AllowSession);
+                        return Outcome::Consumed;
+                    }
+                    KeyCode::Right | KeyCode::Tab => {
+                        *selected = selected.next();
+                        return Outcome::Consumed;
+                    }
+                    KeyCode::Left | KeyCode::BackTab => {
+                        *selected = selected.prev();
+                        return Outcome::Consumed;
+                    }
+                    KeyCode::Enter => {
+                        let chosen = *selected;
+                        self.resolve_approval(chosen);
+                        return Outcome::Consumed;
+                    }
+                    _ => return Outcome::Consumed,
                 }
-                KeyCode::Char('a' | 'A') if !ctrl && !alt => {
-                    self.resolve_approval(ApprovalChoice::AllowSession);
-                    return Outcome::Consumed;
-                }
-                KeyCode::Right | KeyCode::Tab => {
-                    *selected = selected.next();
-                    return Outcome::Consumed;
-                }
-                KeyCode::Left | KeyCode::BackTab => {
-                    *selected = selected.prev();
-                    return Outcome::Consumed;
-                }
-                KeyCode::Enter => {
-                    let chosen = *selected;
-                    self.resolve_approval(chosen);
-                    return Outcome::Consumed;
-                }
-                _ => return Outcome::Consumed,
-            },
+            }
             Phase::Streaming { abort, .. } => {
                 if key.code == KeyCode::Esc
                     || (ctrl && matches!(key.code, KeyCode::Char('c' | 'C')))
@@ -2190,16 +2930,45 @@ impl Screen for AgentConsoleScreen {
                 return Outcome::Consumed;
             }
             Phase::Booting { .. } => {
-                if key.code == KeyCode::Esc {
+                if ctrl && !alt && matches!(key.code, KeyCode::Char('c' | 'C')) {
                     if let Some(a) = self.boot_abort.take() {
+                        a.store(true, Ordering::Relaxed);
+                    }
+                    return Outcome::Continue;
+                }
+                if key.code == KeyCode::Esc {
+                    // In quake mode, hide to scratchpad and let llama-server finish
+                    // warming up silently so the next Alt+` is instant.
+                    if !self.quake_mode
+                        && let Some(a) = self.boot_abort.take()
+                    {
                         a.store(true, Ordering::Relaxed);
                     }
                     return self.hide_or_close();
                 }
                 return Outcome::Continue;
             }
-            Phase::Dictating { .. } => {
+            Phase::FetchingModel { .. } => {
+                if ctrl && !alt && matches!(key.code, KeyCode::Char('c' | 'C')) {
+                    self.fetch_rx = None;
+                    self.phase = Phase::Unavailable {
+                        summary: "Model download cancelled".into(),
+                        detail: "Press Enter to retry downloading Qwen3.5-0.8B (517 MB), or press ^M to choose another model.".into(),
+                        can_fetch: true,
+                        selected_action: 0,
+                    };
+                    self.sync_chrome();
+                    return Outcome::Consumed;
+                }
                 if key.code == KeyCode::Esc {
+                    return self.hide_or_close();
+                }
+                return Outcome::Consumed;
+            }
+            Phase::Dictating { .. } => {
+                if key.code == KeyCode::Esc
+                    || (ctrl && !alt && matches!(key.code, KeyCode::Char('c' | 'C')))
+                {
                     self.finish_dictation(true);
                     return Outcome::Consumed;
                 }
@@ -2212,7 +2981,9 @@ impl Screen for AgentConsoleScreen {
                 return Outcome::Consumed;
             }
             Phase::Transcribing { .. } => {
-                if key.code == KeyCode::Esc {
+                if key.code == KeyCode::Esc
+                    || (ctrl && !alt && matches!(key.code, KeyCode::Char('c' | 'C')))
+                {
                     self.dictate_rx = None;
                     self.phase = Phase::Ready {
                         focus: ReadyFocus::Composer,
@@ -2222,27 +2993,54 @@ impl Screen for AgentConsoleScreen {
                 }
                 return Outcome::Consumed;
             }
-            Phase::Unavailable { .. } => {
-                if key.code == KeyCode::Enter && !ctrl && !alt {
-                    self.start_fetch_model(
-                        DEFAULT_MODEL_SLUG.to_string(),
-                        "Qwen3.5-0.8B".to_string(),
-                        517,
-                    );
-                    return Outcome::Consumed;
+            Phase::Unavailable {
+                can_fetch,
+                selected_action,
+                ..
+            } => {
+                if ctrl && !alt && matches!(key.code, KeyCode::Char('c' | 'C')) {
+                    return Outcome::Continue;
                 }
-                if ctrl && !alt && matches!(key.code, KeyCode::Char('r' | 'R')) {
-                    self.start_boot();
-                    return Outcome::Consumed;
+                let can_fetch_val = *can_fetch;
+                let min_act = if can_fetch_val { 0 } else { 1 };
+                if *selected_action < min_act {
+                    *selected_action = min_act;
                 }
-                if ctrl && !alt && matches!(key.code, KeyCode::Char('m' | 'M')) {
-                    self.open_model_picker();
-                    return Outcome::Consumed;
+                match key.code {
+                    KeyCode::Right | KeyCode::Tab if !ctrl && !alt => {
+                        *selected_action = if *selected_action >= 2 {
+                            min_act
+                        } else {
+                            *selected_action + 1
+                        };
+                        return Outcome::Consumed;
+                    }
+                    KeyCode::Left | KeyCode::BackTab if !ctrl && !alt => {
+                        *selected_action = if *selected_action <= min_act {
+                            2
+                        } else {
+                            *selected_action - 1
+                        };
+                        return Outcome::Consumed;
+                    }
+                    KeyCode::Enter if !ctrl && !alt => {
+                        let chosen = *selected_action;
+                        self.activate_unavailable_action(chosen);
+                        return Outcome::Consumed;
+                    }
+                    KeyCode::Char('r' | 'R') if ctrl && !alt => {
+                        self.start_boot();
+                        return Outcome::Consumed;
+                    }
+                    KeyCode::Char('m' | 'M') if ctrl && !alt => {
+                        self.open_model_picker();
+                        return Outcome::Consumed;
+                    }
+                    KeyCode::Esc => {
+                        return self.hide_or_close();
+                    }
+                    _ => return Outcome::Continue,
                 }
-                if key.code == KeyCode::Esc {
-                    return self.hide_or_close();
-                }
-                return Outcome::Continue;
             }
             Phase::Ready { focus } => {
                 let cur_focus = *focus;
@@ -2272,6 +3070,37 @@ impl Screen for AgentConsoleScreen {
                             self.start_boot();
                             return Outcome::Consumed;
                         }
+                        KeyCode::Char(d @ '1'..='4')
+                            if self.transcript.is_empty() && self.input.text().is_empty() =>
+                        {
+                            let idx = (d as u8 - b'1') as usize;
+                            let prompt = STARTER_PROMPTS[idx].0.to_string();
+                            return self.submit_text(prompt);
+                        }
+                        KeyCode::Char('p' | 'P') if cur_focus == ReadyFocus::Composer => {
+                            if !self.prompt_history.is_empty() {
+                                let next = match self.history_cursor {
+                                    None => self.prompt_history.len() - 1,
+                                    Some(i) => i.saturating_sub(1),
+                                };
+                                self.history_cursor = Some(next);
+                                self.input = Input::with_text(self.prompt_history[next].clone());
+                            }
+                            return Outcome::Consumed;
+                        }
+                        KeyCode::Char('n' | 'N') if cur_focus == ReadyFocus::Composer => {
+                            if let Some(i) = self.history_cursor {
+                                if i + 1 < self.prompt_history.len() {
+                                    self.history_cursor = Some(i + 1);
+                                    self.input =
+                                        Input::with_text(self.prompt_history[i + 1].clone());
+                                } else {
+                                    self.history_cursor = None;
+                                    self.input.clear();
+                                }
+                            }
+                            return Outcome::Consumed;
+                        }
                         KeyCode::Char('c' | 'C') => {
                             return Outcome::Continue;
                         }
@@ -2280,6 +3109,9 @@ impl Screen for AgentConsoleScreen {
                 }
 
                 if key.code == KeyCode::Tab && !ctrl && !alt {
+                    if cur_focus == ReadyFocus::Composer && self.autocomplete_slash() {
+                        return Outcome::Consumed;
+                    }
                     let next = match cur_focus {
                         ReadyFocus::Composer => ReadyFocus::Transcript,
                         ReadyFocus::Transcript => ReadyFocus::Composer,
@@ -2313,6 +3145,14 @@ impl Screen for AgentConsoleScreen {
                             self.scroll = self.scroll.saturating_add(2);
                             return Outcome::Consumed;
                         }
+                        KeyCode::Char('[') if !ctrl && !alt => {
+                            self.step_selected_tool(-1);
+                            return Outcome::Consumed;
+                        }
+                        KeyCode::Char(']') if !ctrl && !alt => {
+                            self.step_selected_tool(1);
+                            return Outcome::Consumed;
+                        }
                         KeyCode::PageUp => {
                             self.auto_follow = false;
                             let step = self.transcript_height.get().max(4) as usize;
@@ -2342,8 +3182,7 @@ impl Screen for AgentConsoleScreen {
                     },
                     ReadyFocus::Composer => match key.code {
                         KeyCode::Enter if !ctrl && !alt => {
-                            self.submit_prompt();
-                            return Outcome::Consumed;
+                            return self.submit_prompt();
                         }
                         KeyCode::Up if !ctrl && !alt => {
                             if !self.prompt_history.is_empty() {
@@ -2565,5 +3404,64 @@ mod tests {
         assert_eq!(s.key(ctrl('l'), &design), Outcome::Consumed);
         assert!(s.transcript.is_empty());
         assert!(s.used_tokens > 0 && s.used_tokens < 800);
+    }
+
+    #[test]
+    fn ctrl_x_toggles_sheet_height_and_slash_commands_work() {
+        let design = Design::solarized();
+        let mut s = AgentConsoleScreen::for_snapshot();
+        assert!(!s.sheet_tall);
+        assert_eq!(s.key(ctrl('x'), &design), Outcome::Consumed);
+        assert!(s.sheet_tall);
+        assert_eq!(s.key(press(KeyCode::F(11)), &design), Outcome::Consumed);
+        assert!(!s.sheet_tall);
+
+        // Slash autocomplete completes `/m` -> `/model`.
+        s.input = Input::with_text("/m");
+        assert_eq!(s.key(press(KeyCode::Tab), &design), Outcome::Consumed);
+        assert_eq!(s.input.text(), "/model");
+
+        // `/quit` cleanly exits with OK.
+        s.input = Input::with_text("/quit");
+        assert_eq!(
+            s.key(press(KeyCode::Enter), &design),
+            Outcome::Done(hayato_ui::app::exit::OK)
+        );
+    }
+
+    #[test]
+    fn ctrl_1_triggers_starter_prompt_when_empty() {
+        let design = Design::solarized();
+        let mut s = AgentConsoleScreen::for_snapshot();
+        s.clear_session();
+        assert!(s.transcript.is_empty());
+        assert_eq!(s.key(ctrl('1'), &design), Outcome::Consumed);
+        assert!(matches!(
+            s.transcript.first(),
+            Some(TranscriptItem::User(t)) if t == STARTER_PROMPTS[0].0
+        ));
+    }
+
+    #[test]
+    fn unavailable_phase_supports_action_navigation_and_click() {
+        let design = Design::solarized();
+        let mut s = AgentConsoleScreen::for_snapshot();
+        s.phase = Phase::Unavailable {
+            summary: "Not fetched".into(),
+            detail: "Details".into(),
+            can_fetch: true,
+            selected_action: 0,
+        };
+        assert_eq!(s.key(press(KeyCode::Right), &design), Outcome::Consumed);
+        assert!(matches!(
+            s.phase,
+            Phase::Unavailable {
+                selected_action: 1,
+                ..
+            }
+        ));
+        // Clicking action 1 opens ModelPicker.
+        assert_eq!(s.click(Some(HIT_UNAVAIL_BASE + 1)), Outcome::Consumed);
+        assert_eq!(s.phase(), Some("model_picker"));
     }
 }

@@ -299,7 +299,7 @@ impl LlamaServerHandle {
             server_args.extend(["--device", "none", "-fa", "on", "-b", "256", "-ub", "128"]);
         }
 
-        let log_path = std::env::temp_dir().join(format!("hayato-llama-{port}.log"));
+        let log_path = hayato_ui::runtime::runtime_dir().join(format!("hayato-llama-{port}.log"));
         let stderr_cfg = std::fs::File::create(&log_path)
             .map(Stdio::from)
             .unwrap_or_else(|_| Stdio::null());
