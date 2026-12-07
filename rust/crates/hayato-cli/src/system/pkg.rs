@@ -9,9 +9,10 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant};
 
-use hayato_ui::widgets::{Confirm, ConfirmAction, put, put_trunc};
+use hayato_ui::widgets::{BRAILLE_SPINNER, Confirm, ConfirmAction, put, put_trunc};
 use hayato_ui::{
     BodyCtx, ColorRole, Design, Glyph, Header, Input, KeyHint, ListAction, ListState, Outcome, Row,
     Screen, TaskView, TextStyle, draw_card, draw_empty, draw_filter_bar,
@@ -59,11 +60,36 @@ pub enum GuardPrompt {
     Blocked { title: String, lines: Vec<String> },
 }
 
+/// Result returned by a background search or safety simulation.
+enum PkgWorkResult {
+    Search {
+        query: String,
+        packages: Vec<PackageEntry>,
+        first_info: Option<(String, PackageInfo)>,
+    },
+    Guard {
+        pending: Pending,
+        verdict: Result<Verdict, String>,
+    },
+}
+
+/// Opaque channel handle for an in-flight background search or safety check.
+pub struct PkgWork(Receiver<PkgWorkResult>);
+
 /// Stage of the package screen. `Installing` owns the task view, so a stage
 /// that says "installing" cannot exist without the view that draws it.
 pub enum PkgStage {
     Query,
     Results,
+    Working {
+        card_title: &'static str,
+        title: String,
+        detail: String,
+        work: PkgWork,
+        return_to_results: bool,
+        started_at: Instant,
+        tick: usize,
+    },
     Guard(Box<GuardPrompt>),
     Installing(Box<TaskView>),
 }
@@ -78,6 +104,7 @@ pub struct PkgScreen {
     header: Header,
     keybar: Vec<KeyHint>,
     results_keyhints: Vec<KeyHint>,
+    working_keyhints: Vec<KeyHint>,
     guard_keyhints: Vec<KeyHint>,
     rows_height: Cell<u16>,
     stage: PkgStage,
@@ -127,6 +154,7 @@ impl PkgScreen {
                 KeyHint::new("^G", "full-upgrade"),
                 KeyHint::new("Esc", "new search"),
             ],
+            working_keyhints: vec![KeyHint::new("Esc", "cancel")],
             rows_height: Cell::new(16),
             guard_keyhints: Vec::new(),
             stage: PkgStage::Query,
@@ -168,10 +196,25 @@ impl PkgScreen {
         installed
     }
 
-    pub fn search(&mut self, query: &str) {
-        self.query = query.to_string();
-        self.stage = PkgStage::Results;
+    fn fetch_package_info(name: &str, fallback_desc: &str) -> PackageInfo {
+        let output = Command::new("apt-cache")
+            .args(["show", "--", name])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output();
+        match output {
+            Ok(out) if out.status.success() => {
+                parse_apt_show(&String::from_utf8_lossy(&out.stdout))
+            }
+            _ => PackageInfo {
+                description: vec![fallback_desc.to_string()],
+                ..Default::default()
+            },
+        }
+    }
 
+    fn execute_search(query: &str) -> (Vec<PackageEntry>, Option<(String, PackageInfo)>) {
         let (output, installed) = std::thread::scope(|scope| {
             let inst_handle = scope.spawn(Self::load_installed);
             let out = Command::new("apt-cache")
@@ -218,10 +261,61 @@ impl PkgScreen {
                 .then_with(|| a.name.cmp(&b.name))
         });
 
+        let first_info = packages.first().map(|first| {
+            (
+                first.name.clone(),
+                Self::fetch_package_info(&first.name, &first.description),
+            )
+        });
+        (packages, first_info)
+    }
+
+    pub fn search(&mut self, query: &str) {
+        let q = query.trim().to_string();
+        if q.is_empty() {
+            return;
+        }
+        let return_to_results =
+            matches!(self.stage, PkgStage::Results) && !self.packages.is_empty();
+        self.query = q.clone();
+        let (tx, rx) = mpsc::channel();
+        let title = format!("Searching Debian APT for \"{q}\"");
+        self.header = Header::new("Hayato")
+            .subtitle("Packages")
+            .status(format!("{} {title}…", BRAILLE_SPINNER[0]));
+        self.stage = PkgStage::Working {
+            card_title: "Searching packages",
+            title,
+            detail: "Querying apt-cache and installed package state…".to_string(),
+            work: PkgWork(rx),
+            return_to_results,
+            started_at: Instant::now(),
+            tick: 0,
+        };
+        std::thread::spawn(move || {
+            let (packages, first_info) = Self::execute_search(&q);
+            let _ = tx.send(PkgWorkResult::Search {
+                query: q,
+                packages,
+                first_info,
+            });
+        });
+    }
+
+    fn apply_search_results(
+        &mut self,
+        query: String,
+        packages: Vec<PackageEntry>,
+        first_info: Option<(String, PackageInfo)>,
+    ) {
+        self.query = query;
         self.packages = packages;
+        if let Some((name, info)) = first_info {
+            self.detail_cache.insert(name, info);
+        }
         self.list
             .set_rows(self.packages.iter().map(Self::package_row).collect());
-        self.ensure_selected_info();
+        self.stage = PkgStage::Results;
         self.header = Header::new("Hayato")
             .subtitle(format!("Packages \u{00b7} \"{}\"", self.query))
             .status(format!(
@@ -242,21 +336,7 @@ impl PkgScreen {
         if self.detail_cache.contains_key(&pkg.name) {
             return;
         }
-        let output = Command::new("apt-cache")
-            .args(["show", "--", &pkg.name])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .output();
-        let info = match output {
-            Ok(out) if out.status.success() => {
-                parse_apt_show(&String::from_utf8_lossy(&out.stdout))
-            }
-            _ => PackageInfo {
-                description: vec![pkg.description.clone()],
-                ..Default::default()
-            },
-        };
+        let info = Self::fetch_package_info(&pkg.name, &pkg.description);
         self.detail_cache.insert(pkg.name, info);
     }
 
@@ -431,13 +511,47 @@ impl PkgScreen {
         row
     }
 
-    /// Simulate first, then either run, ask, or refuse (`pkg_guard`).
+    /// Simulate first in the background, then either run, ask, or refuse (`pkg_guard`).
     fn guarded(&mut self, pending: Pending) {
-        let verdict = match &pending {
-            Pending::Install(name) => pkg_guard::check_install(&[name.as_str()]),
-            Pending::Remove(name) => pkg_guard::check_remove(&[name.as_str()]),
-            Pending::FullUpgrade => pkg_guard::check_full_upgrade(),
+        let return_to_results = matches!(self.stage, PkgStage::Results) && !self.query.is_empty();
+        let (title, detail) = match &pending {
+            Pending::Install(name) => (
+                format!("Checking install safety for {name}"),
+                "Running apt-get -s --no-install-recommends & safety guard…".to_string(),
+            ),
+            Pending::Remove(name) => (
+                format!("Checking removal safety for {name}"),
+                "Verifying kernel, boot & desktop session dependencies…".to_string(),
+            ),
+            Pending::FullUpgrade => (
+                "Checking system upgrade safety".to_string(),
+                "Simulating apt-get full-upgrade against protected packages…".to_string(),
+            ),
         };
+        let (tx, rx) = mpsc::channel();
+        self.header = Header::new("Hayato")
+            .subtitle("Packages")
+            .status(format!("{} {title}…", BRAILLE_SPINNER[0]));
+        self.stage = PkgStage::Working {
+            card_title: "Checking safety and dependencies",
+            title,
+            detail,
+            work: PkgWork(rx),
+            return_to_results,
+            started_at: Instant::now(),
+            tick: 0,
+        };
+        std::thread::spawn(move || {
+            let verdict = match &pending {
+                Pending::Install(name) => pkg_guard::check_install(&[name.as_str()]),
+                Pending::Remove(name) => pkg_guard::check_remove(&[name.as_str()]),
+                Pending::FullUpgrade => pkg_guard::check_full_upgrade(),
+            };
+            let _ = tx.send(PkgWorkResult::Guard { pending, verdict });
+        });
+    }
+
+    fn finish_guard(&mut self, pending: Pending, verdict: Result<Verdict, String>) {
         let what = match &pending {
             Pending::Install(name) => format!("Install {name}"),
             Pending::Remove(name) => format!("Remove {name}"),
@@ -467,6 +581,21 @@ impl PkgScreen {
         }
     }
 
+    fn restore_idle_header(&mut self) {
+        if matches!(self.stage, PkgStage::Results) && !self.query.is_empty() {
+            self.header = Header::new("Hayato")
+                .subtitle(format!("Packages \u{00b7} \"{}\"", self.query))
+                .status(format!(
+                    "{} matches \u{00b7} type to filter \u{00b7} Enter installs",
+                    self.packages.len()
+                ));
+        } else {
+            self.header = Header::new("Hayato")
+                .subtitle("Packages")
+                .status("Type a package name and press Enter \u{00b7} or pick an action below");
+        }
+    }
+
     fn enter_guard(&mut self, prompt: GuardPrompt) {
         self.guard_keyhints = match &prompt {
             GuardPrompt::Warn { .. } => vec![
@@ -485,6 +614,7 @@ impl PkgScreen {
         } else {
             PkgStage::Results
         };
+        self.restore_idle_header();
     }
 
     fn run_pending(&mut self, pending: Pending) {
@@ -652,11 +782,53 @@ impl Screen for PkgScreen {
     fn needs_tick(&self) -> Option<Duration> {
         match &self.stage {
             PkgStage::Installing(tv) => tv.needs_tick(),
+            PkgStage::Working { .. } => Some(Duration::from_millis(80)),
             _ => None,
         }
     }
 
     fn tick(&mut self) -> Outcome {
+        if let PkgStage::Working {
+            work,
+            tick,
+            title,
+            return_to_results,
+            ..
+        } = &mut self.stage
+        {
+            match work.0.try_recv() {
+                Ok(PkgWorkResult::Search {
+                    query,
+                    packages,
+                    first_info,
+                }) => {
+                    self.apply_search_results(query, packages, first_info);
+                    return Outcome::Consumed;
+                }
+                Ok(PkgWorkResult::Guard { pending, verdict }) => {
+                    self.finish_guard(pending, verdict);
+                    return Outcome::Consumed;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    let back = *return_to_results;
+                    self.stage = if back {
+                        PkgStage::Results
+                    } else {
+                        PkgStage::Query
+                    };
+                    self.restore_idle_header();
+                    return Outcome::Consumed;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    *tick = (*tick + 1) % BRAILLE_SPINNER.len();
+                    let sp = BRAILLE_SPINNER[*tick];
+                    self.header = Header::new("Hayato")
+                        .subtitle("Packages")
+                        .status(format!("{sp} {title}…"));
+                    return Outcome::Consumed;
+                }
+            }
+        }
         match &mut self.stage {
             PkgStage::Installing(tv) => tv.tick(),
             _ => Outcome::Continue,
@@ -666,6 +838,57 @@ impl Screen for PkgScreen {
     fn draw(&mut self, ctx: &mut BodyCtx) {
         if let PkgStage::Installing(tv) = &mut self.stage {
             tv.draw(ctx);
+            return;
+        }
+        if let PkgStage::Working {
+            card_title,
+            title,
+            detail,
+            started_at,
+            tick,
+            ..
+        } = &self.stage
+        {
+            draw_card(ctx.buf, ctx.area, ctx.design, Some(card_title), true);
+            let inner = Rect::new(
+                ctx.area.x + 2,
+                ctx.area.y + 1,
+                ctx.area.width.saturating_sub(4),
+                ctx.area.height.saturating_sub(2),
+            );
+            if inner.width >= 16 && inner.height >= 4 {
+                let sp = BRAILLE_SPINNER[*tick % BRAILLE_SPINNER.len()];
+                let elapsed = started_at.elapsed().as_secs();
+                let heading = if elapsed > 0 {
+                    format!("{sp} {title} ({elapsed}s)")
+                } else {
+                    format!("{sp} {title}…")
+                };
+                let accent = Style::default()
+                    .fg(ctx.design.color(ColorRole::Accent))
+                    .add_modifier(Modifier::BOLD);
+                put_trunc(ctx.buf, inner.x, inner.y + 1, &heading, inner.width, accent);
+                if inner.height >= 4 {
+                    put_trunc(
+                        ctx.buf,
+                        inner.x,
+                        inner.y + 3,
+                        detail,
+                        inner.width,
+                        ctx.design.style(TextStyle::Dim),
+                    );
+                }
+                if inner.height >= 6 {
+                    put_trunc(
+                        ctx.buf,
+                        inner.x,
+                        inner.y + 5,
+                        "Press Esc to cancel.",
+                        inner.width,
+                        ctx.design.style(TextStyle::Dim),
+                    );
+                }
+            }
             return;
         }
         if let PkgStage::Guard(prompt) = &self.stage {
@@ -706,6 +929,7 @@ impl Screen for PkgScreen {
         let card_title = match &self.stage {
             PkgStage::Query => "Search",
             PkgStage::Results => "Results",
+            PkgStage::Working { card_title, .. } => card_title,
             PkgStage::Installing(_) | PkgStage::Guard(_) => "Installing",
         };
         draw_card(ctx.buf, left, ctx.design, Some(card_title), true);
@@ -777,7 +1001,7 @@ impl Screen for PkgScreen {
                 self.rows_height.set(rows.height);
                 self.list.render(rows, ctx.buf, ctx.design, true);
             }
-            PkgStage::Installing(_) | PkgStage::Guard(_) => {}
+            PkgStage::Working { .. } | PkgStage::Installing(_) | PkgStage::Guard(_) => {}
         }
 
         if let Some(right_area) = right {
@@ -788,6 +1012,27 @@ impl Screen for PkgScreen {
     fn key(&mut self, key: KeyEvent, design: &Design) -> Outcome {
         if key.kind != KeyEventKind::Press {
             return Outcome::Continue;
+        }
+
+        if let PkgStage::Working {
+            return_to_results, ..
+        } = &self.stage
+        {
+            if key.modifiers.contains(KeyModifiers::CONTROL)
+                && matches!(key.code, KeyCode::Char('c' | 'C'))
+            {
+                return Outcome::Continue;
+            }
+            if matches!(key.code, KeyCode::Esc | KeyCode::Backspace) {
+                let back = *return_to_results;
+                self.stage = if back {
+                    PkgStage::Results
+                } else {
+                    PkgStage::Query
+                };
+                self.restore_idle_header();
+            }
+            return Outcome::Consumed;
         }
 
         if matches!(self.stage, PkgStage::Guard(_)) {
@@ -965,7 +1210,7 @@ impl Screen for PkgScreen {
         match &self.stage {
             PkgStage::Query => self.quick_list.hit_row(rows, x, y, design),
             PkgStage::Results => self.list.hit_row(rows, x, y, design),
-            PkgStage::Installing(_) | PkgStage::Guard(_) => None,
+            PkgStage::Working { .. } | PkgStage::Installing(_) | PkgStage::Guard(_) => None,
         }
     }
 
@@ -973,6 +1218,7 @@ impl Screen for PkgScreen {
         match &self.stage {
             PkgStage::Query => Some(&self.keybar),
             PkgStage::Results => Some(&self.results_keyhints),
+            PkgStage::Working { .. } => Some(&self.working_keyhints),
             PkgStage::Guard(_) => Some(&self.guard_keyhints),
             PkgStage::Installing(tv) => tv.keybar(),
         }
@@ -989,6 +1235,7 @@ impl Screen for PkgScreen {
         Some(match &self.stage {
             PkgStage::Query => "query",
             PkgStage::Results => "results",
+            PkgStage::Working { .. } => "working",
             PkgStage::Guard(_) => "guard",
             PkgStage::Installing(_) => "installing",
         })
@@ -1145,5 +1392,79 @@ Description-en: Recursively searches directories for a regex pattern
                 .as_deref()
                 .is_some_and(|d| d.contains("installed"))
         );
+    }
+
+    #[test]
+    fn working_stage_spins_renders_and_cancels_or_finishes() {
+        let mut screen = PkgScreen::new();
+        let design = Design::solarized();
+        let (tx, rx) = mpsc::channel();
+        screen.stage = PkgStage::Working {
+            card_title: "Checking safety and dependencies",
+            title: "Checking install safety for ripgrep".to_string(),
+            detail: "Running apt-get -s --no-install-recommends & safety guard…".to_string(),
+            work: PkgWork(rx),
+            return_to_results: false,
+            started_at: Instant::now(),
+            tick: 0,
+        };
+
+        assert_eq!(screen.phase(), Some("working"));
+        assert_eq!(screen.needs_tick(), Some(Duration::from_millis(80)));
+
+        let mut buf = Buffer::empty(Rect::new(0, 0, 80, 20));
+        let mut ctx = BodyCtx {
+            area: Rect::new(0, 0, 80, 20),
+            buf: &mut buf,
+            design: &design,
+        };
+        screen.draw(&mut ctx);
+        let text: String = (0..20)
+            .flat_map(|y| (0..80).map(move |x| (x, y)))
+            .map(|(x, y)| buf[(x, y)].symbol())
+            .collect();
+        assert!(text.contains("Checking safety and dependencies"));
+        assert!(text.contains("Checking install safety for ripgrep"));
+        assert!(text.contains(BRAILLE_SPINNER[0]));
+
+        assert_eq!(screen.tick(), Outcome::Consumed);
+        assert!(
+            screen
+                .header()
+                .and_then(|h| h.status.as_deref())
+                .is_some_and(|s| s.contains(BRAILLE_SPINNER[1]))
+        );
+
+        // Sending search results transitions cleanly to Results.
+        tx.send(PkgWorkResult::Search {
+            query: "ripgrep".to_string(),
+            packages: vec![PackageEntry {
+                name: "ripgrep".to_string(),
+                description: "Recursively searches directories".to_string(),
+                installed: false,
+            }],
+            first_info: None,
+        })
+        .unwrap();
+        assert_eq!(screen.tick(), Outcome::Consumed);
+        assert_eq!(screen.phase(), Some("results"));
+        assert_eq!(screen.needs_tick(), None);
+
+        // Esc during Working returns cleanly to the previous stage.
+        let (_tx2, rx2) = mpsc::channel();
+        screen.stage = PkgStage::Working {
+            card_title: "Checking safety and dependencies",
+            title: "Checking install safety for ripgrep".to_string(),
+            detail: "Simulating…".to_string(),
+            work: PkgWork(rx2),
+            return_to_results: true,
+            started_at: Instant::now(),
+            tick: 0,
+        };
+        assert_eq!(
+            screen.key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE), &design),
+            Outcome::Consumed
+        );
+        assert_eq!(screen.phase(), Some("results"));
     }
 }

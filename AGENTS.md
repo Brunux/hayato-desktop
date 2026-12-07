@@ -253,10 +253,13 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
    Intent-first Debian `forky` application discovery, updates, and cleanup. Curated intents and
    apps live in `packages/software/catalog.json` (embedded via `include_str!` and validated on
    load so missing packages, orphan intent refs, or kernel/protected packages fail unit tests;
-   no `toml` crate needed). Never run background APT daemons or block `draw()` on APT: load
-   metadata asynchronously via channel, key disk cache (`$XDG_CACHE_HOME/hayato/software/meta/`)
-   by `/var/lib/apt/lists` mtime, and route every install/update/remove/cleanup through
-   `pkg_guard`. Keep `bar-updates` and `hayato menu pkg` intact as the low-level package fallback.
+   no `toml` crate needed). Never run background APT daemons or block `draw()` or `key()` on APT:
+   load metadata, update/cleanup probes, Debian search, and `pkg_guard` simulations asynchronously
+   via channel (`Phase::Simulating` in `software/mod.rs`, `PkgStage::Working` in `pkg.rs`) with
+   live `BRAILLE_SPINNER` indicators (`80 ms` tick only while working, `0 Hz` idle), key disk
+   cache (`$XDG_CACHE_HOME/hayato/software/meta/`) by `/var/lib/apt/lists` mtime, and route every
+   install/update/remove/cleanup through `pkg_guard`. Keep `bar-updates` and `hayato menu pkg`
+   intact as the low-level package fallback.
 13. **A file card opens its folder**: a notification about a written file carries the
    `x-hayato-open-path` hint (`Card::open_path`, `hayato notify --open`, or `BUSY_OPEN` for a
    busy result). A left click on the card body runs `hayato-files <parent>`; grimshot predates the

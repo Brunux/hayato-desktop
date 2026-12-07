@@ -15,7 +15,9 @@ use std::io;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
-use hayato_ui::widgets::{Confirm, ConfirmAction, Input, InputAction, put, put_trunc};
+use hayato_ui::widgets::{
+    BRAILLE_SPINNER, Confirm, ConfirmAction, Input, InputAction, put, put_trunc,
+};
 use hayato_ui::{
     BodyCtx, ColorRole, Design, Glyph, Header, KeyHint, ListAction, ListState, Outcome, Row,
     Screen, TaskView, TextStyle, draw_badge, draw_card_with,
@@ -185,6 +187,13 @@ enum Phase {
         app: AppRef,
         from: Box<Phase>,
     },
+    Simulating {
+        seq: u64,
+        title: String,
+        detail: String,
+        return_to: Box<Phase>,
+        started_at: Instant,
+    },
     Confirm(Box<ConfirmKind>),
     Running {
         task: Box<TaskView>,
@@ -199,6 +208,27 @@ struct DetailPayload {
     preview: Option<TransactionPreview>,
 }
 
+enum SimOutcome {
+    Install {
+        pkg: String,
+        preview: TransactionPreview,
+    },
+    Remove {
+        pkg: String,
+        preview: TransactionPreview,
+    },
+    UpdateGuard {
+        pkgs: Vec<String>,
+        verdict: Result<Verdict, String>,
+    },
+    CleanupAutoremove {
+        apt_cache: bool,
+        residual: Vec<String>,
+        trash_thumbs: bool,
+        verdict: Result<Verdict, String>,
+    },
+}
+
 enum BgMsg {
     InitialUpdates(Vec<UpdateEntry>),
     BatchMeta(HashMap<String, PackageMeta>),
@@ -208,6 +238,10 @@ enum BgMsg {
         matches: Vec<DebianMatch>,
     },
     CleanupReady(CleanupSnapshot),
+    SimulationReady {
+        seq: u64,
+        outcome: Box<SimOutcome>,
+    },
 }
 
 #[derive(Clone)]
@@ -263,6 +297,10 @@ pub struct SoftwareScreen {
     detail_preview: HashMap<String, TransactionPreview>,
     debian_results: Vec<DebianMatch>,
     searching_debian: bool,
+    loading_updates: bool,
+    loading_detail: Option<String>,
+    spinner_tick: usize,
+    sim_seq: u64,
 
     phase: Phase,
     search_input: Input,
@@ -302,6 +340,10 @@ impl SoftwareScreen {
             detail_preview: HashMap::new(),
             debian_results: Vec::new(),
             searching_debian: false,
+            loading_updates: true,
+            loading_detail: None,
+            spinner_tick: 0,
+            sim_seq: 0,
             phase: Phase::Tab(initial_tab),
             search_input: Input::new(),
             cursor_blink_on: true,
@@ -335,7 +377,28 @@ impl SoftwareScreen {
         screen
     }
 
-    fn spawn_initial_probes(&self) {
+    fn spinner_frame(&self) -> &'static str {
+        BRAILLE_SPINNER[self.spinner_tick % BRAILLE_SPINNER.len()]
+    }
+
+    fn is_working(&self) -> bool {
+        if matches!(self.phase, Phase::Simulating { .. }) {
+            return true;
+        }
+        match self.base_phase() {
+            Phase::Tab(Tab::Discover) => self.loading_updates,
+            Phase::Tab(Tab::Updates) => self.loading_updates,
+            Phase::Tab(Tab::Cleanup) => self.cleanup.is_none(),
+            Phase::Results { .. } => self.searching_debian,
+            Phase::Detail { app, .. } => {
+                self.loading_detail.as_deref() == Some(app.package_name(&self.catalog))
+            }
+            _ => false,
+        }
+    }
+
+    fn spawn_initial_probes(&mut self) {
+        self.loading_updates = true;
         let tx = self.bg_tx.clone();
         std::thread::spawn(move || {
             let ups = apt::fetch_upgradable();
@@ -404,6 +467,7 @@ impl SoftwareScreen {
             changed = true;
             match msg {
                 BgMsg::InitialUpdates(ups) => {
+                    self.loading_updates = false;
                     self.updates = ups;
                     self.rebuild_list();
                 }
@@ -418,6 +482,9 @@ impl SoftwareScreen {
                         access,
                         preview,
                     } = *payload;
+                    if self.loading_detail.as_deref() == Some(package.as_str()) {
+                        self.loading_detail = None;
+                    }
                     if let Some(m) = meta {
                         self.meta.insert(package.clone(), m);
                     }
@@ -425,6 +492,7 @@ impl SoftwareScreen {
                     if let Some(p) = preview {
                         self.detail_preview.insert(package, p);
                     }
+                    self.sync_chrome();
                 }
                 BgMsg::DebianSearch { query, matches } => {
                     if let Phase::Results { query: cur } = self.base_phase()
@@ -440,6 +508,9 @@ impl SoftwareScreen {
                     if matches!(self.base_phase(), Phase::Tab(Tab::Cleanup)) {
                         self.rebuild_list();
                     }
+                }
+                BgMsg::SimulationReady { seq, outcome } => {
+                    self.finish_simulation(seq, *outcome);
                 }
             }
         }
@@ -611,6 +682,10 @@ impl SoftwareScreen {
             detail_preview,
             debian_results: Vec::new(),
             searching_debian: false,
+            loading_updates: false,
+            loading_detail: None,
+            spinner_tick: 0,
+            sim_seq: 0,
             phase: Phase::Tab(Tab::Discover),
             search_input: Input::new(),
             cursor_blink_on: true,
@@ -767,7 +842,10 @@ impl SoftwareScreen {
                     }
                 }
                 if self.searching_debian {
-                    rows.push(Row::heading("Searching Debian APT…"));
+                    rows.push(Row::heading(format!(
+                        "{} Searching Debian APT…",
+                        self.spinner_frame()
+                    )));
                     tags.push(RowTag::Heading);
                 } else if !self.debian_results.is_empty() {
                     rows.push(Row::heading("More from Debian APT"));
@@ -837,6 +915,17 @@ impl SoftwareScreen {
                 }
             }
             Phase::Tab(Tab::Updates) => {
+                if self.loading_updates && self.updates.is_empty() {
+                    rows.push(
+                        Row::new(format!(
+                            "{} Checking for upgradable packages…",
+                            self.spinner_frame()
+                        ))
+                        .detail("Querying APT cache & security status")
+                        .glyph(Glyph::Sync),
+                    );
+                    tags.push(RowTag::Heading);
+                }
                 for (i, u) in self.updates.iter().enumerate() {
                     let glyph = if u.held_for_safety {
                         Glyph::Lock
@@ -940,9 +1029,12 @@ impl SoftwareScreen {
                     tags.push(RowTag::CleanRun);
                 } else {
                     rows.push(
-                        Row::new("Measuring reclaimable space…")
-                            .detail("Scanning apt cache, autoremove, trash & thumbnails")
-                            .glyph(Glyph::Sync),
+                        Row::new(format!(
+                            "{} Measuring reclaimable space…",
+                            self.spinner_frame()
+                        ))
+                        .detail("Scanning apt cache, autoremove, trash & thumbnails")
+                        .glyph(Glyph::Sync),
                     );
                     tags.push(RowTag::Heading);
                 }
@@ -950,6 +1042,7 @@ impl SoftwareScreen {
             Phase::Tab(Tab::Packages)
             | Phase::Search { .. }
             | Phase::Detail { .. }
+            | Phase::Simulating { .. }
             | Phase::Confirm(_)
             | Phase::Running { .. } => {
                 self.sync_chrome();
@@ -964,9 +1057,15 @@ impl SoftwareScreen {
 
     fn sync_chrome(&mut self) {
         let sec_count = self.updates.iter().filter(|u| u.is_security).count();
+        let sp = self.spinner_frame();
         let status = match self.base_phase() {
             Phase::Tab(Tab::Discover) => {
-                if !self.updates.is_empty() {
+                if self.loading_updates {
+                    format!(
+                        "{} packages installed · {sp} Checking updates…",
+                        self.installed.len()
+                    )
+                } else if !self.updates.is_empty() {
                     format!(
                         "{} installed · {} updates ({sec_count} security)",
                         self.installed.len(),
@@ -980,19 +1079,45 @@ impl SoftwareScreen {
                 }
             }
             Phase::Category { intent_idx } => self.catalog.intents[*intent_idx].title.clone(),
-            Phase::Results { query } => format!("Search: \"{query}\""),
-            Phase::Detail { app, .. } => app.display_name(&self.catalog).to_string(),
+            Phase::Results { query } => {
+                if self.searching_debian {
+                    format!("{sp} Searching Debian APT for \"{query}\"…")
+                } else {
+                    format!("Search: \"{query}\"")
+                }
+            }
+            Phase::Detail { app, .. } => {
+                let pkg = app.package_name(&self.catalog);
+                if self.loading_detail.as_deref() == Some(pkg) {
+                    format!(
+                        "{} · {sp} Loading details…",
+                        app.display_name(&self.catalog)
+                    )
+                } else {
+                    app.display_name(&self.catalog).to_string()
+                }
+            }
             Phase::Tab(Tab::Installed) => format!("{} installed", self.installed.len()),
             Phase::Tab(Tab::Updates) => {
-                format!("{} upgradable ({sec_count} security)", self.updates.len())
+                if self.loading_updates && self.updates.is_empty() {
+                    format!("{sp} Checking for updates…")
+                } else {
+                    format!("{} upgradable ({sec_count} security)", self.updates.len())
+                }
             }
             Phase::Tab(Tab::Cleanup) => self
                 .cleanup
                 .as_ref()
                 .map(|c| format!("{} reclaimable", format_bytes(c.total_reclaimable_bytes())))
-                .unwrap_or_else(|| "Scanning…".to_string()),
-            Phase::Tab(Tab::Packages) => "APT package search & upgrade".to_string(),
+                .unwrap_or_else(|| format!("{sp} Scanning…")),
+            Phase::Tab(Tab::Packages) => self
+                .pkg
+                .as_ref()
+                .and_then(|p| p.header())
+                .and_then(|h| h.status.clone())
+                .unwrap_or_else(|| "APT package search & upgrade".to_string()),
             Phase::Search { .. } => "Search".to_string(),
+            Phase::Simulating { title, .. } => format!("{sp} {title}…"),
             Phase::Confirm(k) => match &**k {
                 ConfirmKind::Ask { .. } => "Confirm".to_string(),
                 ConfirmKind::Blocked { .. } => "Blocked for safety".to_string(),
@@ -1065,6 +1190,7 @@ impl SoftwareScreen {
                 hints.push(KeyHint::new("Esc", "back"));
                 hints
             }
+            Phase::Simulating { .. } => vec![KeyHint::new("Esc", "cancel")],
             Phase::Confirm(k) => match &**k {
                 ConfirmKind::Ask { .. } => vec![
                     KeyHint::new("\u{2190}/\u{2192}", "choose"),
@@ -1163,6 +1289,7 @@ impl SoftwareScreen {
         let is_inst = self.installed.contains_key(&pkg);
         self.leave_search();
         let return_to = self.take_phase();
+        self.loading_detail = Some(pkg.clone());
         self.set_phase(Phase::Detail {
             app,
             from: Box::new(return_to),
@@ -1172,6 +1299,7 @@ impl SoftwareScreen {
     }
 
     fn switch_tab(&mut self, tab: Tab) {
+        self.loading_detail = None;
         self.set_phase(Phase::Tab(tab));
         if tab == Tab::Cleanup && self.cleanup.is_none() {
             self.spawn_cleanup_scan();
@@ -1198,88 +1326,51 @@ impl SoftwareScreen {
         self.switch_tab(next);
     }
 
+    fn next_sim_seq(&mut self) -> u64 {
+        self.sim_seq = self.sim_seq.wrapping_add(1);
+        self.sim_seq
+    }
+
     fn propose_transaction(&mut self, action: PendingAction) {
         self.leave_search();
         let return_to = Box::new(self.take_phase());
-        match &action {
+        match action {
             PendingAction::Install(pkg) => {
-                let preview = apt::simulate_transaction(pkg, false);
-                match preview.verdict {
-                    Verdict::Block(lines) => {
-                        self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Blocked {
-                            title: format!("Install {pkg}: blocked for safety"),
-                            lines,
-                            return_to,
-                        })));
-                    }
-                    Verdict::Warn(lines) => {
-                        let detail = format!(
-                            "{}\nAdds {} package(s) · {}",
-                            lines.join("\n"),
-                            preview.plan.installs.len(),
-                            format_kb(preview.net_disk_kb.max(0) as u64)
-                        );
-                        self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Ask {
-                            confirm: Confirm::new(format!("Install {pkg}?"), detail)
-                                .with_options(&["Cancel", "Install"]),
-                            action,
-                            return_to,
-                        })));
-                    }
-                    Verdict::Allow => {
-                        let summary = if let Some(err) = preview.blocked_or_err {
-                            format!("Simulation note: {err}")
-                        } else {
-                            format!(
-                                "Adds {} package(s) · ~{} disk · --no-install-recommends",
-                                preview.plan.installs.len(),
-                                format_kb(preview.net_disk_kb.max(0) as u64)
-                            )
-                        };
-                        self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Ask {
-                            confirm: Confirm::new(format!("Install {pkg}?"), summary)
-                                .with_options(&["Cancel", "Install"]),
-                            action,
-                            return_to,
-                        })));
-                    }
-                }
+                let seq = self.next_sim_seq();
+                self.set_phase(Phase::Simulating {
+                    seq,
+                    title: format!("Checking install plan for {pkg}"),
+                    detail: "Running apt-get -s --no-install-recommends & safety guard…"
+                        .to_string(),
+                    return_to,
+                    started_at: Instant::now(),
+                });
+                let tx = self.bg_tx.clone();
+                std::thread::spawn(move || {
+                    let preview = apt::simulate_transaction(&pkg, false);
+                    let _ = tx.send(BgMsg::SimulationReady {
+                        seq,
+                        outcome: Box::new(SimOutcome::Install { pkg, preview }),
+                    });
+                });
             }
             PendingAction::Remove(pkg) => {
-                let preview = apt::simulate_transaction(pkg, true);
-                match preview.verdict {
-                    Verdict::Block(lines) => {
-                        self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Blocked {
-                            title: format!("Remove {pkg}: blocked for safety"),
-                            lines,
-                            return_to,
-                        })));
-                    }
-                    Verdict::Warn(lines) => {
-                        self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Ask {
-                            confirm: Confirm::new(format!("Remove {pkg}?"), lines.join("\n"))
-                                .with_options(&["Cancel", "Remove"])
-                                .destructive(true),
-                            action,
-                            return_to,
-                        })));
-                    }
-                    Verdict::Allow => {
-                        self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Ask {
-                            confirm: Confirm::new(
-                                format!("Remove {pkg}?"),
-                                format!(
-                                    "Removes {} package(s) safely",
-                                    preview.plan.removes.len().max(1)
-                                ),
-                            )
-                            .with_options(&["Cancel", "Remove"])
-                            .destructive(true),
-                            action,
-                            return_to,
-                        })));
-                    }
-                }
+                let seq = self.next_sim_seq();
+                self.set_phase(Phase::Simulating {
+                    seq,
+                    title: format!("Checking removal safety for {pkg}"),
+                    detail: "Verifying kernel, boot & desktop session dependencies…".to_string(),
+                    return_to,
+                    started_at: Instant::now(),
+                });
+                let tx = self.bg_tx.clone();
+                std::thread::spawn(move || {
+                    let preview = apt::simulate_transaction(&pkg, true);
+                    let _ = tx.send(BgMsg::SimulationReady {
+                        seq,
+                        outcome: Box::new(SimOutcome::Remove { pkg, preview }),
+                    });
+                });
             }
             PendingAction::UpdatePackages(pkgs) => {
                 if pkgs.is_empty() {
@@ -1288,33 +1379,33 @@ impl SoftwareScreen {
                     self.sync_chrome();
                     return;
                 }
-                let refs: Vec<&str> = pkgs.iter().map(String::as_str).collect();
-                match pkg_guard::check_install(&refs) {
-                    Ok(Verdict::Block(lines)) => {
-                        self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Blocked {
-                            title: "Upgrade blocked for safety".to_string(),
-                            lines,
-                            return_to,
-                        })));
-                    }
-                    _ => {
-                        let msg = if pkgs.len() == 1 {
-                            format!("Update {} (--no-install-recommends)?", pkgs[0])
-                        } else {
-                            format!("Update {} packages (--no-install-recommends)?", pkgs.len())
-                        };
-                        self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Ask {
-                            confirm: Confirm::new("Apply updates?", msg)
-                                .with_options(&["Cancel", "Update"]),
-                            action,
-                            return_to,
-                        })));
-                    }
-                }
+                let seq = self.next_sim_seq();
+                let title = if pkgs.len() == 1 {
+                    format!("Checking update safety for {}", pkgs[0])
+                } else {
+                    format!("Checking update safety for {} packages", pkgs.len())
+                };
+                self.set_phase(Phase::Simulating {
+                    seq,
+                    title,
+                    detail: "Simulating upgrade to protect kernel, boot & desktop session…"
+                        .to_string(),
+                    return_to,
+                    started_at: Instant::now(),
+                });
+                let tx = self.bg_tx.clone();
+                std::thread::spawn(move || {
+                    let refs: Vec<&str> = pkgs.iter().map(String::as_str).collect();
+                    let verdict = pkg_guard::check_install(&refs);
+                    let _ = tx.send(BgMsg::SimulationReady {
+                        seq,
+                        outcome: Box::new(SimOutcome::UpdateGuard { pkgs, verdict }),
+                    });
+                });
             }
             PendingAction::UpdatePackageLists => {
                 self.set_phase(*return_to);
-                self.execute_pending(action);
+                self.execute_pending(PendingAction::UpdatePackageLists);
                 return;
             }
             PendingAction::RunCleanup {
@@ -1323,15 +1414,15 @@ impl SoftwareScreen {
                 residual,
                 trash_thumbs,
             } => {
-                let (purge, keep) = pkg_guard::split_residual(residual);
+                let (purge, keep) = pkg_guard::split_residual(&residual);
                 let mut desc: Vec<String> = Vec::new();
-                if *autoremove {
+                if autoremove {
                     desc.push("apt autoremove".to_string());
                 }
-                if *apt_cache {
+                if apt_cache {
                     desc.push("apt clean".to_string());
                 }
-                if *trash_thumbs {
+                if trash_thumbs {
                     desc.push("trash & thumbnails".to_string());
                 }
                 if !purge.is_empty() {
@@ -1349,9 +1440,137 @@ impl SoftwareScreen {
                 self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Ask {
                     confirm: Confirm::new("Clean selected items?", desc.join(" · "))
                         .with_options(&["Cancel", "Clean"]),
-                    action,
+                    action: PendingAction::RunCleanup {
+                        autoremove,
+                        apt_cache,
+                        residual,
+                        trash_thumbs,
+                    },
                     return_to,
                 })));
+            }
+        }
+        self.sync_chrome();
+    }
+
+    fn finish_simulation(&mut self, seq: u64, outcome: SimOutcome) {
+        let matches_active = matches!(self.phase, Phase::Simulating { seq: cur, .. } if cur == seq);
+        if !matches_active {
+            return;
+        }
+        let Phase::Simulating { return_to, .. } = self.take_phase() else {
+            unreachable!();
+        };
+        match outcome {
+            SimOutcome::Install { pkg, preview } => match preview.verdict {
+                Verdict::Block(lines) => {
+                    self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Blocked {
+                        title: format!("Install {pkg}: blocked for safety"),
+                        lines,
+                        return_to,
+                    })));
+                }
+                Verdict::Warn(lines) => {
+                    let detail = format!(
+                        "{}\nAdds {} package(s) · {}",
+                        lines.join("\n"),
+                        preview.plan.installs.len(),
+                        format_kb(preview.net_disk_kb.max(0) as u64)
+                    );
+                    self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Ask {
+                        confirm: Confirm::new(format!("Install {pkg}?"), detail)
+                            .with_options(&["Cancel", "Install"]),
+                        action: PendingAction::Install(pkg),
+                        return_to,
+                    })));
+                }
+                Verdict::Allow => {
+                    let summary = if let Some(err) = preview.blocked_or_err {
+                        format!("Simulation note: {err}")
+                    } else {
+                        format!(
+                            "Adds {} package(s) · ~{} disk · --no-install-recommends",
+                            preview.plan.installs.len(),
+                            format_kb(preview.net_disk_kb.max(0) as u64)
+                        )
+                    };
+                    self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Ask {
+                        confirm: Confirm::new(format!("Install {pkg}?"), summary)
+                            .with_options(&["Cancel", "Install"]),
+                        action: PendingAction::Install(pkg),
+                        return_to,
+                    })));
+                }
+            },
+            SimOutcome::Remove { pkg, preview } => match preview.verdict {
+                Verdict::Block(lines) => {
+                    self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Blocked {
+                        title: format!("Remove {pkg}: blocked for safety"),
+                        lines,
+                        return_to,
+                    })));
+                }
+                Verdict::Warn(lines) => {
+                    self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Ask {
+                        confirm: Confirm::new(format!("Remove {pkg}?"), lines.join("\n"))
+                            .with_options(&["Cancel", "Remove"])
+                            .destructive(true),
+                        action: PendingAction::Remove(pkg),
+                        return_to,
+                    })));
+                }
+                Verdict::Allow => {
+                    self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Ask {
+                        confirm: Confirm::new(
+                            format!("Remove {pkg}?"),
+                            format!(
+                                "Removes {} package(s) safely",
+                                preview.plan.removes.len().max(1)
+                            ),
+                        )
+                        .with_options(&["Cancel", "Remove"])
+                        .destructive(true),
+                        action: PendingAction::Remove(pkg),
+                        return_to,
+                    })));
+                }
+            },
+            SimOutcome::UpdateGuard { pkgs, verdict } => match verdict {
+                Ok(Verdict::Block(lines)) => {
+                    self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Blocked {
+                        title: "Upgrade blocked for safety".to_string(),
+                        lines,
+                        return_to,
+                    })));
+                }
+                _ => {
+                    let msg = if pkgs.len() == 1 {
+                        format!("Update {} (--no-install-recommends)?", pkgs[0])
+                    } else {
+                        format!("Update {} packages (--no-install-recommends)?", pkgs.len())
+                    };
+                    self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Ask {
+                        confirm: Confirm::new("Apply updates?", msg)
+                            .with_options(&["Cancel", "Update"]),
+                        action: PendingAction::UpdatePackages(pkgs),
+                        return_to,
+                    })));
+                }
+            },
+            SimOutcome::CleanupAutoremove {
+                apt_cache,
+                residual,
+                trash_thumbs,
+                verdict,
+            } => {
+                self.launch_cleanup_task(
+                    return_to,
+                    Some(verdict),
+                    apt_cache,
+                    residual,
+                    trash_thumbs,
+                );
+                return;
             }
         }
         self.sync_chrome();
@@ -1448,95 +1667,34 @@ impl SoftwareScreen {
                     residual,
                     trash_thumbs,
                 } => {
-                    let mut lbls = Vec::new();
-                    let mut cmds = Vec::new();
-                    // A step whose command is `true` is a line of the log: the
-                    // guard skipped the work and the label says why. Labels and
-                    // commands stay one for one, so the running step is always
-                    // the one named (`Task::spawn_steps` advances both by index).
                     if autoremove {
-                        // The same rule as an explicit removal (AGENTS.md 12d):
-                        // autoremove decides on its own what is "unused", and
-                        // on this image that has included the compositor's
-                        // package. Simulate first, and keep it if the plan is
-                        // one the UI would block.
-                        match pkg_guard::check_autoremove() {
-                            Ok(Verdict::Block(lines)) => {
-                                lbls.push(format!(
-                                    "Skip autoremove: it would remove the session's packages ({})",
-                                    lines.join(", ")
-                                ));
-                                cmds.push(vec!["true".into()]);
-                            }
-                            Err(error) => {
-                                lbls.push(format!("Skip autoremove: not simulated ({error})"));
-                                cmds.push(vec!["true".into()]);
-                            }
-                            _ => {
-                                lbls.push(
-                                    "Remove unused dependencies (apt autoremove)".to_string(),
-                                );
-                                cmds.push(vec![
-                                    "sudo".into(),
-                                    "-n".into(),
-                                    "DEBIAN_FRONTEND=noninteractive".into(),
-                                    "apt-get".into(),
-                                    "autoremove".into(),
-                                    "-y".into(),
-                                ]);
-                            }
-                        }
+                        let seq = self.next_sim_seq();
+                        self.set_phase(Phase::Simulating {
+                            seq,
+                            title: "Checking autoremove safety".to_string(),
+                            detail: "Simulating apt-get autoremove to protect desktop session…"
+                                .to_string(),
+                            return_to,
+                            started_at: Instant::now(),
+                        });
+                        let tx = self.bg_tx.clone();
+                        std::thread::spawn(move || {
+                            let verdict = pkg_guard::check_autoremove();
+                            let _ = tx.send(BgMsg::SimulationReady {
+                                seq,
+                                outcome: Box::new(SimOutcome::CleanupAutoremove {
+                                    apt_cache,
+                                    residual,
+                                    trash_thumbs,
+                                    verdict,
+                                }),
+                            });
+                        });
+                        self.sync_chrome();
+                        return;
                     }
-                    if apt_cache {
-                        lbls.push("Clean downloaded .deb cache".to_string());
-                        cmds.push(vec![
-                            "sudo".into(),
-                            "-n".into(),
-                            "apt-get".into(),
-                            "clean".into(),
-                        ]);
-                    }
-                    let (purge, keep) = pkg_guard::split_residual(&residual);
-                    if !keep.is_empty() {
-                        // A residual `sway` is Debian's conffile state after apt
-                        // swapped it for swayfx; purging it would delete
-                        // /etc/sway/config, so the bar and every keybind go.
-                        lbls.push(format!(
-                            "Keep {} (the session needs its config)",
-                            keep.join(", ")
-                        ));
-                        cmds.push(vec!["true".into()]);
-                    }
-                    if !purge.is_empty() {
-                        lbls.push(format!("Purge {} residual config(s)", purge.len()));
-                        let mut cmd =
-                            vec!["sudo".into(), "-n".into(), "dpkg".into(), "--purge".into()];
-                        cmd.extend(purge);
-                        cmds.push(cmd);
-                    }
-                    if trash_thumbs {
-                        lbls.push("Empty user trash & thumbnail cache".to_string());
-                        cmds.push(vec![
-                            "sh".into(),
-                            "-c".into(),
-                            "rm -rf \"$HOME/.local/share/Trash/files\" \"$HOME/.local/share/Trash/info\" \"$HOME/.cache/thumbnails\"".into(),
-                        ]);
-                    }
-                    // `Task::spawn_steps` refuses an empty sequence: if the
-                    // guard kept every selected item, the task still opens and
-                    // says what it kept instead of doing nothing.
-                    if cmds.is_empty() {
-                        if lbls.is_empty() {
-                            lbls.push("Nothing to clean".to_string());
-                        }
-                        cmds.push(vec!["true".into()]);
-                    }
-                    (
-                        format!("sw-clean-{}", std::process::id()),
-                        "Software Cleanup".to_string(),
-                        lbls,
-                        cmds,
-                    )
+                    self.launch_cleanup_task(return_to, None, apt_cache, residual, trash_thumbs);
+                    return;
                 }
             };
 
@@ -1547,6 +1705,111 @@ impl SoftwareScreen {
         )
         .runs(labels.clone());
         if let Ok(view) = super::privileged::start_task(&req, &tag, title, labels, false, steps) {
+            self.set_phase(Phase::Running {
+                task: Box::new(view),
+                return_to,
+            });
+            self.sync_chrome();
+        }
+    }
+
+    fn launch_cleanup_task(
+        &mut self,
+        return_to: Box<Phase>,
+        autoremove_verdict: Option<Result<Verdict, String>>,
+        apt_cache: bool,
+        residual: Vec<String>,
+        trash_thumbs: bool,
+    ) {
+        let mut lbls = Vec::new();
+        let mut cmds = Vec::new();
+        // A step whose command is `true` is a line of the log: the
+        // guard skipped the work and the label says why. Labels and
+        // commands stay one for one, so the running step is always
+        // the one named (`Task::spawn_steps` advances both by index).
+        if let Some(verdict) = autoremove_verdict {
+            // The same rule as an explicit removal (AGENTS.md 12d):
+            // autoremove decides on its own what is "unused", and
+            // on this image that has included the compositor's
+            // package. Simulate first, and keep it if the plan is
+            // one the UI would block.
+            match verdict {
+                Ok(Verdict::Block(lines)) => {
+                    lbls.push(format!(
+                        "Skip autoremove: it would remove the session's packages ({})",
+                        lines.join(", ")
+                    ));
+                    cmds.push(vec!["true".into()]);
+                }
+                Err(error) => {
+                    lbls.push(format!("Skip autoremove: not simulated ({error})"));
+                    cmds.push(vec!["true".into()]);
+                }
+                _ => {
+                    lbls.push("Remove unused dependencies (apt autoremove)".to_string());
+                    cmds.push(vec![
+                        "sudo".into(),
+                        "-n".into(),
+                        "DEBIAN_FRONTEND=noninteractive".into(),
+                        "apt-get".into(),
+                        "autoremove".into(),
+                        "-y".into(),
+                    ]);
+                }
+            }
+        }
+        if apt_cache {
+            lbls.push("Clean downloaded .deb cache".to_string());
+            cmds.push(vec![
+                "sudo".into(),
+                "-n".into(),
+                "apt-get".into(),
+                "clean".into(),
+            ]);
+        }
+        let (purge, keep) = pkg_guard::split_residual(&residual);
+        if !keep.is_empty() {
+            // A residual `sway` is Debian's conffile state after apt
+            // swapped it for swayfx; purging it would delete
+            // /etc/sway/config, so the bar and every keybind go.
+            lbls.push(format!(
+                "Keep {} (the session needs its config)",
+                keep.join(", ")
+            ));
+            cmds.push(vec!["true".into()]);
+        }
+        if !purge.is_empty() {
+            lbls.push(format!("Purge {} residual config(s)", purge.len()));
+            let mut cmd = vec!["sudo".into(), "-n".into(), "dpkg".into(), "--purge".into()];
+            cmd.extend(purge);
+            cmds.push(cmd);
+        }
+        if trash_thumbs {
+            lbls.push("Empty user trash & thumbnail cache".to_string());
+            cmds.push(vec![
+                "sh".into(),
+                "-c".into(),
+                "rm -rf \"$HOME/.local/share/Trash/files\" \"$HOME/.local/share/Trash/info\" \"$HOME/.cache/thumbnails\"".into(),
+            ]);
+        }
+        // `Task::spawn_steps` refuses an empty sequence: if the
+        // guard kept every selected item, the task still opens and
+        // says what it kept instead of doing nothing.
+        if cmds.is_empty() {
+            if lbls.is_empty() {
+                lbls.push("Nothing to clean".to_string());
+            }
+            cmds.push(vec!["true".into()]);
+        }
+        let tag = format!("sw-clean-{}", std::process::id());
+        let title = "Software Cleanup".to_string();
+        let req = super::privileged::PrivRequest::new(
+            "Software",
+            title.clone(),
+            "Installing, updating or removing software changes the system for every user.",
+        )
+        .runs(lbls.clone());
+        if let Ok(view) = super::privileged::start_task(&req, &tag, title, lbls, false, cmds) {
             self.set_phase(Phase::Running {
                 task: Box::new(view),
                 return_to,
@@ -1872,6 +2135,19 @@ impl SoftwareScreen {
         y += 2;
 
         // Metadata lines
+        let detail_loading = self.loading_detail.as_deref() == Some(pkg);
+        let sp = self.spinner_frame();
+        if detail_loading {
+            put_trunc(
+                buf,
+                x,
+                y,
+                &format!("{sp} Loading package metadata & install preview…"),
+                w,
+                accent,
+            );
+            y += 1;
+        }
         let inst_ver = self
             .installed
             .get(pkg)
@@ -1881,7 +2157,7 @@ impl SoftwareScreen {
             .meta
             .get(pkg)
             .map(|m| m.candidate.as_str())
-            .unwrap_or("loading…");
+            .unwrap_or(if detail_loading { "loading…" } else { "—" });
         put_trunc(buf, x, y, "Package", 12, dim);
         put_trunc(
             buf,
@@ -2017,6 +2293,54 @@ impl SoftwareScreen {
         }
         push_btn(DetailBtn::Back, " Back (Esc) ", sec_pill);
     }
+
+    fn draw_simulating(
+        &self,
+        buf: &mut Buffer,
+        area: Rect,
+        design: &Design,
+        title: &str,
+        detail: &str,
+        started_at: Instant,
+    ) {
+        let inner = draw_card_with(
+            buf,
+            area,
+            design,
+            Some("Checking safety and dependencies"),
+            ColorRole::Surface,
+            design.style(TextStyle::Title),
+        );
+        if inner.width < 20 || inner.height < 5 {
+            return;
+        }
+        let x = inner.x + 1;
+        let w = inner.width.saturating_sub(2);
+        let sp = self.spinner_frame();
+        let elapsed = started_at.elapsed().as_secs();
+        let heading = if elapsed > 0 {
+            format!("{sp} {title} ({elapsed}s)")
+        } else {
+            format!("{sp} {title}…")
+        };
+        let accent = Style::default()
+            .fg(design.color(ColorRole::Accent))
+            .add_modifier(Modifier::BOLD);
+        put_trunc(buf, x, inner.y + 1, &heading, w, accent);
+        if inner.height >= 4 {
+            put_trunc(buf, x, inner.y + 3, detail, w, design.style(TextStyle::Dim));
+        }
+        if inner.height >= 6 {
+            put_trunc(
+                buf,
+                x,
+                inner.y + 5,
+                "Press Esc to cancel.",
+                w,
+                design.style(TextStyle::Dim),
+            );
+        }
+    }
 }
 
 impl Screen for SoftwareScreen {
@@ -2045,6 +2369,7 @@ impl Screen for SoftwareScreen {
             Phase::Results { .. } => "results",
             Phase::Search { .. } => "search",
             Phase::Detail { .. } => "detail",
+            Phase::Simulating { .. } => "simulating",
             Phase::Confirm(_) => "confirm",
             Phase::Running { .. } => "running",
         })
@@ -2054,7 +2379,18 @@ impl Screen for SoftwareScreen {
         if let Phase::Running { task, .. } = &self.phase {
             return task.needs_tick();
         }
-        Some(Duration::from_millis(250))
+        if matches!(self.phase, Phase::Tab(Tab::Packages))
+            && let Some(d) = self.pkg.as_ref().and_then(|p| p.needs_tick())
+        {
+            return Some(d);
+        }
+        if self.is_working() {
+            return Some(Duration::from_millis(80));
+        }
+        if self.is_search_focused() {
+            return Some(Duration::from_millis(250));
+        }
+        None
     }
 
     fn tick(&mut self) -> Outcome {
@@ -2071,6 +2407,34 @@ impl Screen for SoftwareScreen {
             return res;
         }
         let mut changed = self.poll_bg();
+        if matches!(self.phase, Phase::Tab(Tab::Packages))
+            && let Some(pkg) = self.pkg.as_mut()
+        {
+            let res = pkg.tick();
+            if !matches!(res, Outcome::Continue) {
+                self.sync_chrome();
+                changed = true;
+            }
+        }
+        if self.is_working() {
+            self.spinner_tick = (self.spinner_tick + 1) % BRAILLE_SPINNER.len();
+            let list_has_spinner = matches!(
+                self.base_phase(),
+                Phase::Tab(Tab::Updates) if self.loading_updates && self.updates.is_empty()
+            ) || matches!(
+                self.base_phase(),
+                Phase::Tab(Tab::Cleanup) if self.cleanup.is_none()
+            ) || matches!(
+                self.base_phase(),
+                Phase::Results { .. } if self.searching_debian
+            );
+            if list_has_spinner {
+                self.rebuild_list();
+            } else {
+                self.sync_chrome();
+            }
+            changed = true;
+        }
         if self.is_search_focused() && self.last_blink.elapsed().as_millis() >= 500 {
             self.cursor_blink_on = !self.cursor_blink_on;
             self.last_blink = Instant::now();
@@ -2086,6 +2450,18 @@ impl Screen for SoftwareScreen {
     fn draw(&mut self, ctx: &mut BodyCtx) {
         if let Phase::Running { task, .. } = &mut self.phase {
             task.draw(ctx);
+            return;
+        }
+
+        if let Phase::Simulating {
+            title,
+            detail,
+            started_at,
+            ..
+        } = &self.phase
+        {
+            *self.hits.borrow_mut() = HitBoxes::default();
+            self.draw_simulating(ctx.buf, ctx.area, ctx.design, title, detail, *started_at);
             return;
         }
 
@@ -2269,6 +2645,23 @@ impl Screen for SoftwareScreen {
             return res;
         }
 
+        if let Phase::Simulating { .. } = &self.phase {
+            if key.modifiers.contains(KeyModifiers::CONTROL)
+                && matches!(key.code, KeyCode::Char('c' | 'C'))
+            {
+                return Outcome::Continue;
+            }
+            if matches!(key.code, KeyCode::Esc | KeyCode::Backspace) {
+                let Phase::Simulating { return_to, .. } = self.take_phase() else {
+                    unreachable!();
+                };
+                self.next_sim_seq();
+                self.set_phase(*return_to);
+                self.rebuild_list();
+            }
+            return Outcome::Consumed;
+        }
+
         if key.modifiers.contains(KeyModifiers::CONTROL)
             && matches!(key.code, KeyCode::Char('c' | 'C'))
         {
@@ -2443,6 +2836,7 @@ impl Screen for SoftwareScreen {
                             let Phase::Detail { from, .. } = self.take_phase() else {
                                 unreachable!();
                             };
+                            self.loading_detail = None;
                             self.set_phase(*from);
                             self.rebuild_list();
                             Outcome::Consumed
@@ -2462,6 +2856,7 @@ impl Screen for SoftwareScreen {
                         let Phase::Detail { from, .. } = self.take_phase() else {
                             unreachable!();
                         };
+                        self.loading_detail = None;
                         self.set_phase(*from);
                         self.rebuild_list();
                         return Outcome::Consumed;
@@ -2604,7 +2999,7 @@ impl Screen for SoftwareScreen {
     }
 
     fn hit(&self, _area: Rect, col: u16, row: u16, design: &Design) -> Option<usize> {
-        if matches!(self.phase, Phase::Running { .. }) {
+        if matches!(self.phase, Phase::Running { .. } | Phase::Simulating { .. }) {
             return None;
         }
         let in_rect = |r: Rect| {
@@ -2648,7 +3043,7 @@ impl Screen for SoftwareScreen {
     }
 
     fn click(&mut self, index: Option<usize>) -> Outcome {
-        if matches!(self.phase, Phase::Running { .. }) {
+        if matches!(self.phase, Phase::Running { .. } | Phase::Simulating { .. }) {
             return Outcome::Consumed;
         }
         let Some(index) = index else {
@@ -2730,6 +3125,7 @@ impl Screen for SoftwareScreen {
                             let Phase::Detail { from, .. } = self.take_phase() else {
                                 unreachable!();
                             };
+                            self.loading_detail = None;
                             self.set_phase(*from);
                             self.rebuild_list();
                         }
@@ -2994,5 +3390,86 @@ mod tests {
         s.switch_tab(Tab::Updates);
         assert_eq!(s.phase(), Some("updates"));
         assert!(!s.is_search_focused());
+    }
+
+    #[test]
+    fn simulating_phase_renders_spinner_ticks_and_cancels_on_esc() {
+        let mut s = SoftwareScreen::for_snapshot_discover();
+        let design = Design::solarized();
+        let seq = s.next_sim_seq();
+        s.set_phase(Phase::Simulating {
+            seq,
+            title: "Checking install plan for kdenlive".to_string(),
+            detail: "Running apt-get -s --no-install-recommends & safety guard…".to_string(),
+            return_to: Box::new(Phase::Tab(Tab::Discover)),
+            started_at: Instant::now(),
+        });
+        s.sync_chrome();
+
+        assert_eq!(s.phase(), Some("simulating"));
+        assert_eq!(s.needs_tick(), Some(Duration::from_millis(80)));
+
+        let mut buf = Buffer::empty(Rect::new(0, 0, 80, 20));
+        let mut ctx = BodyCtx {
+            area: Rect::new(0, 0, 80, 20),
+            buf: &mut buf,
+            design: &design,
+        };
+        s.draw(&mut ctx);
+        let text: String = (0..20)
+            .flat_map(|y| (0..80).map(move |x| (x, y)))
+            .map(|(x, y)| buf[(x, y)].symbol())
+            .collect();
+        assert!(text.contains("Checking safety and dependencies"));
+        assert!(text.contains("Checking install plan for kdenlive"));
+        assert!(text.contains(BRAILLE_SPINNER[0]));
+
+        assert_eq!(s.tick(), Outcome::Consumed);
+        assert_eq!(s.spinner_tick, 1);
+
+        assert_eq!(
+            s.key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE), &design),
+            Outcome::Consumed
+        );
+        assert_eq!(s.phase(), Some("discover"));
+        assert_eq!(s.needs_tick(), None);
+
+        // Stale simulation result after cancel is ignored.
+        s.finish_simulation(
+            seq,
+            SimOutcome::UpdateGuard {
+                pkgs: vec!["openssl".to_string()],
+                verdict: Ok(Verdict::Allow),
+            },
+        );
+        assert_eq!(s.phase(), Some("discover"));
+    }
+
+    #[test]
+    fn loading_updates_shows_spinner_and_clears_when_probe_finishes() {
+        let mut s = SoftwareScreen::for_snapshot_discover();
+        let (tx, rx) = mpsc::channel();
+        s.bg_tx = tx.clone();
+        s.bg_rx = Some(rx);
+        s.updates.clear();
+        s.loading_updates = true;
+        s.switch_tab(Tab::Updates);
+
+        assert_eq!(s.needs_tick(), Some(Duration::from_millis(80)));
+        assert!(
+            s.header()
+                .and_then(|h| h.status.as_deref())
+                .is_some_and(|st| st.contains("Checking for updates"))
+        );
+
+        tx.send(BgMsg::InitialUpdates(Vec::new())).unwrap();
+        assert_eq!(s.tick(), Outcome::Consumed);
+        assert!(!s.loading_updates);
+        assert_eq!(s.needs_tick(), None);
+        assert!(
+            s.header()
+                .and_then(|h| h.status.as_deref())
+                .is_some_and(|st| st.contains("0 upgradable"))
+        );
     }
 }
