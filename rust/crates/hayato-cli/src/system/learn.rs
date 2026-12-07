@@ -1628,10 +1628,6 @@ impl Screen for LearnScreen {
         self.pulse_phase = self.pulse_phase.wrapping_add(1);
         Outcome::Continue
     }
-
-    fn desired_size(&self) -> Option<(u16, u16)> {
-        Some((1120, 740))
-    }
 }
 
 impl LearnScreen {

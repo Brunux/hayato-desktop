@@ -489,7 +489,9 @@ impl Screen for ShareHubScreen {
     }
 
     fn desired_size(&self) -> Option<(u16, u16)> {
-        self.active_ref().and_then(Screen::desired_size)
+        self.active_ref()
+            .and_then(Screen::desired_size)
+            .or(Some(crate::command::Shape::Wide.px()))
     }
 
     fn draw(&mut self, ctx: &mut BodyCtx) {

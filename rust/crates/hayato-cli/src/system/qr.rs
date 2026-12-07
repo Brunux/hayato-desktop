@@ -462,7 +462,7 @@ impl QrScreen {
 impl Screen for QrScreen {
     fn desired_size(&self) -> Option<(u16, u16)> {
         match &self.mode {
-            QrMode::Menu | QrMode::Typing(_) => Some((680, 340)),
+            QrMode::Menu | QrMode::Typing(_) => Some(crate::command::Shape::Wide.px()),
             QrMode::Viewing { qr, .. } => {
                 let (w, h) = qr.recommended_window_size();
                 Some((w.max(560), h.saturating_add(28)))

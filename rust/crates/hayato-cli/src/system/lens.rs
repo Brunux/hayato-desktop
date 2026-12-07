@@ -456,10 +456,6 @@ impl LensScreen {
 }
 
 impl Screen for LensScreen {
-    fn desired_size(&self) -> Option<(u16, u16)> {
-        Some((920, 520))
-    }
-
     fn draw(&mut self, ctx: &mut BodyCtx) {
         let (left, right) = Self::split_panes(ctx.area);
         let inner = draw_card(ctx.buf, left, ctx.design, Some("Lens Actions"), true);

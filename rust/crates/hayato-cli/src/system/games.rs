@@ -40,9 +40,10 @@ use ratatui::style::{Modifier, Style};
 use tachyonfx::{Effect, EffectTimer, Interpolation, Motion as Sweep, fx};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-/// The window the shelf wants. The screen declares it, so a library opened by
-/// the game host grows to it; the list is narrower because it has no hero.
-const SHELF_SIZE: (u16, u16) = (1200, 780);
+/// The window the shelf wants. It matches the command's `Shape::Studio`
+/// spawn size, so leaving the list layout returns to the window the person
+/// opened; the list is narrower because it has no hero.
+const SHELF_SIZE: (u16, u16) = (1140, 740);
 const LIST_SIZE: (u16, u16) = (1000, 640);
 /// Below this the hero would squeeze the shelf, so the shelf takes the window.
 const HERO_MIN_WIDTH: u16 = 100;

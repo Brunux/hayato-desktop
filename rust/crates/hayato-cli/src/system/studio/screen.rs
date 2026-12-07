@@ -282,7 +282,10 @@ impl StudioScreen {
 
 impl Screen for StudioScreen {
     fn desired_size(&self) -> Option<(u16, u16)> {
-        Some((1060, 620))
+        // Studio opens in `Shape::Studio`, alone, from Capture's Record/Camera
+        // tabs, and as the fallback when `--hud` finds no live session (where
+        // `initial_size` started a 580x390 HUD window and this grows it back).
+        Some(crate::command::Shape::Studio.px())
     }
 
     fn phase(&self) -> Option<&'static str> {

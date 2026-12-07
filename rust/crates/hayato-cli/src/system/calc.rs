@@ -334,10 +334,6 @@ impl Screen for CalcScreen {
     fn header(&self) -> Option<&Header> {
         Some(&self.header)
     }
-
-    fn desired_size(&self) -> Option<(u16, u16)> {
-        Some((740, 460))
-    }
 }
 
 impl CalcScreen {

@@ -1511,10 +1511,6 @@ impl SettingsScreen {
 }
 
 impl Screen for SettingsScreen {
-    fn desired_size(&self) -> Option<(u16, u16)> {
-        Some((960, 620))
-    }
-
     fn needs_tick(&self) -> Option<std::time::Duration> {
         self.probe_rx
             .is_some()

@@ -435,10 +435,6 @@ impl Screen for ColourScreen {
     fn header(&self) -> Option<&Header> {
         Some(&self.header)
     }
-
-    fn desired_size(&self) -> Option<(u16, u16)> {
-        Some((780, 460))
-    }
 }
 
 impl ColourScreen {

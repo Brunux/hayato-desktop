@@ -72,12 +72,38 @@ impl Shape {
             Shape::Full | Shape::Direct => None,
         }
     }
+
+    /// The shape's spawn size for the shapes that own a window.
+    ///
+    /// A screen's base `desired_size()` returns this so that leaving a
+    /// temporary phase (a QR view, a password prompt, a log pane) restores the
+    /// window the person opened instead of a different size. `Full` and
+    /// `Direct` never host a resizable window.
+    pub fn px(self) -> (u16, u16) {
+        self.size()
+            .expect("Full and Direct shapes do not own a resizable window")
+    }
 }
 
 /// Optional flag-aware initial pixel size override for commands whose submode
 /// needs a different geometry than their base `Shape` (e.g. `menu studio --hud`).
 pub fn initial_size(resolved: &Resolved) -> Option<(u16, u16)> {
-    if resolved.spec.path == "menu studio" && resolved.args.iter().any(|a| a == "--hud") {
+    initial_size_with(
+        resolved,
+        hayato_ui::recording::read_studio_session().is_some(),
+    )
+}
+
+/// The same decision with the live-session answer supplied, so a test can
+/// cover both branches without a recorder on the machine.
+fn initial_size_with(resolved: &Resolved, live_studio: bool) -> Option<(u16, u16)> {
+    // `--hud` is the live recorder's quick controls: it only has a small HUD
+    // when a session exists. Without one the command falls back to the full
+    // Studio screen, which needs the Studio window, not a 580x390 box.
+    if resolved.spec.path == "menu studio"
+        && resolved.args.iter().any(|a| a == "--hud")
+        && live_studio
+    {
         return Some((580, 390));
     }
     resolved.spec.shape.size()
@@ -965,6 +991,49 @@ mod tests {
         assert_eq!(Shape::Studio.size(), Some((1140, 740)));
         assert_eq!(Shape::Wide.size(), Some((1220, 780)));
         assert_eq!(Shape::Full.size(), None);
+    }
+
+    #[test]
+    fn px_is_the_size_of_every_windowed_shape() {
+        for shape in [
+            Shape::Compact,
+            Shape::Pick,
+            Shape::Task,
+            Shape::Studio,
+            Shape::Wide,
+        ] {
+            assert_eq!(Some(shape.px()), shape.size());
+        }
+    }
+
+    #[test]
+    fn every_windowed_command_opens_at_its_shape_size() {
+        for spec in COMMANDS {
+            let Some(size) = spec.shape.size() else {
+                continue;
+            };
+            let words = spec.path.split(' ').collect::<Vec<_>>();
+            let resolved = resolve("hayato", &args(&words))
+                .unwrap_or_else(|_| panic!("{} does not resolve", spec.path));
+            assert_eq!(
+                initial_size(&resolved),
+                Some(size),
+                "{} opens at the wrong size",
+                spec.path
+            );
+        }
+    }
+
+    #[test]
+    fn the_live_hud_is_the_one_submode_with_its_own_size() {
+        let hud = resolve("hayato", &args(&["menu", "studio", "--hud"])).unwrap();
+        assert_eq!(initial_size_with(&hud, true), Some((580, 390)));
+        // No live session: `menu studio --hud` falls back to the full Studio
+        // screen, so it opens in the Studio window rather than a tiny HUD.
+        assert_eq!(initial_size_with(&hud, false), Shape::Studio.size());
+        let full = resolve("hayato", &args(&["menu", "studio"])).unwrap();
+        assert_eq!(initial_size_with(&full, true), Shape::Studio.size());
+        assert_eq!(initial_size_with(&full, false), Shape::Studio.size());
     }
 
     #[test]

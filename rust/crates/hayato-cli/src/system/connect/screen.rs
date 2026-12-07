@@ -1458,7 +1458,7 @@ impl ConnectScreen {
 
 impl Screen for ConnectScreen {
     fn desired_size(&self) -> Option<(u16, u16)> {
-        Some((1220, 800))
+        Some(crate::command::Shape::Wide.px())
     }
 
     fn draw(&mut self, ctx: &mut BodyCtx) {
@@ -2204,14 +2204,17 @@ mod tests {
     #[test]
     fn wide_window_renders_qr_deck_on_start() {
         let mut screen = ConnectScreen::for_test();
-        assert_eq!(screen.desired_size(), Some((1220, 800)));
+        assert_eq!(
+            screen.desired_size(),
+            Some(crate::command::Shape::Wide.px())
+        );
         // Representative 41x41 QR matrix (v5 + 2-module quiet zone): needs 41x21 cells.
         screen.qr = Some(QrCode {
             width: 41,
             height: 41,
             modules: (0..41 * 41).map(|i| i % 2 == 0).collect(),
         });
-        // Body size inside a 1220x800 (`hayato-wide`) foot window (~134x39 minus 4 chrome rows).
+        // Body size inside a 1220x780 (`hayato-wide`) foot window (~134x39 minus 4 chrome rows).
         let view = render(&mut screen, 134, 35);
         assert!(
             !view.contains("Press Ctrl+K for full pairing QR"),

@@ -649,13 +649,6 @@ impl PkgScreen {
 }
 
 impl Screen for PkgScreen {
-    fn desired_size(&self) -> Option<(u16, u16)> {
-        match self.stage {
-            PkgStage::Query => Some((780, 420)),
-            PkgStage::Results | PkgStage::Installing(_) | PkgStage::Guard(_) => Some((940, 620)),
-        }
-    }
-
     fn needs_tick(&self) -> Option<Duration> {
         match &self.stage {
             PkgStage::Installing(tv) => tv.needs_tick(),

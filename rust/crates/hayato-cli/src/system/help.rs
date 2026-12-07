@@ -363,7 +363,11 @@ impl Screen for HelpScreen {
     }
 
     fn desired_size(&self) -> Option<(u16, u16)> {
-        self.active_ref().and_then(Screen::desired_size)
+        // A tab without a preference keeps the hub's spawn size; a temporary
+        // child phase (About's detail view) may still ask for its own.
+        self.active_ref()
+            .and_then(Screen::desired_size)
+            .or(Some(crate::command::Shape::Studio.px()))
     }
 
     fn tick(&mut self) -> Outcome {

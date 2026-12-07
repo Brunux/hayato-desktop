@@ -662,7 +662,7 @@ impl Screen for ShareScreen {
                 let (w, h) = qr.recommended_window_size();
                 Some((w.max(760), h.max(720)))
             }
-            _ => Some((1160, 740)),
+            _ => Some(crate::command::Shape::Wide.px()),
         }
     }
 

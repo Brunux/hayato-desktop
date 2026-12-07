@@ -14,6 +14,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use hayato_cli::command::Shape;
 use hayato_cli::greeter::ipc::Backend;
 use hayato_cli::greeter::screen::{GreeterScreen, GreeterSetup};
 use hayato_cli::greeter::{
@@ -597,6 +598,85 @@ fn the_admin_password_card_replaces_the_body_at_both_grids_and_densities() {
             assert!(
                 !text.contains("Password for"),
                 "{label}: the field is replaced"
+            );
+        }
+    }
+}
+
+/// A screen's base phase keeps the window the command opened.
+///
+/// `run_screen` sizes the window once from `foot --window-size-pixels`, then
+/// only resizes when `desired_size()` changes. A base phase that asks for a
+/// smaller size shrinks the window on the first draw, and leaving a temporary
+/// phase (About's detail view, a QR code, a password prompt) never returns to
+/// the size the person launched. Every screen here must therefore answer
+/// either `None` (keep the spawn size) or exactly its command's `Shape`.
+#[test]
+fn the_base_phase_keeps_the_window_the_command_opened() {
+    let _ = isolated();
+    let design = Design::solarized().with_reduced_motion(true);
+
+    let cases: Vec<(&str, Box<dyn Screen>, Shape)> = vec![
+        ("capture", Box::new(CaptureScreen::new()), Shape::Studio),
+        ("qr", Box::new(QrScreen::new()), Shape::Wide),
+        ("remind", Box::new(RemindScreen::new()), Shape::Compact),
+        ("calc", Box::new(CalcScreen::new()), Shape::Compact),
+        ("colour", Box::new(ColourScreen::new()), Shape::Studio),
+        ("dev", Box::new(DevScreen::new()), Shape::Studio),
+        ("emoji", Box::new(EmojiScreen::new()), Shape::Pick),
+        ("notify", Box::new(NotifyScreen::new()), Shape::Pick),
+        ("clip", Box::new(ClipScreen::new()), Shape::Pick),
+        ("keys", Box::new(KeysScreen::new()), Shape::Studio),
+        ("media", Box::new(MediaScreen::new()), Shape::Pick),
+        ("apps", Box::new(AppsScreen::new()), Shape::Pick),
+        ("learn", Box::new(LearnScreen::new()), Shape::Studio),
+        ("games", Box::new(GamesScreen::new()), Shape::Studio),
+        ("about", Box::new(AboutScreen::new()), Shape::Studio),
+        ("clean", Box::new(CleanScreen::new()), Shape::Studio),
+        ("connect", Box::new(ConnectScreen::for_test()), Shape::Wide),
+        ("audio", Box::new(AudioScreen::new()), Shape::Pick),
+        ("bluetooth", Box::new(BluetoothScreen::new()), Shape::Pick),
+        ("net", Box::new(NetScreen::new()), Shape::Pick),
+        ("window", Box::new(WindowScreen::new()), Shape::Pick),
+        ("run", Box::new(RunScreen::new()), Shape::Pick),
+        ("kill", Box::new(KillScreen::new()), Shape::Pick),
+        (
+            "controller",
+            Box::new(ControllerScreen::new(Bindings::default(), None, Vec::new())),
+            Shape::Pick,
+        ),
+        ("packages", Box::new(PkgScreen::new()), Shape::Studio),
+        (
+            "settings",
+            Box::new(SettingsScreen::new_for_test()),
+            Shape::Studio,
+        ),
+        (
+            "setup",
+            Box::new(SetupScreen::for_snapshot()),
+            Shape::Studio,
+        ),
+        ("vpn", Box::new(VpnScreen::for_snapshot()), Shape::Pick),
+        (
+            "software",
+            Box::new(SoftwareScreen::for_snapshot_discover()),
+            Shape::Studio,
+        ),
+        (
+            "theme",
+            Box::new(ThemePickerScreen::with_design_silent(&design)),
+            Shape::Studio,
+        ),
+    ];
+
+    for (label, screen, shape) in cases {
+        if let Some(size) = screen.desired_size() {
+            assert_eq!(
+                size,
+                shape.px(),
+                "{label} asks for {size:?} but opens in a {} window ({:?})",
+                shape.app_id(),
+                shape.px()
             );
         }
     }

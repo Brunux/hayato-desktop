@@ -1024,8 +1024,10 @@ impl Screen for AboutScreen {
     }
 
     fn desired_size(&self) -> Option<(u16, u16)> {
+        // About lives in the Help hub (`Shape::Studio`); leaving a detail view
+        // must return to the window the hub opened, not a smaller one.
         match self.view_mode {
-            AboutMode::List => Some((860, 560)),
+            AboutMode::List => Some(crate::command::Shape::Studio.px()),
             AboutMode::Detail => Some((1080, 720)),
         }
     }

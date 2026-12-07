@@ -1414,7 +1414,7 @@ impl Screen for WelcomeScreen {
     }
 
     fn desired_size(&self) -> Option<(u16, u16)> {
-        Some((1140, 740))
+        Some(crate::command::Shape::Studio.px())
     }
 
     fn phase(&self) -> Option<&'static str> {
@@ -1610,6 +1610,9 @@ mod tests {
     #[test]
     fn desired_size_matches_sway_window_rule() {
         let screen = WelcomeScreen::from_telemetry(sample_telemetry(), true);
-        assert_eq!(screen.desired_size(), Some((1140, 740)));
+        assert_eq!(
+            screen.desired_size(),
+            Some(crate::command::Shape::Studio.px())
+        );
     }
 }

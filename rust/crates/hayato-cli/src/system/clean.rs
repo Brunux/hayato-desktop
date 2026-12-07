@@ -631,10 +631,6 @@ impl CleanScreen {
 }
 
 impl Screen for CleanScreen {
-    fn desired_size(&self) -> Option<(u16, u16)> {
-        Some((820, 480))
-    }
-
     fn needs_tick(&self) -> Option<Duration> {
         self.runner.tick_rate()
     }

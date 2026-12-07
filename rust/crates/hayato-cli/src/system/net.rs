@@ -877,7 +877,7 @@ impl Screen for NetScreen {
         match &self.mode {
             NetMode::WifiQr { qr, .. } => Some(qr.recommended_window_size()),
             NetMode::Password { .. } => Some((680, 320)),
-            NetMode::List | NetMode::ConfirmForget { .. } => Some((860, 560)),
+            NetMode::List | NetMode::ConfirmForget { .. } => Some(crate::command::Shape::Pick.px()),
         }
     }
 

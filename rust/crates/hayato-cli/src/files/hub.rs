@@ -481,7 +481,9 @@ impl Screen for FilesHubScreen {
     }
 
     fn desired_size(&self) -> Option<(u16, u16)> {
-        self.active_ref().and_then(Screen::desired_size)
+        self.active_ref()
+            .and_then(Screen::desired_size)
+            .or(Some(crate::command::Shape::Studio.px()))
     }
 
     fn draw(&mut self, ctx: &mut BodyCtx) {

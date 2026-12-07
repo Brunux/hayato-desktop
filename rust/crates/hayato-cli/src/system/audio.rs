@@ -775,10 +775,6 @@ impl AudioScreen {
 }
 
 impl Screen for AudioScreen {
-    fn desired_size(&self) -> Option<(u16, u16)> {
-        Some((840, 500))
-    }
-
     fn draw(&mut self, ctx: &mut BodyCtx) {
         draw_card(ctx.buf, ctx.area, ctx.design, Some("Outputs"), true);
         let (hero, strip, filter, rows) = Self::layout(ctx.area);

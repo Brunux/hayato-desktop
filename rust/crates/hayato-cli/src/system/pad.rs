@@ -31,7 +31,6 @@ use crate::padmap::{Bindings, Button, PadInfo, pads};
 /// The buttons plus the reset row.
 const RESET_ROW: usize = Button::ALL.len();
 const ROWS: usize = RESET_ROW + 1;
-const SIZE: (u16, u16) = (880, 620);
 
 /// The Controller screen.
 pub struct ControllerScreen {
@@ -115,10 +114,6 @@ impl ControllerScreen {
 }
 
 impl Screen for ControllerScreen {
-    fn desired_size(&self) -> Option<(u16, u16)> {
-        Some(SIZE)
-    }
-
     fn draw(&mut self, ctx: &mut BodyCtx) {
         let (left, right) = super::split_panes(ctx.area, 52, 44);
         draw_card(ctx.buf, left, ctx.design, Some("Buttons"), true);
