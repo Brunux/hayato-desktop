@@ -59,7 +59,7 @@ Useful navigation & CLI flags:
 | the terminal | **foot**: tokyo-night palette, no GPU renderer, about half the memory of an Alacritty window |
 | the launcher | **hayato**: applications (`hayato menu apps`), windows (`hayato menu window`), commands (`hayato menu run`), and the session's native Ratatui TUI menus and studios inside floating `foot` windows |
 | notifications | **hayato-notify**, native layer-shell desktop notification cards anchored under the top-right corner of the bar |
-| the session | `greetd` launches `hayato-greeter` at boot and opens sway on login; `hayato-welcome` launches the 8-step Personal Setup Assistant once per install; swayidle runs the idle screen at 150 s and the lock at 300 s |
+| the session | `greetd` launches `hayato-greeter` at boot and opens sway on login; `hayato-welcome` launches the **Live Welcome** cockpit on live media and the 8-step **Personal Setup Assistant** once per install; swayidle runs the idle screen at 150 s and the lock at 300 s |
 
 **The workspace pills say what is in them.** Each pill is the number of the
 workspace plus one glyph per *kind* of window open there - a terminal, a

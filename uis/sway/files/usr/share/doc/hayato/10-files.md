@@ -2,7 +2,7 @@
 
 Hayato ships two complementary file tools:
 
-* **Files** (`hayato menu files`, bound to **`Alt+F`**) — the terminal **Files hub**
+* **Files** (`hayato menu files`, bound to **`Alt+Ctrl+F`**; **`Alt+Ctrl+G`** opens **Files · Find**) — the terminal **Files hub**
   with four tabs switched by **`Ctrl+1` … `Ctrl+4`**, **`Ctrl+PgDn` / `Ctrl+PgUp`**,
   gamepad **`F23`**, or clicking a tab pill:
   1. **Browse** (`hayato menu files --tab browse [DIR]`) — folder list with live preview and file actions.

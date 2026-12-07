@@ -26,7 +26,7 @@ Hayato uses pluggable boot backends selected by `/etc/hayato/deviceinfo`
   previous partition image to `~/.cache/debian-aarch64/work/`, and writes it
   when `CONFIRM=yes` is set.
 
-* **`uefi` (`arm64-uefi`)** — two GPT partitions: `p1` `hayato_efi` (256 MiB,
+* **`uefi` (`arm64-uefi`)** — two GPT partitions: `p1` `hayato_efi` (512 MiB,
   FAT32 labeled `HAYATO_EFI`, `systemd-boot` EFI System Partition) and `p2`
   `hayato_root` (ext4 labeled `hayato_root`).
 * **`extlinux` (`arm64-extlinux`)** — two GPT partitions starting after the

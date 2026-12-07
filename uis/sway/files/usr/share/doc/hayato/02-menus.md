@@ -340,7 +340,7 @@ It is the same trade as everything else here: 16 MB while open, nothing
 afterwards.
 
 **Alt+Shift+F: the same files in a window.** **Hayato Files**
-(`hayato-filer`, the root menu's **Files (window)** row, `Files (window)` in the
+(`hayato-filer`, the root menu's **Filer** row, `Filer` in the
 launcher) is a real file manager for the things a list cannot do - drag a file
 onto a folder, select several, rename in place, send to the trash - and it opens
 a file with exactly the rules above: a double click reaches

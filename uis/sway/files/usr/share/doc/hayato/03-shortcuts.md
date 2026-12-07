@@ -103,7 +103,7 @@ unbound for one release.
 
 **Alt+Shift+F opens the file manager in a window** (**Hayato Files**), the Shift
 variant of the Files key (`Alt+Ctrl+F` above) and the same window the root menu
-(**Alt+Space**) and the launcher call **Files (window)**. It is what a list
+(**Alt+Space**) and the launcher call **Filer**. It is what a list
 cannot do - drag a file onto a folder, select several, rename in place, send to
 the trash - and it opens a file with the rules above, so a double click lands
 where Enter in either search lands.

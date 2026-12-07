@@ -4,7 +4,7 @@ Hayato includes a native **Agents** hub (`hayato menu agents`, bound to
 **Alt+Shift+A**) with three tabs switched by **`Ctrl+1` … `Ctrl+3`**,
 **`Ctrl+PgDn` / `Ctrl+PgUp`**, gamepad **`F23`**, or clicking a tab pill:
 
-1. **Agents** (`hayato menu agents --tab agents`) — launch coding agent CLIs in
+1. **Coding** (`hayato menu agents --tab coding`, alias `agents`) — launch coding agent CLIs in
    `~/Work`, pick a default, manage provider accounts, and install CLIs into
    `~/.local` without root.
 2. **Console** (`hayato menu agents --tab console`, shortcut **Alt+`**) — toggle

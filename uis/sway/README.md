@@ -569,8 +569,8 @@ own it. The whole set is the *Shortcuts* page of the manual
 | system | `Alt+Escape` and `Alt+Ctrl+P` power menu (`hayato-power`), `Alt+Ctrl+L` lock, `Alt+Shift+Escape` lock+sleep, `Alt+Ctrl+Escape` sleep | `21-lock-screen.conf`, `22-sleep.conf`, `24-keys.conf` |
 | browser | `Alt+Shift+Return` opens `chromium` | `19-launcher.conf` |
 | windows | `Alt+Q` close, `Alt+T` float, `Alt+F` fullscreen, `Alt+minus` scratchpad, `Alt+R` resize | `config`, `24-keys.conf` |
-| views | `Alt+/` every binding, `Alt+Ctrl+X` dictation, `Alt+Ctrl+Shift+A` agents | `24-keys.conf` |
-| files | `Alt+Ctrl+F` (`hayato-files`), `Alt+Ctrl+Shift+F` (favnyr, the window) | `24-keys.conf` |
+| views | `Alt+/` every binding, `Alt+Ctrl+X` dictation, `Alt+Shift+A` agents | `24-keys.conf` |
+| files | `Alt+Ctrl+F` (`hayato-files`), `Alt+Shift+F` (`hayato-filer`, the window) | `24-keys.conf` |
 
 The three places where the letter differs are deviations with a reason, and each is written
 next to the binding: close is `Alt+Q` because `Alt+W` is sway's tabbed layout, the key view is
@@ -634,7 +634,7 @@ text it typed or the reason it failed, and the bar shows its spinner. Pressing t
 the root menu's Dictation row - stops it (SIGINT, which is what finalises the wav). Omarchy uses
 voxtype (a Rust daemon with a state file); this is the same interaction without the daemon.
 
-**Agents** (`Alt+Ctrl+Shift+A`, Omarchy's `Super+Shift+Ctrl+A`) is `hayato-agents`: it lists the
+**Agents** (`Alt+Shift+A`) is `hayato-agents`: it lists the
 coding-agent CLIs it knows (Claude Code, Codex, OpenCode, Gemini, Copilot), launches the installed
 one in foot from `~/Work`, offers `npm install -g --prefix ~/.local <package>` for the rest (so npm
 never wants root), and keeps **accounts** for the two that support an alternative config directory -

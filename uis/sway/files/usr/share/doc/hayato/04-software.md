@@ -29,13 +29,13 @@ and `.deb` packages so an installed machine upgrades in place with `apt`.
 
 ## Hayato Software (`hayato menu software`)
 
-**Hayato Software** is the session's intent-first graphical/TUI front end over Debian's native APT ecosystem: open it from the root menu (**Alt+Space** → *Software*), **Settings → System → Software catalog**, or by left-clicking the Waybar updates pill (right-clicking the pill still opens `hayato menu pkg` directly).
+**Hayato Software** is the session's intent-first graphical/TUI front end over Debian's native APT ecosystem: open it from the root menu (**Alt+Space** → *Software*), **Settings → System → Software catalog**, or by left-clicking the Waybar updates pill (opens **Software · Updates** directly via `hayato menu software --tab updates`; right-clicking runs `bar-updates --refresh` to recheck upgradable packages, refresh the bar pill, and show a synced status card).
 
 - **Discover** (*What do you want to do?*): 12 curated tasks (*Edit video*, *Program in Python*, *Write docs & spreadsheets*, *Draw & illustrate*, *Play games*, *Make or play music*, *Record screen & stream*, *Browse & stay private*, *System & disk tools*, *Web & communication*, *Edit photos*, *Code & git*) instead of hunting for Debian package names.
-- **Search & All-APT toggle**: filter curated intents and apps as you type; press **Enter** to search Debian package names via `apt-cache search --names-only`, or press **Ctrl+A** (`All APT`) to include raw Debian matches alongside curated picks.
+- **Search & Packages tab**: filter curated intents and apps as you type; press **Enter** to search Debian package names via `apt-cache search --names-only`, or switch to the **Packages** tab (**Ctrl+5**, `hayato menu software --tab packages` / `hayato-pkg`) for direct raw Debian APT search and installation.
 - **App Detail & Trust/Access**: shows version, candidate, download and disk delta from `apt-get -s`, APT origin (*Debian official*, *Contrib*, *Non-free*, or *Hayato Cloudsmith*), and derived capability hints (Network, Camera/Mic, Removable storage, GUI/Terminal), plus **Open**, **Install**, **Update**, or **Remove**.
 - **Updates & Cleanup**: reviews upgradable packages (flagging security updates and held kernel packages — run `hayato update` for kernel upgrades) and measures reclaimable APT cache, `autoremove` orphans, `rc` residual configs, and user trash/thumbnails. Every step is simulated before it runs (`pkg_guard`): an `autoremove` that would remove a session package is skipped, and a residual-config purge never touches `hayato*` or `sway*` — Debian's leftover `sway` record once deleted `/etc/sway/config` and took the bar and every shortcut with it. The Cleanup task says in its own log which package it kept and why.
-- **Headless queries**: `hayato menu software --status`, `--updates`, `--rows`, `--search <query>`, and `--cleanup-dry`.
+- **CLI tabs & headless queries**: `hayato menu software --tab <discover|installed|updates|cleanup|packages>` opens the TUI directly on that tab; `--status`, `--updates`, `--rows`, `--search <query>`, and `--cleanup-dry` answer headlessly without opening a window.
 
 ## What is installed, and where the lists are
 
@@ -46,7 +46,7 @@ The image is built from four package lists across the Hayato submodules
 |---|---|
 | `core/packages/base.list` | what the system needs: systemd, NetworkManager, ssh, filesystems, audio plumbing, zram, the clock |
 | `desktop/packages/tools.list` | the terminal tools (below) |
-| `desktop/uis/sway/packages.list` | the session: sway, waybar, foot, mako, swayfx's dependencies, fonts |
+| `desktop/uis/sway/packages.list` | the session: sway, waybar, foot, hayato-notify, swayfx's dependencies, fonts |
 | `devices/devices/<codename>/packages.list` | target hardware: firmware (`firmware-mediatek`, plus `firmware-atheros` on `google-kukui`), bootloader tools (`cgpt`, `vboot`, `depthcharge-tools` on `google-asurada`/`google-kukui`), and `linux-image-arm64` on `debian-arm64` targets |
 
 Editing a list does not change the running machine; it changes the next image
@@ -458,7 +458,7 @@ hook should not rearrange the desktop. Nothing is resident, and
 not a replacement, because the two answer different questions - a list is one
 keystroke and no window, a window is what drag and drop, several files at once,
 renaming in place and the trash need. The launcher (**Alt+D**) has both rows,
-**Files** and **Files (window)**, the root menu (**Alt+Space**) lists them the
+**Files** and **Filer**, the root menu (**Alt+Space**) lists them the
 same way, and the window is a normal one: tile it, move it to another workspace,
 close it with **Alt+Q**. `10-files.md` is its manual - the keys, tabs, the
 staging shelf, archives, undo and Quick Properties.
@@ -602,14 +602,14 @@ internal slot waits as a **Mount** row instead.
 The **Settings** menu (`Alt+O`, and the root menu) is grouped into seven sections:
 
 - **Network** - Wi-Fi radio and networks (with a sign-in row when the network asks for one), Bluetooth radio and devices, DNS, Remote login (SSH), Share this screen.
-- **Display & Sound** - Night light, Display arrangement, Workspaces per monitor, Rotation, Audio output, Volume per application (`hayato menu audio`), Media.
+- **Display & Sound** - Night light, Display arrangement, Workspaces per monitor, Rotation, Sound & mixer (`hayato menu audio`), Media.
 - **Appearance** - Theme, Wallpaper, Bar position, Bar density, Bar modules, Window corners, Window shadows, Window blur, Animations.
 - **Input** - Touchpad, Keyboard layout, Tablet mode (with Calibrate rotation when on).
 - **Power & Idle** - Battery, the power menu, and **Idle & lock** (screen-off, lock and panel-off timeouts, with a "Never" choice).
 - **System** - Date & time (time zone and network time), Language & region, Hostname, Default apps, Change password, Clipboard history, Notifications, Do not disturb, System updates, Free space, Auto-mount USB drives, Login screen (Greeter), Translate.
 - **Accessibility** - Reduced motion, saved to `~/.config/hayato/reduced-motion` and honored by new windows (the same file the design reads alongside `HAYATO_REDUCED_MOTION=1`), and the on-screen keyboard (`wvkbd-mobintl`) for typing without the hardware keyboard.
 
-Each row shows the real state from the same probe as today and delegates to the existing pickers/panels (bar-net, bar-bt, bar-audio, bar-power, hayato-display, hayato-vnc, hayato-dns, hayato-ssh, hayato-tz, hayato-pkg, hayato-clean) instead of duplicating them. **←**/**→** (or **Tab**) move between the section rail and the item list, **[** / **]** step sections, **Ctrl+1..7** jump directly, typing searches globally across every section, and **Esc** unwinds (clear filter → rail → close while preserving the last selected section and item).
+Each row shows the real state from the same probe as today and delegates to the existing pickers/panels (bar-net, bar-bt, bar-audio, bar-power, hayato-display, hayato-vnc, hayato-dns, hayato-ssh, hayato-tz, Software · Updates, Software · Cleanup) instead of duplicating them. **←**/**→** (or **Tab**) move between the section rail and the item list, **[** / **]** step sections, **Ctrl+1..7** jump directly, typing searches globally across every section, and **Esc** unwinds (clear filter → rail → close while preserving the last selected section and item).
 
 **Appearance → Theme** opens the existing theme picker. **Wallpaper** opens the Files list at `~/Pictures` so you can choose any PNG, JPEG, WebP, GIF, BMP or TIFF; the image is copied to `~/.local/share/hayato/wallpapers/` and a `36-custom-wallpaper.conf` drop-in points Sway at it. **Next preset** cycles the active theme's bundled wallpapers (and clears a custom one), while **Use theme wallpaper** appears when a custom image is set and returns to the preset. **Bar position** and **Bar density** edit `~/.config/waybar/config.jsonc` and signal Waybar, so the bar moves or tightens without a logout. **Bar modules** cycles Full → Compact → Minimal, rewriting `modules-right` (tray, updates, layout, Bluetooth, VNC, drives, VPN, Connect, and Cassette `custom/cassette` beside `custom/rec`: `Full` and `Compact` show Cassette; `Minimal` hides it) while keeping the date/time `clock` and `custom/sysmon` icon (`\uf4bc`) centered (`H_` stays static at the left end with `[LMB] menu` and `[RMB] terminal`). Hovering `custom/sysmon` (`hayato sysmon --bar`) shows live CPU (cores, load, thermal), RAM, active swap, disk (`/` and `~`), and uptime with warning/critical pressure indicators, **left-click** opening `btop` (`hayato-wide`) and **right-click** opening `ncdu ~` (`popup`). **Window corners**, **Window shadows**, **Window blur** and **Animations** write `~/.config/hayato/appearance.conf`, render it into `~/.config/sway/config.d/41-appearance.conf` for the next login, and apply the same SwayFX commands through `swaymsg` now. **Accessibility → Reduced motion** stays the separate switch for the TUI windows; the compositor's animation duration is its own setting. **On-screen keyboard** starts `wvkbd-mobintl` at the bottom of the screen, or says it is already up.
 
