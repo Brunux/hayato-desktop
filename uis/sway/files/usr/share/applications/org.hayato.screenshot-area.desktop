@@ -7,3 +7,4 @@ Icon=applets-screenshooter
 Terminal=false
 Categories=Graphics;
 Keywords=screenshot;capture;grim;slurp;area;
+NoDisplay=true

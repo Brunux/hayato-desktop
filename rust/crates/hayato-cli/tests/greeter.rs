@@ -86,7 +86,7 @@ fn prepare_session_writes_valid_foot_and_sway_configs() {
 fn menu_greeter_resolves_and_is_listed_in_settings_rows() {
     let by_cmd = resolve("hayato", &["menu".into(), "greeter".into()]).unwrap();
     assert_eq!(by_cmd.spec.path, "menu greeter");
-    assert_eq!(by_cmd.spec.shape, hayato_cli::command::Shape::Task);
+    assert_eq!(by_cmd.spec.shape, hayato_cli::command::Shape::Studio);
 
     let out = Command::new(bin())
         .args(["menu", "settings", "--rows"])

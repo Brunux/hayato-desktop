@@ -61,7 +61,7 @@ fn theme_picker_headless_rows_has_all_entries() {
 fn theme_picker_resolves_from_command_and_symlink() {
     let direct = command::resolve("hayato", &["menu".into(), "theme".into()]).unwrap();
     assert_eq!(direct.spec.path, "menu theme");
-    assert_eq!(direct.spec.shape, command::Shape::Task);
+    assert_eq!(direct.spec.shape, command::Shape::Studio);
 
     let via_symlink = command::resolve("hayato-theme-picker", &[]).unwrap();
     assert_eq!(via_symlink.spec.path, "menu theme");

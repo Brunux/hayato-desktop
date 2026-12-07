@@ -259,7 +259,7 @@
         "signal": 8,
         "tooltip": true,
         "on-click": "~/.config/bin/bar-key next",
-        "on-click-right": "hayato menu settings --row input-layout"
+        "on-click-right": "hayato menu settings --row layout"
     },
     "custom/bluetooth": {
         "exec": "~/.config/bin/bar-bt status",

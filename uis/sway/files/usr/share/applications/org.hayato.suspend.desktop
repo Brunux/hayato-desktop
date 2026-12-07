@@ -2,8 +2,9 @@
 Type=Application
 Name=Suspend
 Comment=Suspend the machine (logind, with the helper's fallbacks)
-Exec=sway-suspend
+Exec=sh -c "sway-lock --wait && sway-suspend"
 Icon=system-suspend
 Terminal=false
 Categories=System;
 Keywords=suspend;sleep;s2idle;power;
+NoDisplay=true

@@ -8,3 +8,4 @@ Icon=phone
 Terminal=false
 Categories=Network;Utility;
 Keywords=connect;phone;kdeconnect;iphone;android;qr;share;clipboard;webcam;mic;sync;
+NoDisplay=true

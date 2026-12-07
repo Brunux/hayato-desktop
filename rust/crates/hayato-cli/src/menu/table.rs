@@ -830,14 +830,6 @@ pub const PALETTE_EXTRA: &[MenuItem] = &[
         session("hayato-kill"),
     ),
     item(
-        "theme-picker",
-        "Theme Selector",
-        "browse themes with live palette & wallpaper preview",
-        Glyph::Theme,
-        System,
-        session("hayato-theme-picker"),
-    ),
-    item(
         "theme-next",
         "Next theme",
         "the palette after this one (Alt+Ctrl+Shift+T)",
@@ -895,10 +887,10 @@ pub const PALETTE_EXTRA: &[MenuItem] = &[
     item(
         "suspend",
         "Suspend",
-        "sleep until asked",
+        "lock, then sleep",
         Glyph::Pause,
         Session,
-        session("sway-suspend"),
+        Action::Session(SessionAction::Suspend),
     ),
     item(
         "hibernate",

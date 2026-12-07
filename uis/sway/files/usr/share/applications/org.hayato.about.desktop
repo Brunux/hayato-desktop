@@ -8,3 +8,4 @@ Icon=hayato
 Terminal=false
 Categories=System;
 Keywords=about;version;system;info;hayato;
+NoDisplay=true

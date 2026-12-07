@@ -7,3 +7,4 @@ Icon=system-suspend-hibernate
 Terminal=false
 Categories=System;
 Keywords=hibernate;suspend;disk;swap;sleep;
+NoDisplay=true

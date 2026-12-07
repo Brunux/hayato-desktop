@@ -8,3 +8,4 @@ Icon=preferences-system-network
 Terminal=true
 Categories=Network;
 Keywords=wifi;wireless;network;nmtui;editor;ip;
+NoDisplay=true

@@ -306,18 +306,18 @@ impl CaptureHubScreen {
             CaptureTab::Record => {
                 if self.record.is_none() {
                     self.record = Some(if self.for_test {
-                        StudioScreen::for_test(StudioMode::Screen)
+                        StudioScreen::for_test_embedded(StudioMode::Screen)
                     } else {
-                        StudioScreen::new(StudioMode::Screen)
+                        StudioScreen::new_embedded(StudioMode::Screen)
                     });
                 }
             }
             CaptureTab::Camera => {
                 if self.camera.is_none() {
                     self.camera = Some(if self.for_test {
-                        StudioScreen::for_test(StudioMode::Photo)
+                        StudioScreen::for_test_embedded(StudioMode::Photo)
                     } else {
-                        StudioScreen::new(StudioMode::Photo)
+                        StudioScreen::new_embedded(StudioMode::Photo)
                     });
                 }
             }
@@ -557,6 +557,10 @@ impl Screen for CaptureHubScreen {
 
     fn needs_tick(&self) -> Option<Duration> {
         self.active_ref().and_then(|c| c.needs_tick())
+    }
+
+    fn desired_size(&self) -> Option<(u16, u16)> {
+        self.active_ref().and_then(Screen::desired_size)
     }
 
     fn tick(&mut self) -> Outcome {

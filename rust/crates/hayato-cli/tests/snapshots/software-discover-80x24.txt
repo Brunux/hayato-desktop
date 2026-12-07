@@ -1,6 +1,6 @@
 Hayato · Software                          3 installed · 3 updates (1 security) 
 ────────────────────────────────────────────────────────────────────────────────
- Discover   Installed   Updates(3)   Cleanup   Packages    / search …   All APT 
+ [ Discover ]   Installed     Updates(3)     Cleanup     Packages               
 ╭ What do you want to do? ─────────────────────────────────────────────────────╮
 │ ▍   Edit videos  Kdenlive, Shotcut, Pitivi                    1/5 on disk   │
 │     Program in Python  Python 3, Python venv, pipx                 6 apps   │
@@ -21,4 +21,4 @@ Hayato · Software                          3 installed · 3 updates (1 security
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- [Enter]  open   [/]  search   [1-4/Tab]  view   [a]  all apt   [Esc]  back     
+ [Enter]  open   [/]  search   [^1-5]  tab   [?]  keys   [Esc]  back            

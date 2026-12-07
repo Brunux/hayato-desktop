@@ -1,7 +1,6 @@
 Hayato · Welcome                                                                                                                          LIVE · v0.8.0 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ╭ Welcome to Hayato ─────────────────────────────────────────────────────────────────────────────────────────────────── Theme: Tokyo Night (1/17) [t] ─╮
-│                                                                                                                                                      │
 │                                              ▗▟██▙▖          █   █                     ▄                                                             │
 │                                           ▗▟███▛▀▀███▙▖      █▄▄▄█  ▀▀▀▄ █   █  ▀▀▀▄ ▀▀█▀▀ ▄▀▀▀▄                                                     │
 │                                          ▟██▛▀      ▀██▙     █   █ ▄▀▀▀█ ▀▄▄▄█ ▄▀▀▀█   █   █   █                                                     │
@@ -11,7 +10,6 @@ Hayato · Welcome                                                               
 │                                              ▟█▛▜█▙          [ OK ] SwayFX compositor & statusline online                                            │
 │                                             ▝▀   ▀▘          [ OK ] Internal storage: /dev/mmcblk0 (58.2 GiB eMMC)                                   │
 │                                                              [ OK ] Local AI (Qwen3.5-0.8B) ready · Games armed                                      │
-│                                                                                                                                                      │
 │  ╭ Mission dock ──────────────────────────────────────────────────────────────╮  ╭ Live cyber-HUD ────────────────────────────────────────────────╮  │
 │  │                                                                            │  │                                                                │  │
 │  │  ▍   Install Hayato to internal storage                         [Enter]   │  │  BOARD    Google Hayato (google-asurada)                       │  │
@@ -37,9 +35,11 @@ Hayato · Welcome                                                               
 │  │                                                                            │  │                                                                │  │
 │  │                                                                            │  │                                                                │  │
 │  │                                                                            │  │                                                                │  │
+│  │                                                                            │  │                                                                │  │
+│  │                                                                            │  │                                                                │  │
+│  │                                                                            │  │                                                                │  │
+│  │                                                                            │  │                                                                │  │
 │  │                                                                            │  │  Tip: click the Golden Eagle or press [x] to replay decode.    │  │
 │  ╰────────────────────────────────────────────────────────────────────────────╯  ╰────────────────────────────────────────────────────────────────╯  │
-│                                                                                                                                                      │
-│   Enter Install Hayato   t Next theme   c AI console   g Games   s Setup live   Esc Desktop                                           [Tab] actions  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
- [↑↓]  select   [Enter]  open   [t]  theme   [c]  AI   [g]  games   [x]  glitch   [?]  keys   [Esc]  desktop                                            
+ [↑↓]  select   [Enter]  open   [t]  theme   [x]  glitch   [?]  keys   [Esc]  desktop                                                                   

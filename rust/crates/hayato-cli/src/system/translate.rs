@@ -209,7 +209,7 @@ pub fn run_translate() -> i32 {
                 let escaped_title = title.replace('\'', "'\\''");
                 let escaped_doc = doc.display().to_string().replace('\'', "'\\''");
                 let script = format!(
-                    "exec foot --app-id=popup --title='{escaped_title}' -e sh -c 'env BAT_THEME=ansi bat --paging=always --style=plain --file-name=\"$1\" -- \"$2\"; rm -f \"$2\"' _ '{escaped_title}' '{escaped_doc}'"
+                    "exec foot --app-id=popup --window-size-pixels=940x620 --title='{escaped_title}' -e sh -c 'env BAT_THEME=ansi bat --paging=always --style=plain --file-name=\"$1\" -- \"$2\"; rm -f \"$2\"' _ '{escaped_title}' '{escaped_doc}'"
                 );
                 crate::system::spawn_detached(&script);
             }

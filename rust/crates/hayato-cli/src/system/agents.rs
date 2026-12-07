@@ -397,6 +397,14 @@ impl Default for AgentsScreen {
 
 impl AgentsScreen {
     pub fn new(banner: Option<String>) -> Self {
+        Self::build(banner, false)
+    }
+
+    pub fn new_embedded(banner: Option<String>) -> Self {
+        Self::build(banner, true)
+    }
+
+    fn build(banner: Option<String>, embedded: bool) -> Self {
         let default = get_default_agent().map(|d| d.binary);
         let snapshots: Vec<AgentSnapshot> = AGENTS
             .iter()
@@ -423,10 +431,18 @@ impl AgentsScreen {
                 }
             })
             .collect();
-        Self::from_snapshots(snapshots, banner)
+        Self::from_snapshots_opts(snapshots, banner, embedded)
     }
 
     fn from_snapshots(snapshots: Vec<AgentSnapshot>, banner: Option<String>) -> Self {
+        Self::from_snapshots_opts(snapshots, banner, false)
+    }
+
+    fn from_snapshots_opts(
+        snapshots: Vec<AgentSnapshot>,
+        banner: Option<String>,
+        embedded: bool,
+    ) -> Self {
         let mut rows = Vec::new();
         let mut row_keys = Vec::new();
         let mut installed_count = 0usize;
@@ -455,13 +471,15 @@ impl AgentsScreen {
             }
         }
 
-        rows.push(
-            Row::new("Agent console")
-                .glyph(Glyph::Terminal)
-                .detail("drop down from the top · Alt+`")
-                .value("console"),
-        );
-        row_keys.push("console".to_string());
+        if !embedded {
+            rows.push(
+                Row::new("Agent console")
+                    .glyph(Glyph::Terminal)
+                    .detail("drop down from the top · Alt+`")
+                    .value("console"),
+            );
+            row_keys.push("console".to_string());
+        }
 
         rows.push(
             Row::new("Open a terminal in ~/Work")

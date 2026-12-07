@@ -21,9 +21,7 @@ use std::time::{Duration, Instant};
 
 use hayato_ui::app::{BodyCtx, Outcome, Screen};
 use hayato_ui::design::{ColorRole, Design, TextStyle};
-use hayato_ui::widgets::{
-    ActionItem, ActionStrip, KeyHint, draw_badge, draw_card_with, draw_gauge_with, put, put_trunc,
-};
+use hayato_ui::widgets::{KeyHint, draw_badge, draw_card_with, draw_gauge_with, put, put_trunc};
 use hayato_ui::{Glyph, Header};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
@@ -158,7 +156,6 @@ const DOCK_ENTRIES: [DockEntry; 5] = [
 const HIT_DOCK_BASE: usize = 0; // 0..5
 const HIT_EAGLE: usize = 100;
 const HIT_THEME_PILL: usize = 101;
-const HIT_STRIP_BASE: usize = 200; // 200..206
 
 /// Mutually exclusive lifecycle state for `LiveWelcomeScreen` (inv. 12).
 pub enum LiveWelcomePhase {
@@ -245,8 +242,6 @@ struct HitMap {
     dock_rows: Vec<(Rect, usize)>,
     eagle_rect: Option<Rect>,
     theme_pill: Option<Rect>,
-    strip_rect: Option<Rect>,
-    compact_strip: bool,
 }
 
 pub struct LiveWelcomeScreen {
@@ -268,8 +263,6 @@ pub struct LiveWelcomeScreen {
     apply_live_theme_to_session: bool,
     header: Header,
     keybar: Vec<KeyHint>,
-    wide_strip: ActionStrip,
-    compact_strip: ActionStrip,
     hits: RefCell<HitMap>,
 }
 
@@ -330,8 +323,6 @@ impl LiveWelcomeScreen {
             apply_live_theme_to_session: true,
             header,
             keybar: Self::default_keybar(),
-            wide_strip: Self::build_wide_strip(),
-            compact_strip: Self::build_compact_strip(),
             hits: RefCell::new(HitMap::default()),
         };
         s.rebuild_spark_buf();
@@ -366,8 +357,6 @@ impl LiveWelcomeScreen {
             apply_live_theme_to_session: false,
             header,
             keybar: Self::default_keybar(),
-            wide_strip: Self::build_wide_strip(),
-            compact_strip: Self::build_compact_strip(),
             hits: RefCell::new(HitMap::default()),
         };
         s.rebuild_spark_buf();
@@ -379,33 +368,10 @@ impl LiveWelcomeScreen {
             KeyHint::new("↑↓", "select"),
             KeyHint::new("Enter", "open"),
             KeyHint::new("t", "theme"),
-            KeyHint::new("c", "AI"),
-            KeyHint::new("g", "games"),
             KeyHint::new("x", "glitch"),
             KeyHint::new("?", "keys"),
             KeyHint::new("Esc", "desktop"),
         ]
-    }
-
-    fn build_wide_strip() -> ActionStrip {
-        ActionStrip::new(vec![
-            ActionItem::new("install", "Enter", "Install Hayato"),
-            ActionItem::new("theme", "t", "Next theme"),
-            ActionItem::new("ai", "c", "AI console"),
-            ActionItem::new("games", "g", "Games"),
-            ActionItem::new("setup", "s", "Setup live"),
-            ActionItem::new("desk", "Esc", "Desktop"),
-        ])
-    }
-
-    fn build_compact_strip() -> ActionStrip {
-        ActionStrip::new(vec![
-            ActionItem::new("install", "", "Install"),
-            ActionItem::new("theme", "t", "Theme"),
-            ActionItem::new("ai", "c", "AI"),
-            ActionItem::new("games", "g", "Games"),
-            ActionItem::new("desk", "Esc", "Desk"),
-        ])
     }
 
     pub fn chosen_action(&self) -> Option<LiveAction> {
@@ -528,40 +494,6 @@ impl LiveWelcomeScreen {
     fn launch(&mut self, action: LiveAction) -> Outcome {
         self.phase = LiveWelcomePhase::Launching(action);
         Outcome::Done(hayato_ui::app::exit::OK)
-    }
-
-    fn handle_strip_idx(&mut self, idx: usize, compact: bool) -> Outcome {
-        let action = if compact {
-            match idx {
-                0 => Some(LiveAction::Install),
-                1 => {
-                    self.cycle_theme(1);
-                    return Outcome::Consumed;
-                }
-                2 => Some(LiveAction::AiConsole),
-                3 => Some(LiveAction::Games),
-                4 => Some(LiveAction::Desktop),
-                _ => None,
-            }
-        } else {
-            match idx {
-                0 => Some(LiveAction::Install),
-                1 => {
-                    self.cycle_theme(1);
-                    return Outcome::Consumed;
-                }
-                2 => Some(LiveAction::AiConsole),
-                3 => Some(LiveAction::Games),
-                4 => Some(LiveAction::SetupLive),
-                5 => Some(LiveAction::Desktop),
-                _ => None,
-            }
-        };
-        if let Some(a) = action {
-            self.launch(a)
-        } else {
-            Outcome::Continue
-        }
     }
 }
 
@@ -691,16 +623,6 @@ impl Screen for LiveWelcomeScreen {
 
     fn hit(&self, _area: Rect, x: u16, y: u16, _design: &Design) -> Option<usize> {
         let hits = self.hits.borrow();
-        if let Some(sr) = hits.strip_rect {
-            let strip = if hits.compact_strip {
-                &self.compact_strip
-            } else {
-                &self.wide_strip
-            };
-            if let Some(idx) = strip.hit_index(sr, x, y) {
-                return Some(HIT_STRIP_BASE + idx);
-            }
-        }
         if hits.theme_pill.is_some_and(|r| contains(r, x, y)) {
             return Some(HIT_THEME_PILL);
         }
@@ -724,10 +646,6 @@ impl Screen for LiveWelcomeScreen {
         if id == HIT_EAGLE {
             self.trigger_glitch();
             return Outcome::Consumed;
-        }
-        if id >= HIT_STRIP_BASE {
-            let compact = self.hits.borrow().compact_strip;
-            return self.handle_strip_idx(id - HIT_STRIP_BASE, compact);
         }
         if id < DOCK_ENTRIES.len() {
             self.selected = id;
@@ -783,23 +701,6 @@ impl Screen for LiveWelcomeScreen {
             (er, inner)
         };
 
-        let strip_rect = if inner.height >= 4 {
-            let sr = Rect::new(
-                inner.x + 1,
-                inner.y + inner.height.saturating_sub(1),
-                inner.width.saturating_sub(2),
-                1,
-            );
-            if wide {
-                self.wide_strip.render(sr, ctx.buf, design);
-            } else {
-                self.compact_strip.render(sr, ctx.buf, design);
-            }
-            Some(sr)
-        } else {
-            None
-        };
-
         match &mut self.phase {
             LiveWelcomePhase::Intro {
                 last_tick,
@@ -830,8 +731,6 @@ impl Screen for LiveWelcomeScreen {
         hits.dock_rows = dock_hits;
         hits.eagle_rect = Some(eagle_rect);
         hits.theme_pill = pill_rect;
-        hits.strip_rect = strip_rect;
-        hits.compact_strip = !wide;
     }
 }
 
@@ -851,7 +750,7 @@ impl LiveWelcomeScreen {
             .fg(design.color(ColorRole::Ok))
             .add_modifier(Modifier::BOLD);
 
-        let hero_y = inner.y + 1;
+        let hero_y = inner.y;
         let hero_w: u16 = 18 + 3 + 46;
         let hero_x = inner.x + inner.width.saturating_sub(hero_w) / 2;
         let eagle_rect = Rect::new(hero_x, hero_y, 17, 8);
@@ -906,8 +805,8 @@ impl LiveWelcomeScreen {
             put_trunc(buf, word_x + 7, boot_y + 2, ai_line, 46, text);
         }
 
-        let cards_y = (hero_y + 10).min(inner.y + inner.height.saturating_sub(4));
-        let cards_h = (inner.y + inner.height.saturating_sub(2)).saturating_sub(cards_y);
+        let cards_y = (hero_y + 9).min(inner.y + inner.height.saturating_sub(4));
+        let cards_h = (inner.y + inner.height).saturating_sub(cards_y);
         let dock_area = Rect::new(inner.x + 1, cards_y, inner.width.saturating_sub(2), cards_h);
         if cards_h >= 10 && dock_area.width >= 60 {
             let left_w = (dock_area.width * 54) / 100;
@@ -924,13 +823,25 @@ impl LiveWelcomeScreen {
                 ColorRole::Accent,
                 design.style(TextStyle::Title),
             );
+            let row_h: u16 = if left_in.height >= 16 { 3 } else { 2 };
+            let avail_rows = left_in.height.saturating_sub(1);
+            let max_visible = ((avail_rows / row_h).max(1) as usize).min(DOCK_ENTRIES.len());
+            let scroll_start = if self.selected >= max_visible {
+                (self.selected + 1).saturating_sub(max_visible)
+            } else {
+                0
+            };
             let mut ry = left_in.y + 1;
-            for (idx, entry) in DOCK_ENTRIES.iter().enumerate() {
+            for (idx, entry) in DOCK_ENTRIES
+                .iter()
+                .enumerate()
+                .skip(scroll_start)
+                .take(max_visible)
+            {
                 if ry + 1 >= left_in.y + left_in.height {
                     break;
                 }
                 let selected = idx == self.selected;
-                let row_h = if left_in.height >= 16 { 3 } else { 2 };
                 let row_rect = Rect::new(left_in.x, ry, left_in.width, row_h.min(2));
                 if selected {
                     let sel_bg = Style::default().bg(design.color(ColorRole::Selection));
@@ -1412,9 +1323,13 @@ pub fn menu(
     let code = crate::run_screen(terminal, design, "Welcome", &mut screen)?;
     let active_design = screen.live_design.clone().unwrap_or_else(|| design.clone());
     match screen.chosen_action() {
-        Some(LiveAction::Install) => crate::installer::menu(terminal, &active_design, false),
+        Some(LiveAction::Install) => {
+            crate::system::spawn_detached_argv("hayato", &["installer"]);
+            Ok(0)
+        }
         Some(LiveAction::AiConsole) => {
-            crate::system::agent_console::menu(&[], terminal, &active_design)
+            crate::system::spawn_detached_argv("hayato", &["agent-console"]);
+            Ok(0)
         }
         Some(LiveAction::Games) => crate::system::games::menu(terminal, &active_design),
         Some(LiveAction::SetupLive) => crate::system::setup::menu(&[], terminal, &active_design),

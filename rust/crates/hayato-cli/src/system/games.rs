@@ -410,7 +410,14 @@ impl GamesScreen {
     /// the file the window writes, so nothing here has to know the table.
     fn open_controller(&mut self) {
         let result = std::process::Command::new("foot")
-            .args(["--app-id=hayato-pick", "-e", "hayato", "menu", "controller"])
+            .args([
+                "--app-id=hayato-pick",
+                "--window-size-pixels=900x600",
+                "-e",
+                "hayato",
+                "menu",
+                "controller",
+            ])
             .env("HAYATO_UI", "1")
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())

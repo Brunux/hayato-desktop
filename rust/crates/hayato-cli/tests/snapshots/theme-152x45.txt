@@ -5,13 +5,13 @@ Hayato · Themes
 │     ○ Solarized Dark              ││  by enkia / Folke                                                                                              │
 │     ○ Catppuccin Mocha            ││                                                                                                                │
 │     ○ Rose Pine                   ││  Desktop & Wallpaper Simulation                                                                                │
-│     ○ Nord                        ││    Hayato      main  │   LazyNet   80%   95                                                               │
+│     ○ Nord                        ││    Hayato      main  │   HayatoNet   80%                                                                  │
 │     ○ Gruvbox Dark                ││  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀                                                              │
 │     ○ Everforest Dark             ││  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀                                                              │
 │     ○ Kanagawa                    ││  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀                                                              │
 │     ○ Dracula                     ││  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀                                                              │
 │     ○ One Dark                    ││  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀                                                              │
-│     ○ Hackerman                   ││  Wallpaper: tokyo-night-sunset-lake.jpg (3 presets · [w] next)                                                 │
+│     ○ Hackerman                   ││  Wallpaper: tokyo-night-sunset-lake.jpg (3 presets · [^W] next)                                                │
 │     ○ Lumon                       ││                                                                                                                │
 │     ○ Matte Black                 ││  Terminal Palette (16 ANSI Swatches)                                                                           │
 │     ○ Obsidian                    ││   0    1    2    3    4    5    6    7                                                                         │

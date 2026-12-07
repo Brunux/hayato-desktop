@@ -1499,6 +1499,7 @@ fn open_editor_at(path: &Path, line: Option<u32>) -> Result<(), String> {
     let script = editor_script(kind, line_arg.is_some());
     let mut args = vec![
         "--app-id=popup",
+        "--window-size-pixels=1140x740",
         title.as_str(),
         "-e",
         "sh",
@@ -1544,6 +1545,7 @@ fn preview(path: &Path) -> Result<(), String> {
         "foot",
         &[
             "--app-id=popup",
+            "--window-size-pixels=1140x740",
             &title,
             "-e",
             "sh",

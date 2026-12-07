@@ -453,6 +453,7 @@ fn draw_pixel_glyph(buf: &mut Buffer, x: u16, y: u16, bitmap: &[u8; 8], style: S
 /// The interactive 4-tab Hayato Welcome / Mission Briefing screen.
 pub struct WelcomeScreen {
     tab: WelcomeTab,
+    embedded: bool,
     telemetry: Telemetry,
     reduced_motion: bool,
     tick: u32,
@@ -468,6 +469,12 @@ impl WelcomeScreen {
         Self::from_telemetry(Telemetry::from_machine(), design.reduced_motion())
     }
 
+    pub fn new_embedded(design: &Design) -> Self {
+        let mut s = Self::from_telemetry(Telemetry::from_machine(), design.reduced_motion());
+        s.embedded = true;
+        s
+    }
+
     pub fn from_telemetry(telemetry: Telemetry, reduced_motion: bool) -> Self {
         let initial_tick = if reduced_motion { REVEAL_TICKS } else { 0 };
         let header = Header::new("Hayato")
@@ -475,6 +482,7 @@ impl WelcomeScreen {
             .status(telemetry.version.clone());
         Self {
             tab: WelcomeTab::Boot,
+            embedded: false,
             telemetry,
             reduced_motion,
             tick: initial_tick,
@@ -558,6 +566,34 @@ impl WelcomeScreen {
     }
 
     fn draw_tab_bar(&self, buf: &mut Buffer, area: Rect, design: &Design) {
+        if self.embedded {
+            // Hosted inside `Help · Tour`: draw a single quiet section line
+            // rather than stacking a second horizontal tab bar under Help's.
+            let idx = self.tab.index() + 1;
+            let label = match self.tab {
+                WelcomeTab::Boot => "Boot",
+                WelcomeTab::Hotkeys => "Hotkeys",
+                WelcomeTab::Tools => "Tools",
+                WelcomeTab::Launchpad => "Launchpad",
+            };
+            let title = format!("Tour {idx}/4 \u{00b7} {label}");
+            let hint = "\u{2190}/\u{2192} or 1-4 section";
+            let y = area.y;
+            let _ = put_trunc(
+                buf,
+                area.x.saturating_add(1),
+                y,
+                &title,
+                area.width.saturating_sub(2),
+                design.style(TextStyle::Title),
+            );
+            let hw = hint.chars().count() as u16;
+            if area.width > hw + title.len() as u16 + 4 {
+                let hx = area.right().saturating_sub(hw + 1);
+                let _ = put(buf, hx, y, hint, hw, design.style(TextStyle::Dim));
+            }
+            return;
+        }
         let y = area.y;
         let bounds = Self::tab_bounds(area);
         let active_style = Style::default()
@@ -1378,7 +1414,7 @@ impl Screen for WelcomeScreen {
     }
 
     fn desired_size(&self) -> Option<(u16, u16)> {
-        Some((880, 580))
+        Some((1140, 740))
     }
 
     fn phase(&self) -> Option<&'static str> {
@@ -1574,6 +1610,6 @@ mod tests {
     #[test]
     fn desired_size_matches_sway_window_rule() {
         let screen = WelcomeScreen::from_telemetry(sample_telemetry(), true);
-        assert_eq!(screen.desired_size(), Some((880, 580)));
+        assert_eq!(screen.desired_size(), Some((1140, 740)));
     }
 }

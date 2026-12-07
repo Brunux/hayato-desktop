@@ -21,11 +21,15 @@ use std::path::Path;
 /// can key on the same three names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shape {
-    /// A floating, centred menu sized for a list.
+    /// A compact floating dialog (`760×480`: calc, power, qr, remind, layout, ssh).
+    Compact,
+    /// A floating, centred menu sized for a list (`900×600`).
     Pick,
-    /// A floating, centred window sized for a task (log, gauge, progress).
+    /// A floating, centred window sized for a task (`940×620`: log, gauge, progress).
     Task,
-    /// A larger floating, centred workspace window (live QR deck, multi-pane studio).
+    /// A floating, centred dual-pane studio or multi-tab hub (`1140×740`).
+    Studio,
+    /// A larger floating, centred workspace window (`1220×780`: Share/Connect/Agent Console).
     Wide,
     /// Fullscreen (the installer, the greeter).
     Full,
@@ -40,8 +44,10 @@ impl Shape {
     /// `config.d/` and `swaymsg` criteria use.
     pub fn slug(self) -> &'static str {
         match self {
+            Shape::Compact => "compact",
             Shape::Pick => "pick",
             Shape::Task => "task",
+            Shape::Studio => "studio",
             Shape::Wide => "wide",
             Shape::Full => "full",
             Shape::Direct => "direct",
@@ -52,19 +58,29 @@ impl Shape {
         format!("hayato-{}", self.slug())
     }
 
-    /// The shape's size hints, for the document that owns window geometry
-    /// (`uis/sway/files/etc/sway/config.d/18-framework-windows.conf`). Sway
-    /// applies them when it maps the surface; a `swaymsg` from this process
-    /// would race that mapping (measured: the child runs before foot's first
-    /// commit, so the criteria matched no node and the window stayed tiled).
+    /// The shape's deterministic spawn-time size in pixels, passed directly to
+    /// `foot --window-size-pixels=WxH` (`host.rs`). Sway's `18-framework-windows.conf`
+    /// only sets `floating enable` + `move position center` so `foot` maps at
+    /// the exact target size on Frame 0 without racing map-time `resize set`.
     pub fn size(self) -> Option<(u16, u16)> {
         match self {
+            Shape::Compact => Some((760, 480)),
             Shape::Pick => Some((900, 600)),
             Shape::Task => Some((940, 620)),
-            Shape::Wide => Some((1220, 800)),
+            Shape::Studio => Some((1140, 740)),
+            Shape::Wide => Some((1220, 780)),
             Shape::Full | Shape::Direct => None,
         }
     }
+}
+
+/// Optional flag-aware initial pixel size override for commands whose submode
+/// needs a different geometry than their base `Shape` (e.g. `menu studio --hud`).
+pub fn initial_size(resolved: &Resolved) -> Option<(u16, u16)> {
+    if resolved.spec.path == "menu studio" && resolved.args.iter().any(|a| a == "--hud") {
+        return Some((580, 390));
+    }
+    resolved.spec.shape.size()
 }
 
 /// One row of the table.
@@ -119,7 +135,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // row.
         path: "menu power",
         summary: "lock, sleep, hibernate, log out, reboot or shut down (spec 010)",
-        shape: Shape::Pick,
+        shape: Shape::Compact,
         symlinks: &["hayato-power"],
         installed: &["hayato-power"],
     },
@@ -192,7 +208,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // hayato-display, hayato-vnc, etc.) instead of duplicating them.
         path: "menu settings",
         summary: "quick settings: Wi-Fi, BT, night light, DND, touchpad, tablet mode, display, automount, keyboard, translate, audio, media, battery (spec 010)",
-        shape: Shape::Pick,
+        shape: Shape::Studio,
         symlinks: &["hayato-settings"],
         installed: &["hayato-settings"],
     },
@@ -202,7 +218,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // This menu shows the status and the commands to change it.
         path: "menu ssh",
         summary: "remote login status: ssh.service enabled/running (spec 010)",
-        shape: Shape::Pick,
+        shape: Shape::Compact,
         symlinks: &["hayato-ssh"],
         installed: &["hayato-ssh"],
     },
@@ -276,7 +292,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // (foliate), because reading is not note-taking.
         path: "menu notes",
         summary: "quick notes, ink notes and PDF signing (spec 017)",
-        shape: Shape::Pick,
+        shape: Shape::Studio,
         symlinks: &["hayato-notes"],
         installed: &["hayato-notes"],
     },
@@ -286,7 +302,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // entry and the scripts that open a folder did not change.
         path: "menu files",
         summary: "browse a folder with a preview, or --search the newest files (spec 009)",
-        shape: Shape::Pick,
+        shape: Shape::Studio,
         symlinks: &["hayato-files"],
         installed: &["hayato-files"],
     },
@@ -294,7 +310,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // The uncapped walk with a preview (Search+Shift), where fzf was.
         path: "menu find",
         summary: "every file under a folder, filtered while it walks (spec 009)",
-        shape: Shape::Pick,
+        shape: Shape::Studio,
         symlinks: &["hayato-find"],
         installed: &["hayato-find"],
     },
@@ -302,7 +318,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // ripgrep over the home folder (Alt+Ctrl+G); a match opens at its line.
         path: "menu grep",
         summary: "search inside the files; a match opens at its line (spec 009)",
-        shape: Shape::Pick,
+        shape: Shape::Studio,
         symlinks: &["hayato-grep"],
         installed: &["hayato-grep"],
     },
@@ -356,7 +372,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // games. `hayato-games` is only the GTK + WebKit host for one web game.
         path: "menu games",
         summary: "the game library: retro ROMs and Hayato HTML games",
-        shape: Shape::Pick,
+        shape: Shape::Studio,
         symlinks: &[],
         installed: &[],
     },
@@ -405,7 +421,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // Capture hub: Shot, Record, Camera, Scan, Colour (R24).
         path: "capture",
         summary: "Capture hub: Shot, Record, Camera, Scan, Colour (R24)",
-        shape: Shape::Pick,
+        shape: Shape::Studio,
         symlinks: &[],
         installed: &[],
     },
@@ -413,7 +429,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // Capture: screenshots, OCR, QR, recording (spec 011).
         path: "menu capture",
         summary: "screenshot, annotate, OCR, QR, record (spec 011)",
-        shape: Shape::Pick,
+        shape: Shape::Studio,
         symlinks: &["hayato-capture"],
         installed: &["hayato-capture"],
     },
@@ -421,7 +437,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // Studio: screen recording, webcam video, photo snap, and live HUD.
         path: "menu studio",
         summary: "screen record, webcam video, photo snap, and live HUD",
-        shape: Shape::Task,
+        shape: Shape::Studio,
         symlinks: &["hayato-studio"],
         installed: &["hayato-studio"],
     },
@@ -429,7 +445,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // QR: Wi-Fi payload or any text (spec 011).
         path: "menu qr",
         summary: "the Wi-Fi QR or any text, rendered in-window (spec 011)",
-        shape: Shape::Pick,
+        shape: Shape::Wide,
         symlinks: &["hayato-qr"],
         installed: &["hayato-qr"],
     },
@@ -469,7 +485,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // Remind: title → note → when flow (spec 011).
         path: "menu remind",
         summary: "write it now, be told later, cancel from the list (spec 011)",
-        shape: Shape::Pick,
+        shape: Shape::Compact,
         symlinks: &["hayato-remind"],
         installed: &["hayato-remind"],
     },
@@ -477,7 +493,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // Calc: expression parser, history, copy (spec 011).
         path: "menu calc",
         summary: "an expression parser, not a dmenu prompt (spec 011)",
-        shape: Shape::Pick,
+        shape: Shape::Compact,
         symlinks: &["hayato-calc"],
         installed: &["hayato-calc"],
     },
@@ -485,7 +501,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // Colour: the hex of a pixel and the palette (spec 011).
         path: "menu colour",
         summary: "pick a pixel and show the palette (spec 011)",
-        shape: Shape::Pick,
+        shape: Shape::Studio,
         symlinks: &["hayato-color"],
         installed: &["hayato-color"],
     },
@@ -533,7 +549,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // Help hub: Manual, Keys, Tour, About (R23).
         path: "menu help",
         summary: "Help hub: Manual, Keys, Tour, About (R23)",
-        shape: Shape::Pick,
+        shape: Shape::Studio,
         symlinks: &[],
         installed: &[],
     },
@@ -541,7 +557,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // Learn: manual pages + apropos (spec 012).
         path: "menu learn",
         summary: "the manual pages and apropos, rendered in the window (spec 012)",
-        shape: Shape::Pick,
+        shape: Shape::Studio,
         symlinks: &["hayato-learn"],
         installed: &["hayato-learn"],
     },
@@ -549,7 +565,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // Keys: parsed sway config (spec 012).
         path: "menu keys",
         summary: "every binding from the sway config, comments as descriptions (spec 012)",
-        shape: Shape::Pick,
+        shape: Shape::Studio,
         symlinks: &["hayato-keys"],
         installed: &["hayato-keys"],
     },
@@ -557,7 +573,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // Pkg: apt search + install (spec 012).
         path: "menu pkg",
         summary: "search packages and install with apt (spec 012)",
-        shape: Shape::Pick,
+        shape: Shape::Studio,
         symlinks: &["hayato-pkg"],
         installed: &["hayato-pkg"],
     },
@@ -565,7 +581,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // Dev: profile export/restore/report (spec 012).
         path: "menu dev",
         summary: "profile export, restore and diagnostics bundle (spec 012)",
-        shape: Shape::Pick,
+        shape: Shape::Studio,
         symlinks: &["hayato-dev"],
         installed: &["hayato-dev"],
     },
@@ -573,7 +589,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // About: fastfetch facts, revision, logs (spec 012).
         path: "menu about",
         summary: "system facts, revision, errors, boot time, devices (spec 012)",
-        shape: Shape::Pick,
+        shape: Shape::Studio,
         symlinks: &["hayato-about"],
         installed: &["hayato-about"],
     },
@@ -589,7 +605,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // AI agents selector (spec 017): agents and accounts.
         path: "menu agents",
         summary: "AI agent selector and accounts (spec 017)",
-        shape: Shape::Pick,
+        shape: Shape::Studio,
         symlinks: &["hayato-agents"],
         installed: &["hayato-agents"],
     },
@@ -597,7 +613,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // Places & bookmarks (spec 017): folders, disks, mount.
         path: "menu places",
         summary: "user directories, mounted and mountable disks (spec 017)",
-        shape: Shape::Pick,
+        shape: Shape::Studio,
         symlinks: &["hayato-places"],
         installed: &["hayato-places"],
     },
@@ -605,7 +621,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // Disk cleaner (spec 017): apt, journal, thumbnails, trash.
         path: "menu clean",
         summary: "reclaim disk space from caches, trash and journal (spec 017)",
-        shape: Shape::Pick,
+        shape: Shape::Studio,
         symlinks: &["hayato-clean"],
         installed: &["hayato-clean"],
     },
@@ -629,7 +645,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // Keyboard layout (spec 017): switch layout via Sway IPC.
         path: "menu layout",
         summary: "switch keyboard layout via Sway IPC (spec 017)",
-        shape: Shape::Pick,
+        shape: Shape::Compact,
         symlinks: &["hayato-layout"],
         installed: &["hayato-layout"],
     },
@@ -661,7 +677,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // Interactive theme and appearance selector (hayato-theme-picker).
         path: "menu theme",
         summary: "interactive theme and appearance selector with live preview",
-        shape: Shape::Task,
+        shape: Shape::Studio,
         symlinks: &["hayato-theme-picker"],
         installed: &["hayato-theme-picker"],
     },
@@ -695,7 +711,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // `hayato menu greeter`: configure greeter defaults (spec 021).
         path: "menu greeter",
         summary: "configure greeter defaults: theme, user pills, clock, sessions (spec 021)",
-        shape: Shape::Task,
+        shape: Shape::Studio,
         symlinks: &[],
         installed: &[],
     },
@@ -704,7 +720,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // updates, and cleanup (replaces hunting for raw package names).
         path: "menu software",
         summary: "discover apps by task, inspect APT details, updates, and cleanup",
-        shape: Shape::Task,
+        shape: Shape::Studio,
         symlinks: &[],
         installed: &[],
     },
@@ -722,7 +738,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // `$XDG_STATE_HOME/hayato/setup.json`.
         path: "menu setup",
         summary: "Personal Setup Assistant: 8-step guided first-run and recovery setup",
-        shape: Shape::Task,
+        shape: Shape::Studio,
         symlinks: &[],
         installed: &[],
     },
@@ -733,7 +749,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // is the wrapper script that handles `--print` and the `/etc/machine-id` marker.
         path: "menu welcome",
         summary: "first-boot Personal Setup Assistant (or --briefing for Mission Briefing)",
-        shape: Shape::Task,
+        shape: Shape::Studio,
         symlinks: &[],
         installed: &[],
     },
@@ -937,14 +953,17 @@ mod tests {
 
     #[test]
     fn shapes_carry_their_own_app_id_and_size() {
+        assert_eq!(Shape::Compact.app_id(), "hayato-compact");
         assert_eq!(Shape::Pick.app_id(), "hayato-pick");
         assert_eq!(Shape::Task.app_id(), "hayato-task");
+        assert_eq!(Shape::Studio.app_id(), "hayato-studio");
         assert_eq!(Shape::Wide.app_id(), "hayato-wide");
         assert_eq!(Shape::Full.app_id(), "hayato-full");
-        assert_eq!(Shape::Wide.size(), Some((1220, 800)));
-        // The size is what the sway drop-in repeats for the same app-id; a
-        // shape without one owns the whole screen.
+        assert_eq!(Shape::Compact.size(), Some((760, 480)));
+        assert_eq!(Shape::Pick.size(), Some((900, 600)));
         assert_eq!(Shape::Task.size(), Some((940, 620)));
+        assert_eq!(Shape::Studio.size(), Some((1140, 740)));
+        assert_eq!(Shape::Wide.size(), Some((1220, 780)));
         assert_eq!(Shape::Full.size(), None);
     }
 

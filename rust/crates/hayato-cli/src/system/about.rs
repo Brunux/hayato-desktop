@@ -62,11 +62,10 @@ pub enum FactAction {
 }
 
 /// Popup commands launched from the action rows in About.
-pub const CMD_ERRORS: &str =
-    "exec foot --app-id=popup -T 'journalctl -p err -b' -e sudo journalctl -p err -b";
-pub const CMD_BOOT: &str = "exec foot --app-id=popup --hold -e sh -c 'systemd-analyze blame; printf \"\\n  systemd-analyze blame · close this window with Alt+Q\\n\"'";
-pub const CMD_DEVICES: &str = "exec foot --app-id=popup --hold -e sh -c 'lspci; printf \"\\n\"; lsusb; printf \"\\n  close this window with Alt+Q\\n\"'";
-pub const CMD_FASTFETCH: &str = "exec foot --app-id=popup --hold -e sh -c 'fastfetch; printf \"\\n  fastfetch done · close this window with Alt+Q\\n\"'";
+pub const CMD_ERRORS: &str = "exec foot --app-id=popup --window-size-pixels=940x620 -T 'journalctl -p err -b' -e sudo journalctl -p err -b";
+pub const CMD_BOOT: &str = "exec foot --app-id=popup --window-size-pixels=940x620 --hold -e sh -c 'systemd-analyze blame; printf \"\\n  systemd-analyze blame · close this window with Alt+Q\\n\"'";
+pub const CMD_DEVICES: &str = "exec foot --app-id=popup --window-size-pixels=940x620 --hold -e sh -c 'lspci; printf \"\\n\"; lsusb; printf \"\\n  close this window with Alt+Q\\n\"'";
+pub const CMD_FASTFETCH: &str = "exec foot --app-id=popup --window-size-pixels=940x620 --hold -e sh -c 'fastfetch; printf \"\\n  fastfetch done · close this window with Alt+Q\\n\"'";
 
 /// The popup views (`key`, `title`, `command`), exposed for `hayato menu about --views`.
 pub fn views() -> Vec<(&'static str, &'static str, &'static str)> {

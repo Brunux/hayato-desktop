@@ -1,12 +1,10 @@
-Hayato · All tools                                                                                                                           25 matches
+Hayato · All tools                                                                                                                           23 matches
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ╭ All tools ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │  theme                                                                                                                                              │
 │                                                                                                                                                      │
 │ ▍   Themes  System                                                                                                                         system   │
-│     Theme Selector  System                                                                                                                 system   │
 │     Next theme  System                                                                                                                     system   │
-│     Theme  Settings › Appearance                                                                                                         settings   │
 │     Use theme wallpaper  Settings › Appearance                                                                                           settings   │
 │     Theme: Tokyo Night  Settings › Appearance                                                                                               theme   │
 │     Theme: Solarized  Settings › Appearance                                                                                                 theme   │
@@ -28,6 +26,8 @@ Hayato · All tools                                                             
 │     Next preset  Settings › Appearance                                                                                                   settings   │
 │     Next wallpaper  System                                                                                                                 system   │
 │     Ask opencode: "theme"  AI · one question                                                                                                  ask   │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
 │                                                                                                                                                      │
 │                                                                                                                                                      │
 │                                                                                                                                                      │

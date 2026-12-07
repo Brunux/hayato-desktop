@@ -12,8 +12,8 @@ Switch tabs with **`Ctrl+1`–`Ctrl+5`**, **`Ctrl+PgDn` / `Ctrl+PgUp`**, gamepad
 | Tab | Deep link / alias | What it does |
 |---|---|---|
 | **Shot** (`Ctrl+1`) | `hayato capture --tab shot` (`hayato-capture`) | Whole screen, area (save or clipboard), window, or annotated area (`swappy`), saved under `~/Pictures/Screenshots/<date>/` |
-| **Record** (`Ctrl+2`) | `hayato capture --tab record` (`hayato-studio`, `Alt+Ctrl+R`) | Screen recording and webcam video (`wf-recorder` to `~/Videos`) |
-| **Camera** (`Ctrl+3`) | `hayato capture --tab camera` (`hayato-camera`) | Webcam photo snap to `~/Pictures` |
+| **Record** (`Ctrl+2`) | `hayato capture --tab record` (`hayato-studio`, `Alt+Ctrl+R`) | Screen recording and webcam video (`wf-recorder` to `~/Videos`; press `v` to switch between Screen and Webcam source) |
+| **Camera** (`Ctrl+3`) | `hayato capture --tab camera` (`hayato-camera`) | Webcam photo snap to `~/Pictures` (`Space` snaps photo) |
 | **Scan** (`Ctrl+4`) | `hayato capture --tab scan` (`hayato-lens`, `Alt+I`) | Drag an area to OCR text (`a`), decode a QR code (`q`), translate an area (`t`), or translate the clipboard (`c`) |
 | **Colour** (`Ctrl+5`) | `hayato capture --tab colour` (`hayato-color`) | Pick a pixel colour, copy its hex value, and inspect the palette |
 

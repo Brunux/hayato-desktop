@@ -9,12 +9,40 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 /// `$XDG_RUNTIME_DIR`, else `/run/user/<uid>`, else `~/.cache/hayato/run`
-/// (created 0700).
+/// (created 0700). Use [`runtime_dir_path`] for read-only probes that must not
+/// create directories on disk.
 pub fn runtime_dir() -> PathBuf {
     resolve(
         std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from),
         std::env::var_os("HOME").map(PathBuf::from),
     )
+}
+
+/// Pure path resolution for [`runtime_dir`] without creating directories on
+/// disk, for read-only probes (such as checking whether a recording is active).
+pub fn runtime_dir_path() -> PathBuf {
+    resolve_path(
+        std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from),
+        std::env::var_os("HOME").map(PathBuf::from),
+    )
+}
+
+/// [`runtime_dir_path`] with the environment passed in, for tests.
+pub fn resolve_path(xdg_runtime: Option<PathBuf>, home: Option<PathBuf>) -> PathBuf {
+    if let Some(dir) = xdg_runtime.filter(|dir| !dir.as_os_str().is_empty()) {
+        return dir;
+    }
+    let uid = std::fs::metadata("/proc/self").map(|meta| meta.uid()).ok();
+    if let Some(uid) = uid {
+        let run = PathBuf::from(format!("/run/user/{uid}"));
+        if owned_private_dir(&run, uid) {
+            return run;
+        }
+    }
+    match home.filter(|home| !home.as_os_str().is_empty()) {
+        Some(home) => home.join(".cache/hayato/run"),
+        None => std::env::temp_dir().join(format!("hayato-run-{}", uid.unwrap_or(0))),
+    }
 }
 
 /// [`runtime_dir`] with the environment passed in, for tests.
@@ -64,5 +92,17 @@ mod tests {
             assert_eq!(mode, 0o700);
         }
         let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn resolve_path_never_creates_directories_on_disk() {
+        let home = std::env::temp_dir().join(format!("hayato-runtime-ro-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let dir = resolve_path(None, Some(home.clone()));
+        assert!(!dir.as_os_str().is_empty());
+        assert!(
+            !home.exists(),
+            "read-only runtime_dir probe created {home:?}"
+        );
     }
 }

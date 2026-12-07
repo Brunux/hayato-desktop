@@ -638,6 +638,7 @@ pub fn plan(path: &Path, text: bool, tools: &dyn Tools) -> Result<Plan, Refusal>
                     "foot",
                     "--hold",
                     "--app-id=popup",
+                    "--window-size-pixels=940x620",
                     &title,
                     "-e",
                     "sh",
@@ -658,6 +659,7 @@ pub fn plan(path: &Path, text: bool, tools: &dyn Tools) -> Result<Plan, Refusal>
         return Ok(run(&[
             "foot",
             "--app-id=popup",
+            "--window-size-pixels=940x620",
             &title,
             "env",
             "BAT_THEME=ansi",

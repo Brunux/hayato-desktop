@@ -7,3 +7,4 @@ Icon=preferences-desktop-keyboard
 Terminal=false
 Categories=System;
 Keywords=keys;keybindings;shortcuts;bindings;
+NoDisplay=true

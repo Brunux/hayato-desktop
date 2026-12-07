@@ -609,10 +609,6 @@ fn query(resolved: &Resolved) -> Option<i32> {
             println!("{}", system::software::status_summary());
             Some(EXIT_OK)
         }
-        ("menu software", ["--rows"] | ["rows"]) => {
-            system::software::print_rows();
-            Some(EXIT_OK)
-        }
         ("menu software", ["--updates"] | ["updates"]) => {
             system::software::print_updates();
             Some(EXIT_OK)
@@ -733,8 +729,28 @@ fn execute(
         "menu all" | "menu palette" => session_menu(resolved, terminal, design, menu::Surface::All),
         "ask" => session_menu(resolved, terminal, design, menu::Surface::Root),
         "menu files" => files_menu(resolved, terminal, design),
-        "menu find" => find_menu(resolved, terminal, design),
-        "menu grep" => grep_menu(resolved, terminal, design),
+        "menu find" => {
+            if resolved.args.is_empty() {
+                let tabbed = Resolved {
+                    spec: resolved.spec,
+                    args: vec!["--tab".into(), "find".into()],
+                };
+                files_menu(&tabbed, terminal, design)
+            } else {
+                find_menu(resolved, terminal, design)
+            }
+        }
+        "menu grep" => {
+            if resolved.args.is_empty() {
+                let tabbed = Resolved {
+                    spec: resolved.spec,
+                    args: vec!["--tab".into(), "contents".into()],
+                };
+                files_menu(&tabbed, terminal, design)
+            } else {
+                grep_menu(resolved, terminal, design)
+            }
+        }
         "menu games" => system::games::menu_with_args(&resolved.args, terminal, design),
         "menu controller" => system::pad::menu(terminal, design),
         "menu media" => system::media::menu(terminal, design),
@@ -742,15 +758,51 @@ fn execute(
         "menu clip" => system::clip::menu(terminal, design),
         "menu emoji" => system::emoji::menu(terminal, design),
         "capture" | "menu capture" => system::capture_hub::menu(&resolved.args, terminal, design),
-        "menu studio" => system::studio::menu(&resolved.args, terminal, design),
-        "menu qr" => system::qr::menu_with_args(&resolved.args, terminal, design),
+        "menu studio" => {
+            let standalone = resolved
+                .args
+                .iter()
+                .any(|a| matches!(a.as_str(), "--hud" | "--bar" | "--stop"));
+            if standalone {
+                system::studio::menu(&resolved.args, terminal, design)
+            } else if resolved.args.iter().any(|a| a == "photo") {
+                system::capture_hub::menu(&["--tab".into(), "camera".into()], terminal, design)
+            } else {
+                system::capture_hub::menu(&["--tab".into(), "record".into()], terminal, design)
+            }
+        }
+        "menu qr" => {
+            if resolved.args.is_empty() {
+                system::share_hub::menu(&["--tab".into(), "qr".into()], terminal, design)
+            } else {
+                system::qr::menu_with_args(&resolved.args, terminal, design)
+            }
+        }
         "menu lens" => system::lens::menu(&resolved.args, terminal, design),
-        "menu drop" => system::drop::menu(&resolved.args, terminal, design),
+        "menu drop" => {
+            if resolved.args.is_empty() {
+                system::share_hub::menu(&["--tab".into(), "receive".into()], terminal, design)
+            } else {
+                system::drop::menu(&resolved.args, terminal, design)
+            }
+        }
         "share" => system::share_hub::menu(&resolved.args, terminal, design),
-        "connect" => system::connect::menu(&resolved.args, terminal, design),
+        "connect" => {
+            if resolved.args.is_empty() {
+                system::share_hub::menu(&["--tab".into(), "phone".into()], terminal, design)
+            } else {
+                system::connect::menu(&resolved.args, terminal, design)
+            }
+        }
         "menu remind" => system::remind::menu(terminal, design),
         "menu calc" => system::calc::menu(terminal, design),
-        "menu colour" => system::colour::menu(terminal, design),
+        "menu colour" => {
+            if resolved.args.is_empty() {
+                system::capture_hub::menu(&["--tab".into(), "colour".into()], terminal, design)
+            } else {
+                system::colour::menu(terminal, design)
+            }
+        }
         "menu audio" => system::audio::menu(terminal, design),
         "menu bluetooth" => system::bluetooth::menu(terminal, design),
         "menu apps" => system::apps::menu(terminal, design),
@@ -767,8 +819,20 @@ fn execute(
         "menu notes" => system::notes::menu(terminal, design),
         "menu agents" => system::agents_hub::menu(&resolved.args, terminal, design),
         "agent-console" => system::agent_console::menu(&resolved.args, terminal, design),
-        "menu places" => system::places::menu_with_args(&resolved.args, terminal, design),
-        "menu clean" => system::clean::menu(terminal, design),
+        "menu places" => {
+            if resolved.args.is_empty() {
+                let tabbed = Resolved {
+                    spec: resolved.spec,
+                    args: vec!["--tab".into(), "places".into()],
+                };
+                files_menu(&tabbed, terminal, design)
+            } else {
+                system::places::menu_with_args(&resolved.args, terminal, design)
+            }
+        }
+        "menu clean" => {
+            system::software::menu_with_args(&["--tab".into(), "cleanup".into()], terminal, design)
+        }
         "menu kill" => system::kill::menu(terminal, design),
         "menu download" => system::download::menu(terminal, design),
         "menu layout" => system::layout::menu(terminal, design),
@@ -865,7 +929,10 @@ fn session_menu(
                 {
                     menu::remember(&state, &key);
                     match execute(&sub_resolved, terminal, design) {
-                        Ok(sub_code) if sub_code == hayato_ui::app::exit::ESCAPE => continue,
+                        Ok(sub_code) if sub_code == hayato_ui::app::exit::ESCAPE => {
+                            screen.clear_filter();
+                            continue;
+                        }
                         Ok(sub_code) => return Ok(sub_code),
                         Err(failure) => {
                             show_failure(terminal, design, &failure);
@@ -880,24 +947,24 @@ fn session_menu(
     }
 }
 
-/// Only `Pick` and `Task` surfaces match the `900×600` menu host cleanly;
-/// `Wide` (`connect`) and `Full` surfaces must spawn their own sized window.
+/// Only `Pick` surfaces match the `900×600` menu host cleanly; `Compact`,
+/// `Studio`, `Wide`, and `Full` surfaces must spawn their own sized window
+/// at Frame 0 instead of getting squeezed into Menu's `900×600` frame.
 fn should_run_inline_from_menu(resolved: &Resolved) -> bool {
-    matches!(
-        resolved.spec.shape,
-        command::Shape::Pick | command::Shape::Task
-    ) && !matches!(
-        resolved.spec.path,
-        "menu"
-            | "menu all"
-            | "menu palette"
-            | "ask"
-            | "menu capture"
-            | "menu studio"
-            | "menu lens"
-            | "menu translate"
-            | "menu dictate"
-    )
+    matches!(resolved.spec.shape, command::Shape::Pick)
+        && !matches!(
+            resolved.spec.path,
+            "menu"
+                | "menu all"
+                | "menu palette"
+                | "ask"
+                | "capture"
+                | "menu capture"
+                | "menu studio"
+                | "menu lens"
+                | "menu translate"
+                | "menu dictate"
+        )
 }
 
 type PowerOpen = Option<Option<menu::SessionAction>>;
@@ -1354,6 +1421,11 @@ mod tests {
         let installer = command::resolve("hayato", &s(&["installer"])).unwrap();
         assert!(!should_run_inline_from_menu(&installer));
         let files = command::resolve("hayato", &s(&["menu", "files"])).unwrap();
-        assert!(should_run_inline_from_menu(&files));
+        assert!(
+            !should_run_inline_from_menu(&files),
+            "files (Shape::Studio) must spawn its own 1140x740 window"
+        );
+        let bt = command::resolve("hayato", &s(&["menu", "bluetooth"])).unwrap();
+        assert!(should_run_inline_from_menu(&bt));
     }
 }

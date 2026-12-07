@@ -39,8 +39,8 @@ if [ "${1:-}" = --card ]; then
 			--icon video-display --group display-hotplug --timeout 3500 2>/dev/null || true
 		;;
 	arrange)
-		setsid foot --app-id=hayato-pick --title="Display Quick Setup" \
-			-e /usr/bin/hayato menu display --hotplug >/dev/null 2>&1 &
+		setsid foot --app-id=hayato-pick --window-size-pixels=900x600 --title="Display Quick Setup" \
+			-e env HAYATO_UI=1 /usr/bin/hayato menu display --hotplug >/dev/null 2>&1 &
 		;;
 	esac
 	exit 0

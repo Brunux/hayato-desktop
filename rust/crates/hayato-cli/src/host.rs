@@ -128,7 +128,7 @@ pub fn plan(resolved: &Resolved, env: &Env) -> Launch {
 /// and needs nobody to win a race.
 fn window_args(resolved: &Resolved, exe: &str) -> Vec<String> {
     let mut args = vec![format!("--app-id={}", resolved.spec.shape.app_id())];
-    if let Some((width, height)) = resolved.spec.shape.size() {
+    if let Some((width, height)) = crate::command::initial_size(resolved) {
         args.push(format!("--window-size-pixels={width}x{height}"));
     }
     args.push("-e".to_string());

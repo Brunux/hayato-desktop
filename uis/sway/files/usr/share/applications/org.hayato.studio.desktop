@@ -8,3 +8,4 @@ Icon=camera-web
 Terminal=false
 Categories=AudioVideo;Video;Recorder;
 Keywords=studio;record;screen;webcam;camera;video;photo;pip;
+NoDisplay=true

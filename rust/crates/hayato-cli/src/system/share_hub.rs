@@ -479,13 +479,17 @@ impl Screen for ShareHubScreen {
 
     fn help_session_keys(&self) -> &[(&'static str, &'static str)] {
         &[
-            ("Alt+Ctrl+S", "open Share"),
+            ("Alt+Ctrl+U", "open Share"),
             ("Ctrl+1..4", "switch Share tab"),
         ]
     }
 
     fn needs_tick(&self) -> Option<Duration> {
         self.active_ref().and_then(Screen::needs_tick)
+    }
+
+    fn desired_size(&self) -> Option<(u16, u16)> {
+        self.active_ref().and_then(Screen::desired_size)
     }
 
     fn draw(&mut self, ctx: &mut BodyCtx) {

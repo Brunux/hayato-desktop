@@ -273,7 +273,7 @@ pub fn start_recording(hands_free: bool) -> i32 {
             MIC_ICON,
         );
         crate::system::spawn_detached(
-            "exec foot -T 'Dictation \u{00b7} fetching model' -e dictate-model",
+            "exec foot --app-id=popup --window-size-pixels=940x620 -T 'Dictation \u{00b7} fetching model' -e dictate-model",
         );
         return 0;
     }

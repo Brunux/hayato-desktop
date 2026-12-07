@@ -53,6 +53,7 @@ struct RecentItem {
 
 pub struct StudioScreen {
     mode: StudioMode,
+    embedded: bool,
     phase: StudioPhase,
     options: Options,
     area: bool,
@@ -76,13 +77,28 @@ impl Drop for StudioScreen {
 
 impl StudioScreen {
     pub fn new(mode: StudioMode) -> Self {
+        Self::new_with_embedded(mode, false)
+    }
+
+    pub fn new_embedded(mode: StudioMode) -> Self {
+        Self::new_with_embedded(mode, true)
+    }
+
+    fn new_with_embedded(mode: StudioMode, embedded: bool) -> Self {
         let options = recording::load_options();
         let webcam_label = v4l2::find_webcam()
             .map(|w| format!("{} ({})", w.name, w.device))
             .unwrap_or_else(|| "No webcam detected".to_string());
         let recent = scan_recent();
+        let status_line = match (embedded, mode) {
+            (true, StudioMode::Photo) => "Ready · Space snaps photo".to_string(),
+            (true, _) => "Ready · Enter starts · [v] switch source".to_string(),
+            (false, StudioMode::Photo) => "Ready · Space snaps · [1-3] switch mode".to_string(),
+            (false, _) => "Ready · Enter starts · [1-3] switch mode".to_string(),
+        };
         let mut s = Self {
             mode,
+            embedded,
             phase: StudioPhase::Idle,
             options,
             area: false,
@@ -90,7 +106,7 @@ impl StudioScreen {
             viewfinder_pid: None,
             last_snap: None,
             recent,
-            status_line: "Ready · Enter starts · [1-3] switch mode".to_string(),
+            status_line,
             hits: RefCell::new(StudioHits::default()),
             header: Header::new("Hayato").subtitle("Studio"),
             keybar: Vec::new(),
@@ -101,8 +117,18 @@ impl StudioScreen {
 
     #[doc(hidden)]
     pub fn for_test(mode: StudioMode) -> Self {
+        Self::for_test_with_embedded(mode, false)
+    }
+
+    #[doc(hidden)]
+    pub fn for_test_embedded(mode: StudioMode) -> Self {
+        Self::for_test_with_embedded(mode, true)
+    }
+
+    fn for_test_with_embedded(mode: StudioMode, embedded: bool) -> Self {
         let mut s = Self {
             mode,
+            embedded,
             phase: StudioPhase::Idle,
             options: Options::default(),
             area: false,
@@ -128,39 +154,61 @@ impl StudioScreen {
             .subtitle("Studio")
             .status(format!("● READY · {}", self.webcam_label));
         self.keybar = match self.mode {
-            StudioMode::Screen => vec![
-                KeyHint::new("1-3", "mode"),
-                KeyHint::new("Enter", "record"),
-                KeyHint::new("t", "target"),
-                KeyHint::new("r", "quality"),
-                KeyHint::new("a", "audio"),
-                KeyHint::new("w", "cam"),
-                KeyHint::new("c/z", "corner/size"),
-                KeyHint::new("^S", "share"),
-                KeyHint::new("^O", "folder"),
-                KeyHint::new("Esc", "close"),
-            ],
-            StudioMode::Webcam => vec![
-                KeyHint::new("1-3", "mode"),
-                KeyHint::new("Enter", "record"),
-                KeyHint::new("r", "quality"),
-                KeyHint::new("a", "audio"),
-                KeyHint::new("m", "mirror"),
-                KeyHint::new("^S", "share"),
-                KeyHint::new("^O", "folder"),
-                KeyHint::new("Esc", "close"),
-            ],
-            StudioMode::Photo => vec![
-                KeyHint::new("1-3", "mode"),
-                KeyHint::new("Space", "snap"),
-                KeyHint::new("t", "timer"),
-                KeyHint::new("m", "mirror"),
-                KeyHint::new("v", "viewfinder"),
-                KeyHint::new("^S", "share"),
-                KeyHint::new("^O", "folder"),
-                KeyHint::new("d", "delete"),
-                KeyHint::new("Esc", "close"),
-            ],
+            StudioMode::Screen => {
+                let mut k = Vec::new();
+                if self.embedded {
+                    k.push(KeyHint::new("v", "source"));
+                } else {
+                    k.push(KeyHint::new("1-3", "mode"));
+                }
+                k.extend([
+                    KeyHint::new("Enter", "record"),
+                    KeyHint::new("t", "target"),
+                    KeyHint::new("r", "quality"),
+                    KeyHint::new("a", "audio"),
+                    KeyHint::new("w", "cam"),
+                    KeyHint::new("c/z", "corner/size"),
+                    KeyHint::new("^S", "share"),
+                    KeyHint::new("^O", "folder"),
+                    KeyHint::new("Esc", "close"),
+                ]);
+                k
+            }
+            StudioMode::Webcam => {
+                let mut k = Vec::new();
+                if self.embedded {
+                    k.push(KeyHint::new("v", "source"));
+                } else {
+                    k.push(KeyHint::new("1-3", "mode"));
+                }
+                k.extend([
+                    KeyHint::new("Enter", "record"),
+                    KeyHint::new("r", "quality"),
+                    KeyHint::new("a", "audio"),
+                    KeyHint::new("m", "mirror"),
+                    KeyHint::new("^S", "share"),
+                    KeyHint::new("^O", "folder"),
+                    KeyHint::new("Esc", "close"),
+                ]);
+                k
+            }
+            StudioMode::Photo => {
+                let mut k = Vec::new();
+                if !self.embedded {
+                    k.push(KeyHint::new("1-3", "mode"));
+                }
+                k.extend([
+                    KeyHint::new("Space", "snap"),
+                    KeyHint::new("t", "timer"),
+                    KeyHint::new("m", "mirror"),
+                    KeyHint::new("v", "viewfinder"),
+                    KeyHint::new("^S", "share"),
+                    KeyHint::new("^O", "folder"),
+                    KeyHint::new("d", "delete"),
+                    KeyHint::new("Esc", "close"),
+                ]);
+                k
+            }
         };
     }
 
@@ -314,14 +362,17 @@ impl Screen for StudioScreen {
             return;
         }
         let mut hb = StudioHits::default();
-        self.draw_tabs(ctx, ctx.area.x, ctx.area.y, ctx.area.width, &mut hb);
-
-        let body = Rect::new(
-            ctx.area.x,
-            ctx.area.y + 2,
-            ctx.area.width,
-            ctx.area.height.saturating_sub(2),
-        );
+        let body = if self.embedded {
+            ctx.area
+        } else {
+            self.draw_tabs(ctx, ctx.area.x, ctx.area.y, ctx.area.width, &mut hb);
+            Rect::new(
+                ctx.area.x,
+                ctx.area.y + 2,
+                ctx.area.width,
+                ctx.area.height.saturating_sub(2),
+            )
+        };
         let wide = body.width >= crate::system::DUAL_PANE_MIN_WIDTH;
         let (left_area, right_area) = if wide {
             let lw = (body.width * 54) / 100;
@@ -348,6 +399,17 @@ impl Screen for StudioScreen {
 
         match self.mode {
             StudioMode::Screen => {
+                if self.embedded {
+                    let _ = put_trunc(
+                        ctx.buf,
+                        inner.x,
+                        y,
+                        "[v] Source  : ● Screen   ○ Webcam video",
+                        inner.width,
+                        ctx.design.style(TextStyle::Body),
+                    );
+                    y += 1;
+                }
                 let target_line = if self.area {
                     "[t] Target  : ○ Whole screen   ● Area (drag slurp)"
                 } else {
@@ -840,6 +902,15 @@ impl Screen for StudioScreen {
             }
             KeyCode::Char('v') if plain && self.mode == StudioMode::Photo => {
                 self.toggle_viewfinder(design.reduced_motion());
+                return Outcome::Consumed;
+            }
+            KeyCode::Char('v') if plain && self.embedded && self.mode != StudioMode::Photo => {
+                self.mode = match self.mode {
+                    StudioMode::Screen => StudioMode::Webcam,
+                    StudioMode::Webcam => StudioMode::Screen,
+                    StudioMode::Photo => StudioMode::Photo,
+                };
+                self.sync_chrome();
                 return Outcome::Consumed;
             }
             KeyCode::Char('d') if plain && self.mode == StudioMode::Photo => {

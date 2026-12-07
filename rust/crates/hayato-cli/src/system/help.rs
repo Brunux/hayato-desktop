@@ -123,7 +123,7 @@ impl HelpScreen {
             }
             HelpTab::Tour => {
                 if self.tour.is_none() {
-                    self.tour = Some(WelcomeScreen::new(&self.design));
+                    self.tour = Some(WelcomeScreen::new_embedded(&self.design));
                 }
             }
             HelpTab::About => {
@@ -360,6 +360,10 @@ impl Screen for HelpScreen {
 
     fn needs_tick(&self) -> Option<Duration> {
         self.active_ref().and_then(|c| c.needs_tick())
+    }
+
+    fn desired_size(&self) -> Option<(u16, u16)> {
+        self.active_ref().and_then(Screen::desired_size)
     }
 
     fn tick(&mut self) -> Outcome {

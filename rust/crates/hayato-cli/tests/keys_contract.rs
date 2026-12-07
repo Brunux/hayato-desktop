@@ -256,7 +256,7 @@ fn waybar_click_contract_maps_left_to_tool_and_right_to_quick_action() {
         (
             "custom/keyboard-layout",
             "bar-key next",
-            "hayato menu settings --row input-layout",
+            "hayato menu settings --row layout",
         ),
         ("custom/bluetooth", "bar-bt", "rfkill toggle bluetooth"),
         (

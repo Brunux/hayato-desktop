@@ -671,7 +671,9 @@ impl BluetoothScreen {
                 Outcome::Consumed
             }
             "ctl" => {
-                crate::system::spawn_detached("exec foot --app-id=popup bluetoothctl");
+                crate::system::spawn_detached(
+                    "exec foot --app-id=popup --window-size-pixels=940x620 bluetoothctl",
+                );
                 Outcome::Done(hayato_ui::app::exit::OK)
             }
             _ => Outcome::Consumed,

@@ -87,7 +87,7 @@ else
 	welcome_title='Welcome to Hayato'
 	welcome_mode=live
 fi
-if foot --app-id=hayato-welcome --title="$welcome_title" \
+if foot --app-id=hayato-welcome --window-size-pixels=1140x740 --title="$welcome_title" \
 	-e sh -c 'if command -v hayato >/dev/null 2>&1; then
 		if [ "$2" = installed ]; then
 			exec env HAYATO_UI=1 hayato menu setup

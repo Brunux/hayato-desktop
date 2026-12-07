@@ -19,6 +19,6 @@ Hayato · Welcome                                                  LIVE · v0.8.
 │                                                                              │
 │                                                                              │
 │  Keys: Alt+Space Menu · Alt+` AI · Alt+Return Term · Alt+/ Keys              │
-│    Install   t Theme   c AI   g Games   Esc Desk              [Tab] actions  │
+│                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- [↑↓]  select   [Enter]  open   [t]  theme   [c]  AI   [g]  games[Esc]  desktop 
+ [↑↓]  select   [Enter]  open   [t]  theme   [x]  glitch   …     [Esc]  desktop 

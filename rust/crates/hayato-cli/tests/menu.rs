@@ -405,15 +405,14 @@ fn a_stray_enter_on_power_runs_nothing() {
         assert_eq!(screen.chosen, None, "row {row}: Cancel is the first answer");
     }
 
-    // Escape backs out one level at a time: confirm → power list → menu (clears
-    // the "power" filter first), and only then closes the window.
+    // Escape backs out one level at a time: confirm → power list → cleared root
+    // menu, and one more Escape closes the window (no stale "power" filter).
     let mut screen = MenuScreen::new(setup(&home, Surface::Root, None));
     let mut keys = typed("power");
     keys.push(press(KeyCode::Enter));
     keys.extend((0..3).map(|_| press(KeyCode::Down)));
     keys.extend([
         press(KeyCode::Enter),
-        press(KeyCode::Esc),
         press(KeyCode::Esc),
         press(KeyCode::Esc),
     ]);

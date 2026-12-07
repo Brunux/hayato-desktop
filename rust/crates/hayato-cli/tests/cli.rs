@@ -256,8 +256,8 @@ fn from_sway_one_window_opens_and_the_parent_returns() {
     assert!(wait_for_log(&log, Duration::from_secs(3)), "foot never ran");
     let recorded = std::fs::read_to_string(&log).unwrap();
     let lines: Vec<&str> = recorded.lines().collect();
-    assert_eq!(lines[0], "--app-id=hayato-pick", "{recorded}");
-    assert_eq!(lines[1], "--window-size-pixels=900x600", "{recorded}");
+    assert_eq!(lines[0], "--app-id=hayato-studio", "{recorded}");
+    assert_eq!(lines[1], "--window-size-pixels=1140x740", "{recorded}");
     assert_eq!(lines[2], "-e");
     assert_eq!(lines[3], bin());
     // The resolved words, not the name it was called by.

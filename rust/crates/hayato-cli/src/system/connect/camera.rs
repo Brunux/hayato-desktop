@@ -227,6 +227,7 @@ impl CamSink {
                 .args([
                     "--wayland-app-id=hayato-webcam",
                     "--title=Hayato Phone Cam",
+                    "--geometry=640x480",
                     "--no-cache",
                     "--profile=low-latency",
                     "--untimed",

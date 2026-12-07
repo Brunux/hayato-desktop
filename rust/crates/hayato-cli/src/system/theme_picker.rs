@@ -595,7 +595,7 @@ impl Screen for ThemePickerScreen {
             ctx.buf,
             px + 14,
             py,
-            "\u{f126} main  \u{2502}  \u{f1eb} LazyNet  \u{f028} 80%  \u{f240} 95%  \u{f017} 10:14",
+            "\u{f126} main  \u{2502}  \u{f1eb} HayatoNet  \u{f028} 80%  \u{f240} 95%  \u{f017} 10:14",
             sim_w.saturating_sub(15),
             chip_style,
         );
@@ -624,7 +624,7 @@ impl Screen for ThemePickerScreen {
         // Wallpaper metadata and cycle hint
         let wp_count = selected.theme.wallpapers.len();
         let wp_info = if wp_count > 1 {
-            format!("Wallpaper: {current_wp} ({wp_count} presets \u{00b7} [w] next)")
+            format!("Wallpaper: {current_wp} ({wp_count} presets \u{00b7} [^W] next)")
         } else {
             format!("Wallpaper: {current_wp}")
         };

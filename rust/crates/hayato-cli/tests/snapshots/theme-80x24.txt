@@ -5,7 +5,7 @@ Hayato · Themes
 │     ○ Solarized Dark    ││  by enkia / Folke                                │
 │     ○ Catppuccin Mocha  ││                                                  │
 │     ○ Rose Pine         ││  Desktop & Wallpaper Simulation                  │
-│     ○ Nord              ││    Hayato      main  │   LazyNet   80%      │
+│     ○ Nord              ││    Hayato      main  │   HayatoNet   80%     │
 │     ○ Gruvbox Dark      ││  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  │
 │     ○ Everforest Dark   ││  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  │
 │     ○ Kanagawa          ││  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  │

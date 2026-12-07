@@ -81,7 +81,7 @@ window() {
 	on_terminal && return 1
 	[ -n "${WAYLAND_DISPLAY:-}" ] || return 1
 	command -v foot >/dev/null 2>&1 || return 1
-	exec foot --app-id=hayato-model --title="hayato-model" -e "$0" "$@"
+	exec foot --app-id=hayato-model --window-size-pixels=1000x700 --title="hayato-model" -e "$0" "$@"
 }
 
 no_model() {

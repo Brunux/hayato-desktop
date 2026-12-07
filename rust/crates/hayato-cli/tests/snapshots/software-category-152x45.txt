@@ -1,6 +1,6 @@
 Hayato · Software                                                                                                                           Edit videos 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- Discover   Installed   Updates(3)   Cleanup   Packages                                                            / search apps…               All APT 
+ [ Discover ]   Installed     Updates(3)     Cleanup     Packages                                                  / search apps…               ^1 … ^5 
 ╭ Edit videos ────────────────────────────────────────────────────────────────╮ ╭ Preview ─────────────────────────────────────────────────────────────╮
 │ ▍   Kdenlive  heavy · 4 GB note · Full non-linear video editor wi…         │ │  Kdenlive                                                            │
 │     Shotcut  medium · Streamlined video editor with broad fo…              │ │                                                                      │
@@ -42,4 +42,4 @@ Hayato · Software                                                              
 │                                                                             │ │                                                                      │
 │                                                                             │ │                                                                      │
 ╰─────────────────────────────────────────────────────────────────────────────╯ ╰──────────────────────────────────────────────────────────────────────╯
- [Enter]  open   [/]  search   [1-4/Tab]  view   [a]  all apt   [Esc]  back                                                                             
+ [Enter]  open   [/]  search   [^1-5]  tab   [?]  keys   [Esc]  back                                                                                    

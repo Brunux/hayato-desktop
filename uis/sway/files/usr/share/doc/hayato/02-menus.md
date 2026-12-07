@@ -77,7 +77,7 @@ question to the list, from the list to the menu) before it closes anything.
 across five tiers:
 
 1. **Tools**: every Hayato tool (`ROOT`, `PALETTE_EXTRA`, plus `Browser`, `Find`, `Translate`, `Controller`, `Quake console`, and `Welcome / Tour`).
-2. **Deep links**: hub tabs (`Capture › Record`, `Files › Contents`, `Share › Phone`, ...) and all 54 **Settings** rows (`Settings › Network`, `Settings › Display & Sound`, ...; `Enter` opens Settings straight on that row). Legacy names (`studio`, `lens`, `grep`, `pkg`, `drop`, `connect`, `kill`, `palette`, ...) match through aliases and keywords.
+2. **Deep links**: hub tabs (`Capture › Record`, `Files › Contents`, `Share › Phone`, `Software › Installed`, `Agents › Coding`, ...) and all **Settings** rows (`Settings › Network`, `Settings › Display & Sound`, ...; `Enter` opens Settings straight on that row). Results are deduplicated by canonical destination across tiers so each tool appears once, and legacy names (`studio`, `lens`, `grep`, `pkg`, `drop`, `connect`, `kill`, `palette`, ...) match through aliases and keywords.
 3. **Applications**: `.desktop` launchers scanned asynchronously when the menu opens (`Alt+Space` finds `firefox`, `tmux`, `lazygit`, ... without a daemon).
 4. **Themes**: every built-in `Theme: <name>` preset.
 5. **Ask fallback**: once you type 3 or more characters, `Ask <agent>: "<query>"` sits at the bottom (and becomes the only row when nothing else matches).

@@ -60,6 +60,9 @@ pub struct Entry {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SearchItem {
     pub key: String,
+    /// Canonical destination key used to deduplicate overlapping Tier 1–3 hits
+    /// (e.g., `theme` vs `settings:theme` vs `org.hayato.theme.desktop`).
+    pub canonical: String,
     pub label: String,
     pub home: String,
     pub detail: String,
@@ -68,6 +71,59 @@ pub struct SearchItem {
     pub group_label: String,
     pub tier: SearchTier,
     pub action: Choice,
+}
+
+fn canonical_tool_dest(key: &str) -> String {
+    match key {
+        "learn" => "help:manual".to_string(),
+        "keys" => "help:keys".to_string(),
+        "welcome" => "help:tour".to_string(),
+        "about" => "help:about".to_string(),
+        "studio" => "capture:record".to_string(),
+        "camera" => "capture:camera".to_string(),
+        "lens" => "capture:scan".to_string(),
+        "colour" => "capture:colour".to_string(),
+        "drop" => "share:receive".to_string(),
+        "connect" => "share:phone".to_string(),
+        "qr" => "share:qr".to_string(),
+        "find" => "files:find".to_string(),
+        "grep" => "files:contents".to_string(),
+        "places" => "files:places".to_string(),
+        "pkg" => "software:packages".to_string(),
+        "clean" => "software:cleanup".to_string(),
+        "quake" => "agents:console".to_string(),
+        "model" => "agents:local-model".to_string(),
+        "controller" => "games:controller".to_string(),
+        "media" => "music:other-players".to_string(),
+        other => crate::tools::canonical_key(other).to_string(),
+    }
+}
+
+fn canonical_settings_dest(key: &str) -> String {
+    match key {
+        "theme" => "theme".to_string(),
+        "bt" => "bt".to_string(),
+        "wifi" => "wifi".to_string(),
+        "audio" => "audio".to_string(),
+        "media" => "music:other-players".to_string(),
+        "software" => "software:discover".to_string(),
+        "updates" => "software:updates".to_string(),
+        "clean" => "software:cleanup".to_string(),
+        "notify" => "notify".to_string(),
+        "display" => "display".to_string(),
+        "dns" => "dns".to_string(),
+        "vpn" => "vpn".to_string(),
+        "vnc" => "vnc".to_string(),
+        "ssh" => "ssh".to_string(),
+        "tz" => "tz".to_string(),
+        "greeter" => "greeter-settings".to_string(),
+        "setup" => "setup".to_string(),
+        "layout" => "layout".to_string(),
+        "controller" => "games:controller".to_string(),
+        "translate" => "translate".to_string(),
+        "power" => "power".to_string(),
+        other => format!("settings:{other}"),
+    }
 }
 
 /// What an entry does: a table action, setting one built-in theme, a Settings
@@ -129,12 +185,16 @@ impl Context {
         let recording_active = vars
             .get("XDG_RUNTIME_DIR")
             .filter(|d| !d.is_empty())
-            .is_some_and(|dir| Path::new(dir).join("hayato-studio/pid").exists());
+            .is_some_and(|dir| {
+                Path::new(dir).join("hayato-studio/session.json").exists()
+                    || Path::new(dir).join("hayato-studio/pid").exists()
+            })
+            || hayato_ui::recording::is_recording();
         Self {
             agent: Some(default),
             ask,
             dictate_recording: crate::system::dictate::is_recording(),
-            live_media: Path::new("/run/live").exists(),
+            live_media: !Path::new("/etc/hayato/installation").exists(),
             recording_active,
         }
     }
@@ -223,8 +283,10 @@ pub fn indexed_entries(context: &Context) -> Vec<SearchItem> {
             keywords.extend(extra_kw.iter().map(|s| (*s).to_string()));
         }
         let home = entry.group.heading().to_string();
+        let canonical = canonical_tool_dest(&entry.key);
         out.push(SearchItem {
             key: entry.key,
+            canonical,
             label: entry.label,
             home,
             detail: entry.detail,
@@ -240,6 +302,7 @@ pub fn indexed_entries(context: &Context) -> Vec<SearchItem> {
     for tab in crate::tools::HUB_TABS {
         out.push(SearchItem {
             key: tab.key.to_string(),
+            canonical: tab.key.to_string(),
             label: tab.label.to_string(),
             home: tab.home.to_string(),
             detail: tab.home.to_string(),
@@ -251,12 +314,22 @@ pub fn indexed_entries(context: &Context) -> Vec<SearchItem> {
         });
     }
 
-    // Tier 2b: All 54 Settings rows
-    for (key, label, runs_cmd, section_label, glyph) in crate::system::settings::rows_with_section()
+    // Tier 2b: All Settings rows
+    for (key, label, runs_cmd, section_label, section_glyph) in
+        crate::system::settings::rows_with_section()
     {
         let home = format!("Settings \u{203a} {section_label}");
+        let glyph = match key {
+            "bt-radio" | "bt" => Glyph::Bluetooth,
+            "audio" => Glyph::Volume,
+            "media" => Glyph::Music,
+            "dnd" | "notify" => Glyph::Bell,
+            "theme" => Glyph::Theme,
+            _ => section_glyph,
+        };
         out.push(SearchItem {
             key: format!("settings:{key}"),
+            canonical: canonical_settings_dest(key),
             label: label.to_string(),
             home: home.clone(),
             detail: home,
@@ -274,8 +347,10 @@ pub fn indexed_entries(context: &Context) -> Vec<SearchItem> {
 
     // Tier 4: Themes
     for slug in hayato_theme::builtin::slugs() {
+        let key = format!("theme-{slug}");
         out.push(SearchItem {
-            key: format!("theme-{slug}"),
+            canonical: key.clone(),
+            key,
             label: format!("Theme: {}", title(slug)),
             home: "Settings \u{203a} Appearance".to_string(),
             detail: "the palette and its wallpaper".to_string(),
@@ -320,7 +395,46 @@ pub fn desktop_search_item(entry: &crate::system::apps::DesktopEntry) -> Option<
             .to_lowercase()
             .replace(|c: char| !c.is_ascii_alphanumeric(), "-")
     );
+    let canonical = argv
+        .first()
+        .and_then(|prog| crate::command::resolve(prog, &argv[1..]).ok())
+        .map(|res| match res.spec.path {
+            "menu theme" => "theme".to_string(),
+            "menu bluetooth" => "bt".to_string(),
+            "menu net" => "wifi".to_string(),
+            "menu audio" => "audio".to_string(),
+            "menu capture" | "capture" => "capture".to_string(),
+            "menu studio" => "capture:record".to_string(),
+            "menu lens" => "capture:scan".to_string(),
+            "menu colour" => "capture:colour".to_string(),
+            "share" => "share".to_string(),
+            "connect" => "share:phone".to_string(),
+            "menu drop" => "share:receive".to_string(),
+            "menu qr" => "share:qr".to_string(),
+            "menu help" | "menu learn" => "help:manual".to_string(),
+            "menu keys" => "help:keys".to_string(),
+            "menu about" => "help:about".to_string(),
+            "menu software" => "software:discover".to_string(),
+            "menu pkg" => "software:packages".to_string(),
+            "menu clean" => "software:cleanup".to_string(),
+            "menu files" => "files".to_string(),
+            "menu settings" => "settings".to_string(),
+            "menu agents" => "agents".to_string(),
+            "menu games" => "games".to_string(),
+            "menu notes" => "notes".to_string(),
+            "menu clip" => "clip".to_string(),
+            "menu notify" => "notify".to_string(),
+            "menu calc" => "calc".to_string(),
+            "menu emoji" => "emoji".to_string(),
+            "menu download" => "download".to_string(),
+            "menu dev" => "dev".to_string(),
+            "menu power" => "power".to_string(),
+            "installer" => "install".to_string(),
+            _ => key.clone(),
+        })
+        .unwrap_or_else(|| key.clone());
     Some(SearchItem {
+        canonical,
         key,
         label: entry.name.clone(),
         home: "Applications".to_string(),

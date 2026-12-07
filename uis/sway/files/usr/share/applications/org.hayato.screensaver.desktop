@@ -7,3 +7,4 @@ Icon=preferences-desktop-screensaver
 Terminal=false
 Categories=System;
 Keywords=screensaver;idle;lock;hayato;logo;
+NoDisplay=true

@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Files (window)
+Name=Filer
 GenericName=File manager
 Comment=The windowed file manager: drag and drop, rename, trash; the Files menu (Alt+Ctrl+F) is the keyboard one
 Exec=hayato-filer %U

@@ -264,6 +264,14 @@ impl MenuScreen {
         screen
     }
 
+    pub fn clear_filter(&mut self) {
+        if !self.filter.is_empty() {
+            self.filter.clear();
+            self.rebuild_list();
+            self.refresh();
+        }
+    }
+
     fn ask_fallback_name(&self) -> &str {
         self.setup
             .agent
@@ -514,7 +522,11 @@ impl MenuScreen {
 
         let mut rows = Vec::with_capacity(hits.len() + 1);
         let mut targets = Vec::with_capacity(hits.len() + 1);
+        let mut seen_canonical: HashSet<&str> = HashSet::with_capacity(hits.len());
         for (_, _, _, _, _, item) in hits {
+            if !seen_canonical.insert(item.canonical.as_str()) {
+                continue;
+            }
             rows.push(
                 Row::new(item.label.clone())
                     .glyph(item.glyph)
@@ -1009,6 +1021,10 @@ impl Screen for MenuScreen {
                 KeyCode::Esc if self.setup.power.is_some() => Outcome::Done(ESCAPE),
                 KeyCode::Esc => {
                     self.mode = Mode::List;
+                    if !self.filter.is_empty() {
+                        self.filter.clear();
+                        self.rebuild_list();
+                    }
                     Outcome::Consumed
                 }
                 _ => match self.power.handle(key, 10, design) {

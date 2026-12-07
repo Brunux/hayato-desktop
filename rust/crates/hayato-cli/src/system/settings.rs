@@ -101,8 +101,12 @@ pub fn rows() -> Vec<(&'static str, &'static str, &'static str)> {
         ("automount", "Auto-mount USB drives", "automount.conf"),
         ("idle", "Idle & lock", "hayato-idle"),
         ("software", "Software catalog", "hayato menu software"),
-        ("updates", "System updates", "hayato-pkg"),
-        ("clean", "Free space", "hayato-clean"),
+        (
+            "updates",
+            "System updates",
+            "hayato menu software --updates",
+        ),
+        ("clean", "Free space", "hayato menu software --cleanup"),
         ("tablet", "Tablet mode", "tablet-mode toggle"),
         (
             "tablet-calibrate",
@@ -110,12 +114,11 @@ pub fn rows() -> Vec<(&'static str, &'static str, &'static str)> {
             "tablet-mode calibrate",
         ),
         ("layout", "Keyboard layout", "hayato-layout"),
-        ("controller", "Game controller", "hayato-pad"),
+        ("controller", "Game controller", "hayato menu controller"),
         ("reduced-motion", "Reduced motion", "reduced-motion.conf"),
         ("onscreen-keyboard", "On-screen keyboard", "wvkbd"),
         ("translate", "Translate", "translate config"),
-        ("audio", "Audio output", "bar-audio"),
-        ("mixer", "Volume per application", "hayato menu audio"),
+        ("audio", "Sound & mixer", "bar-audio"),
         ("media", "Media", "hayato-media"),
         ("power", "Battery", "bar-power"),
         ("power-profile", "Power profile", "powerprofilesctl"),
@@ -201,8 +204,11 @@ fn wifi_if() -> Option<String> {
 fn ssid() -> Option<String> {
     wifi_if().and_then(|dev| {
         out(&["iw", "dev", &dev, "link"]).and_then(|s| {
-            s.lines()
-                .find_map(|l| l.strip_prefix("SSID:").map(|s| s.trim().to_string()))
+            s.lines().find_map(|l| {
+                l.trim_start()
+                    .strip_prefix("SSID:")
+                    .map(|s| s.trim().to_string())
+            })
         })
     })
 }
@@ -704,7 +710,6 @@ fn section_keys(section: Section) -> &'static [&'static str] {
             "display",
             "workspaces",
             "audio",
-            "mixer",
             "media",
         ],
         Section::Appearance => &[
@@ -850,15 +855,12 @@ fn build_rows(section: Section) -> (Vec<hayato_ui::Row>, Vec<String>) {
             ));
             keys.push("workspaces".to_string());
 
-            rows.push(row("Audio output", audio_detail(), Glyph::Volume));
-            keys.push("audio".to_string());
-
             rows.push(row(
-                "Volume per application",
-                "hayato menu audio",
+                "Sound & mixer",
+                format!("{} \u{00b7} output, mute & per-app", audio_detail()),
                 Glyph::Volume,
             ));
-            keys.push("mixer".to_string());
+            keys.push("audio".to_string());
 
             rows.push(row("Media", media_detail(), Glyph::Music));
             keys.push("media".to_string());
@@ -1955,11 +1957,16 @@ pub fn menu_with_args(
 
     let mut banner: Option<String> = None;
     let mut resume = SettingsResume::default();
-    if let Some(row_key) = args
+    if let Some(raw_key) = args
         .windows(2)
         .find(|w| w[0] == "--row")
         .map(|w| w[1].as_str())
     {
+        let row_key = match raw_key {
+            "mixer" => "audio",
+            "input-layout" => "layout",
+            other => other,
+        };
         if let Some(idx) = Section::ALL
             .iter()
             .position(|section| section_keys(*section).contains(&row_key))
@@ -2144,11 +2151,6 @@ fn dispatch_key(
                         "copy or clear past cards",
                         Glyph::Bell,
                     ),
-                    row(
-                        "Do not disturb",
-                        if dnd_on() { "on" } else { "off" },
-                        Glyph::BellOff,
-                    ),
                     row("Default timeout", timeout, Glyph::Clock),
                     row(
                         "Max visible",
@@ -2170,7 +2172,6 @@ fn dispatch_key(
                 ];
                 let keys = [
                     "history",
-                    "dnd",
                     "timeout",
                     "visible",
                     "width",
@@ -2200,19 +2201,6 @@ fn dispatch_key(
                 match key.as_str() {
                     "history" => {
                         let _ = super::notify::menu(terminal, design)?;
-                    }
-                    "dnd" => {
-                        let path = dnd_path();
-                        if path.exists() {
-                            let _ = std::fs::remove_file(&path);
-                            note = "Do not disturb: off".to_string();
-                        } else {
-                            if let Some(parent) = path.parent() {
-                                let _ = std::fs::create_dir_all(parent);
-                            }
-                            let _ = std::fs::write(&path, "1\n");
-                            note = "Do not disturb: on".to_string();
-                        }
                     }
                     "timeout" => {
                         let choices = [
@@ -2884,10 +2872,18 @@ fn dispatch_key(
             let _ = super::software::menu_with_args(&[], terminal, design)?;
         }
         "updates" => {
-            let _ = super::pkg::menu(terminal, design)?;
+            let _ = super::software::menu_with_args(
+                &["--tab".to_string(), "updates".to_string()],
+                terminal,
+                design,
+            )?;
         }
         "clean" => {
-            let _ = super::clean::menu(terminal, design)?;
+            let _ = super::software::menu_with_args(
+                &["--tab".to_string(), "cleanup".to_string()],
+                terminal,
+                design,
+            )?;
         }
         "tablet" => {
             let _ = out(&[&bin_script("tablet-mode"), "toggle"]);
@@ -3195,8 +3191,8 @@ mod tests {
             ("dns", "hayato-dns"),
             ("ssh", "hayato-ssh"),
             ("tz", "hayato-tz"),
-            ("updates", "hayato-pkg"),
-            ("clean", "hayato-clean"),
+            ("updates", "hayato menu software --updates"),
+            ("clean", "hayato menu software --cleanup"),
             ("idle", "hayato-idle"),
             ("touchpad", "touchpad.conf"),
             ("reduced-motion", "reduced-motion.conf"),

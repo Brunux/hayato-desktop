@@ -474,7 +474,7 @@ impl CaptureScreen {
                 ctx.buf,
                 inner.x,
                 y,
-                "Video / Webcam → Studio (Alt+Ctrl+R)",
+                "Record · Camera · Scan · Colour → ^2..^5",
                 inner.width,
                 ctx.design.style(TextStyle::Dim),
             );
@@ -483,7 +483,7 @@ impl CaptureScreen {
                 ctx.buf,
                 inner.x,
                 y,
-                "OCR / QR → Lens (Alt+I)",
+                "Quick chords: Alt+Ctrl+R Record · Alt+I Scan",
                 inner.width,
                 ctx.design.style(TextStyle::Dim),
             );

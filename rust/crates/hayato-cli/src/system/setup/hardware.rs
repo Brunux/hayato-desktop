@@ -128,6 +128,7 @@ pub fn preview_camera(device: &str) -> Result<String, String> {
             "--no-config",
             "--profile=low-latency",
             "--untimed",
+            "--wayland-app-id=hayato-webcam",
             "--title=Hayato Camera Test",
             "--geometry=640x480",
             &url,

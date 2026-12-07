@@ -475,6 +475,7 @@ pub fn menu_for_path(
                             "foot",
                             &[
                                 "--app-id=popup",
+                                "--window-size-pixels=940x620",
                                 "-e",
                                 &editor,
                                 &target.display().to_string(),

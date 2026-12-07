@@ -8,3 +8,4 @@ Icon=multimedia-player
 Terminal=false
 Categories=AudioVideo;Player;
 Keywords=media;music;play;pause;next;player;
+NoDisplay=true

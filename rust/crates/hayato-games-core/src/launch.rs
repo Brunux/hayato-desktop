@@ -118,7 +118,14 @@ pub fn return_to_library() -> ! {
     }
     use std::process::Stdio;
     let spawned = Command::new("foot")
-        .args(["--app-id=hayato-pick", "-e", "hayato", "menu", "games"])
+        .args([
+            "--app-id=hayato-studio",
+            "--window-size-pixels=1140x740",
+            "-e",
+            "hayato",
+            "menu",
+            "games",
+        ])
         .env("HAYATO_UI", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -150,7 +157,14 @@ pub fn reveal(game: &Game) -> io::Result<()> {
         return Ok(());
     };
     Command::new("foot")
-        .args(["--app-id=hayato-pick", "-e", "hayato", "menu", "files"])
+        .args([
+            "--app-id=hayato-studio",
+            "--window-size-pixels=1140x740",
+            "-e",
+            "hayato",
+            "menu",
+            "files",
+        ])
         .arg(folder)
         .env("HAYATO_UI", "1")
         .stdin(Stdio::null())

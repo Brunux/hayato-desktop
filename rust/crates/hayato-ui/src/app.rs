@@ -201,18 +201,20 @@ pub fn request_window_size(width_px: u16, height_px: u16) {
     let h = height_px.clamp(280, 1050);
 
     if let Some(sock) = resolve_sway_socket() {
-        let ppid = unsafe { libc::getppid() };
+        // Target only the currently focused `hayato-*` container rather than
+        // `[pid=getppid()]`, which breaks under `footclient` (shared server PID)
+        // and `sh`-wrapped launchers (`hayato-welcome`).
         let rule = format!(
-            "[pid={ppid}] floating enable, resize set width {w} px height {h} px, move position center"
+            "[con_id=__focused__ app_id=\"^hayato-\"] floating enable, resize set width {w} px height {h} px, move position center"
         );
-        let _ = std::process::Command::new("swaymsg")
-            .arg("-s")
+        let mut cmd = std::process::Command::new("swaymsg");
+        cmd.arg("-s")
             .arg(sock)
             .arg(rule)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
+            .stderr(std::process::Stdio::null());
+        let _ = crate::reap::spawn_reaped(&mut cmd);
     } else if std::env::var_os("WAYLAND_DISPLAY").is_some() {
         use std::io::Write as _;
         let mut out = std::io::stdout();
@@ -601,32 +603,23 @@ impl<'a> App<'a> {
     ) -> io::Result<i32> {
         self.motion.start(&self.design);
         let mut last_event = Instant::now();
+        // Initial geometry is owned deterministically by `foot --window-size-pixels`
+        // at spawn time (`command::Shape` / `host.rs`). `desired_size()` only fires
+        // `request_window_size()` on in-session phase transitions when the desired
+        // dimensions actually change, avoiding the old 45ms map-time race/flicker.
         let mut applied_size = self.screen.as_ref().and_then(|s| s.desired_size());
-        let mut first_frame = true;
         loop {
             self.log_phase();
             if take_full_redraw() {
                 terminal.clear()?;
             }
             terminal.draw(|frame| self.render(frame))?;
-            if first_frame {
-                first_frame = false;
-                if let Some((w, h)) = applied_size
-                    && std::env::var_os("HAYATO_UI").is_some()
-                {
-                    std::thread::spawn(move || {
-                        std::thread::sleep(Duration::from_millis(45));
-                        request_window_size(w, h);
-                    });
-                }
-            } else {
-                let current_size = self.screen.as_ref().and_then(|s| s.desired_size());
-                if let Some((w, h)) = current_size
-                    && applied_size != Some((w, h))
-                {
-                    applied_size = Some((w, h));
-                    request_window_size(w, h);
-                }
+            let current_size = self.screen.as_ref().and_then(|s| s.desired_size());
+            if let Some((w, h)) = current_size
+                && applied_size != Some((w, h))
+            {
+                applied_size = Some((w, h));
+                request_window_size(w, h);
             }
             let screen_tick = self
                 .screen

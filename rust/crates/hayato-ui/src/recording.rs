@@ -120,7 +120,7 @@ pub fn read_in(state: &Path) -> Recorder {
 
 /// Read this session's recorder state.
 pub fn read() -> Recorder {
-    read_in(&state_dir())
+    read_in(&crate::runtime::runtime_dir_path().join(DIR))
 }
 
 /// What to record beside the screen or webcam.
@@ -417,7 +417,7 @@ pub fn read_studio_session_in(dir: &Path) -> Option<StudioSession> {
 }
 
 pub fn read_studio_session() -> Option<StudioSession> {
-    read_studio_session_in(&studio_state_dir())
+    read_studio_session_in(&crate::runtime::runtime_dir_path().join(STUDIO_DIR))
 }
 
 pub fn write_studio_session_in(dir: &Path, session: &StudioSession) -> std::io::Result<()> {
@@ -437,7 +437,7 @@ pub fn clear_studio_session_in(dir: &Path) {
 }
 
 pub fn clear_studio_session() {
-    clear_studio_session_in(&studio_state_dir());
+    clear_studio_session_in(&crate::runtime::runtime_dir_path().join(STUDIO_DIR));
 }
 
 /// `~/.config/hayato/record.conf`: what the next recording includes.
@@ -539,7 +539,8 @@ pub fn is_recording_in(state: &Path) -> bool {
 
 /// Is a capture running in this session (either Hayato Studio or legacy capture)?
 pub fn is_recording() -> bool {
-    read_studio_session().is_some() || is_recording_in(&state_dir())
+    read_studio_session().is_some()
+        || is_recording_in(&crate::runtime::runtime_dir_path().join(DIR))
 }
 
 /// Forget the recorder. Safe when there was none.
@@ -551,7 +552,7 @@ pub fn clear_in(state: &Path) {
 
 /// Forget this session's recorder. Safe when there was none.
 pub fn clear() {
-    clear_in(&state_dir());
+    clear_in(&crate::runtime::runtime_dir_path().join(DIR));
 }
 
 /// Would a card of this urgency be drawn right now?

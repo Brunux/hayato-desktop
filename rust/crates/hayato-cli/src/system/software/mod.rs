@@ -1008,28 +1008,31 @@ impl SoftwareScreen {
             | Phase::Search { .. } => vec![
                 KeyHint::new("Enter", "open"),
                 KeyHint::new("/", "search"),
-                KeyHint::new("1-4/Tab", "view"),
-                KeyHint::new("a", "all apt"),
+                KeyHint::new("^1-5", "tab"),
+                KeyHint::new("?", "keys"),
                 KeyHint::new("Esc", "back"),
             ],
             Phase::Tab(Tab::Installed) => vec![
                 KeyHint::new("Enter", "detail"),
                 KeyHint::new("o", "open"),
                 KeyHint::new("r", "remove"),
-                KeyHint::new("1-4/Tab", "view"),
+                KeyHint::new("^1-5", "tab"),
+                KeyHint::new("?", "keys"),
                 KeyHint::new("Esc", "back"),
             ],
             Phase::Tab(Tab::Updates) => vec![
                 KeyHint::new("u", "update one"),
                 KeyHint::new("U", "update all"),
                 KeyHint::new("^U", "refresh lists"),
-                KeyHint::new("1-4/Tab", "view"),
+                KeyHint::new("^1-5", "tab"),
+                KeyHint::new("?", "keys"),
                 KeyHint::new("Esc", "back"),
             ],
             Phase::Tab(Tab::Cleanup) => vec![
                 KeyHint::new("Space", "toggle"),
                 KeyHint::new("c/Enter", "clean"),
-                KeyHint::new("^1-5/Tab", "view"),
+                KeyHint::new("^1-5", "tab"),
+                KeyHint::new("?", "keys"),
                 KeyHint::new("Esc", "back"),
             ],
             Phase::Tab(Tab::Packages) => {
@@ -1040,7 +1043,7 @@ impl SoftwareScreen {
                     .map(|s| s.to_vec())
                     .unwrap_or_default();
                 if !hints.iter().any(|h| h.key == "^1-5") {
-                    hints.push(KeyHint::new("^1-5", "view"));
+                    hints.push(KeyHint::new("^1-5", "tab"));
                 }
                 hints
             }
@@ -1590,53 +1593,54 @@ impl SoftwareScreen {
             Phase::Category { .. } | Phase::Results { .. } => Some(Tab::Discover),
             _ => None,
         };
-        let active_pill = Style::default()
-            .fg(design.color(ColorRole::SelectionText))
-            .bg(design.color(ColorRole::Accent))
+        let active_style = Style::default()
+            .fg(design.color(ColorRole::Accent))
             .add_modifier(Modifier::BOLD);
-        let idle_pill = Style::default()
-            .fg(design.color(ColorRole::Text))
-            .bg(design.color(ColorRole::Surface));
+        let idle_style = design.style(TextStyle::Dim);
 
         let upd_lbl = if self.updates.is_empty() {
-            " Updates ".to_string()
+            "Updates".to_string()
         } else {
-            format!(" Updates({}) ", self.updates.len())
+            format!("Updates({})", self.updates.len())
         };
         let tabs: [(Tab, &str); 5] = [
-            (Tab::Discover, " Discover "),
-            (Tab::Installed, " Installed "),
+            (Tab::Discover, "Discover"),
+            (Tab::Installed, "Installed"),
             (Tab::Updates, upd_lbl.as_str()),
-            (Tab::Cleanup, " Cleanup "),
-            (Tab::Packages, " Packages "),
+            (Tab::Cleanup, "Cleanup"),
+            (Tab::Packages, "Packages"),
         ];
 
-        let mut x = area.x;
+        let mut x = area.x.saturating_add(1);
         for (i, (tab, lbl)) in tabs.iter().enumerate() {
-            let w = lbl.chars().count() as u16;
+            let text = if active_tab == Some(*tab) {
+                format!("[ {lbl} ]")
+            } else {
+                format!("  {lbl}  ")
+            };
+            let w = text.chars().count() as u16;
             if x + w > area.right() {
                 break;
             }
             let st = if active_tab == Some(*tab) {
-                active_pill
+                active_style
             } else {
-                idle_pill
+                idle_style
             };
-            put(buf, x, area.y, lbl, w, st);
+            put(buf, x, area.y, &text, w, st);
             hb.tabs[i] = (*tab, Rect::new(x, area.y, w, 1));
             x += w + 1;
         }
 
-        // Right-aligned Advanced (`pkg`) pill + inline Search field (`ColorRole::Bg`)
-        let adv_lbl = " All APT ";
-        let adv_w = adv_lbl.len() as u16;
-        let adv_x = area.right().saturating_sub(adv_w);
-        if adv_x > x + 6 {
-            put(buf, adv_x, area.y, adv_lbl, adv_w, idle_pill);
-            hb.advanced_btn = Rect::new(adv_x, area.y, adv_w, 1);
-            let search_w = adv_x.saturating_sub(x + 2).min(28);
+        // Right-aligned `^1 … ^5` hint (matching the other 5 hubs) + inline Search field
+        let hint = "^1 \u{2026} ^5";
+        let hint_w = hint.chars().count() as u16;
+        let hint_x = area.right().saturating_sub(hint_w + 1);
+        if hint_x > x + 4 {
+            put(buf, hint_x, area.y, hint, hint_w, idle_style);
+            let search_w = hint_x.saturating_sub(x + 2).min(28);
             if search_w >= 12 {
-                let sx = adv_x.saturating_sub(search_w + 1);
+                let sx = hint_x.saturating_sub(search_w + 2);
                 let srect = Rect::new(sx, area.y, search_w, 1);
                 let blink = self.cursor_blink_on || design.reduced_motion();
                 self.search_input.render_field(

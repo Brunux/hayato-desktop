@@ -44,7 +44,7 @@ impl AgentsTab {
 
     pub const fn label(self) -> &'static str {
         match self {
-            AgentsTab::Agents => "Agents",
+            AgentsTab::Agents => "Coding",
             AgentsTab::Console => "Console",
             AgentsTab::Local => "Local model",
         }
@@ -52,7 +52,7 @@ impl AgentsTab {
 
     pub fn from_slug(s: &str) -> Option<Self> {
         match s.trim().to_ascii_lowercase().as_str() {
-            "agents" | "agent" => Some(AgentsTab::Agents),
+            "agents" | "agent" | "coding" => Some(AgentsTab::Agents),
             "console" | "quake" => Some(AgentsTab::Console),
             "local" | "model" | "local-model" => Some(AgentsTab::Local),
             _ => None,
@@ -335,7 +335,7 @@ impl AgentsHubScreen {
         match self.active {
             AgentsTab::Agents => {
                 if self.agents.is_none() {
-                    self.agents = Some(AgentsScreen::new(self.banner.take()));
+                    self.agents = Some(AgentsScreen::new_embedded(self.banner.take()));
                 }
             }
             AgentsTab::Console => {
@@ -599,6 +599,10 @@ impl Screen for AgentsHubScreen {
         self.sync_chrome();
         outcome
     }
+
+    fn desired_size(&self) -> Option<(u16, u16)> {
+        self.active_ref().and_then(Screen::desired_size)
+    }
 }
 
 /// Entrypoint for `hayato menu agents [--tab agents|console|local]`.
@@ -637,13 +641,13 @@ pub fn menu(
                 }
                 "local:verify" => {
                     super::spawn_detached(
-                        "exec foot --app-id=popup -e sh -c '$HOME/.config/bin/hayato-model --verify; printf \"\\nPress Enter to close...\"; read -r _'",
+                        "exec foot --app-id=popup --window-size-pixels=940x620 -e sh -c '$HOME/.config/bin/hayato-model --verify; printf \"\\nPress Enter to close...\"; read -r _'",
                     );
                     return Ok(0);
                 }
                 "local:fetch" => {
                     super::spawn_detached(
-                        "exec foot --app-id=popup -e sh -c '$HOME/.config/bin/hayato-model --fetch; printf \"\\nPress Enter to close...\"; read -r _'",
+                        "exec foot --app-id=popup --window-size-pixels=940x620 -e sh -c '$HOME/.config/bin/hayato-model --fetch; printf \"\\nPress Enter to close...\"; read -r _'",
                     );
                     return Ok(0);
                 }

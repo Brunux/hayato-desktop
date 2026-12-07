@@ -1,12 +1,10 @@
-Hayato · All tools                                                   25 matches
+Hayato · All tools                                                   23 matches
 ────────────────────────────────────────────────────────────────────────────────
 ╭ All tools ───────────────────────────────────────────────────────────────────╮
 │  theme                                                                      │
 │                                                                              │
 │ ▍   Themes  System                                                 system █ │
-│     Theme Selector  System                                         system █ │
 │     Next theme  System                                             system █ │
-│     Theme  Settings › Appearance                                 settings █ │
 │     Use theme wallpaper  Settings › Appearance                   settings █ │
 │     Theme: Tokyo Night  Settings › Appearance                       theme █ │
 │     Theme: Solarized  Settings › Appearance                         theme █ │
@@ -14,11 +12,13 @@ Hayato · All tools                                                   25 matches
 │     Theme: Rose Pine  Settings › Appearance                         theme █ │
 │     Theme: Nord  Settings › Appearance                              theme █ │
 │     Theme: Gruvbox  Settings › Appearance                           theme █ │
-│     Theme: Everforest  Settings › Appearance                        theme │ │
-│     Theme: Kanagawa  Settings › Appearance                          theme │ │
-│     Theme: Dracula  Settings › Appearance                           theme │ │
+│     Theme: Everforest  Settings › Appearance                        theme █ │
+│     Theme: Kanagawa  Settings › Appearance                          theme █ │
+│     Theme: Dracula  Settings › Appearance                           theme █ │
 │     Theme: One Dark  Settings › Appearance                          theme │ │
 │     Theme: Hackerman  Settings › Appearance                         theme │ │
 │     Theme: Lumon  Settings › Appearance                             theme │ │
+│     Theme: Matte Black  Settings › Appearance                       theme │ │
+│     Theme: Obsidian  Settings › Appearance                          theme │ │
 ╰──────────────────────────────────────────────────────────────────────────────╯
  [Enter]  open   [type]  filter   [↑↓]  move   [Esc]  close

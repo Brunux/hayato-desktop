@@ -686,7 +686,7 @@ fn hayato_view_starts_what_the_table_names() {
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert!(opened.contains("/foot --app-id=hayato-pick"), "{opened}");
+    assert!(opened.contains("/foot --app-id=hayato-studio"), "{opened}");
     let folder = format!("menu files -- {}", tree.home.join("Photos").display());
     assert!(opened.contains(&folder), "{opened}");
     // A broken link is refused: a card (no daemon here, so it fails quietly)

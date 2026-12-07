@@ -1,6 +1,6 @@
 Hayato · Software                                     3 upgradable (1 security) 
 ────────────────────────────────────────────────────────────────────────────────
- Discover   Installed   Updates(3)   Cleanup   Packages    / search …   All APT 
+   Discover     Installed   [ Updates(3) ]   Cleanup     Packages               
 ╭ Available Updates ───────────────────────────────────────────────────────────╮
 │   Update all safe (U)    Refresh lists (Ctrl+U)                              │
 │                                                                              │

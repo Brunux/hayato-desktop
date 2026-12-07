@@ -470,14 +470,18 @@ impl Screen for FilesHubScreen {
 
     fn help_session_keys(&self) -> &[(&'static str, &'static str)] {
         &[
-            ("Alt+F", "open Files"),
+            ("Alt+Ctrl+F", "open Files"),
             ("Alt+Shift+F", "open Filer (GTK4)"),
-            ("Alt+Ctrl+G", "Files \u{00b7} Contents"),
+            ("Alt+Ctrl+G", "Files \u{00b7} Find"),
         ]
     }
 
     fn needs_tick(&self) -> Option<Duration> {
         self.active_ref().and_then(Screen::needs_tick)
+    }
+
+    fn desired_size(&self) -> Option<(u16, u16)> {
+        self.active_ref().and_then(Screen::desired_size)
     }
 
     fn draw(&mut self, ctx: &mut BodyCtx) {

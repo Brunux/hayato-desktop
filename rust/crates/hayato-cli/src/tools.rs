@@ -687,6 +687,19 @@ pub const HUB_TABS: &[DeepLink] = &[
         ]),
     },
     DeepLink {
+        key: "software:installed",
+        label: "Software › Installed",
+        home: "Software",
+        keywords: &["installed", "apps", "remove", "uninstall", "software"],
+        glyph: Glyph::Box,
+        action: hayato(&[
+            Arg::Lit("menu"),
+            Arg::Lit("software"),
+            Arg::Lit("--tab"),
+            Arg::Lit("installed"),
+        ]),
+    },
+    DeepLink {
         key: "software:updates",
         label: "Software › Updates",
         home: "Software",

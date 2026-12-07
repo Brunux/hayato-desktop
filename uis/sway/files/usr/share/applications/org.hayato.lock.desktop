@@ -7,3 +7,4 @@ Icon=system-lock-screen
 Terminal=false
 Categories=System;Security;
 Keywords=lock;screen;sway-lock;
+NoDisplay=true

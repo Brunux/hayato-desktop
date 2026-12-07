@@ -21,9 +21,11 @@ set $down j
 set $up k
 set $right l
 # Your preferred terminal emulator (shared foot --server saves ~25 MB RSS per
-# interactive terminal window; falls back to standalone foot if server is down).
+# interactive terminal window; `-N` returns 0 immediately once the server
+# accepts the window instead of waiting for bash's exit code, so killing a
+# terminal via Alt+Q never trips the `|| exec foot` fallback).
 exec foot --server
-set $term sh -c 'footclient "$@" || exec foot "$@"' _
+set $term sh -c 'footclient -N -a foot "$@" || exec foot "$@"' _
 # Your preferred application launcher. The three jobs the old launcher used to do with its
 # own modes are the framework's now (spec 012) - one binary, one palette:
 # the applications ($launcher, the .desktop entries including this port's own

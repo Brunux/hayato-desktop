@@ -8,3 +8,4 @@ Icon=dictate-model
 Terminal=false
 Categories=Utility;
 Keywords=ai;llm;model;gguf;local;offline;qwen;
+NoDisplay=true
