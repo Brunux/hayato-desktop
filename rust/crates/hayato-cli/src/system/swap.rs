@@ -567,8 +567,7 @@ impl SwapScreen {
         put_trunc(buf, inner.x, y, &self.mem_summary, inner.width, body);
         y += 1;
         let gauge = Rect::new(inner.x, y, inner.width.min(36), 1);
-        let pct_label = format!("{:.0}%", self.mem_used_pct * 100.0);
-        draw_gauge(buf, gauge, design, self.mem_used_pct, &pct_label);
+        draw_gauge(buf, gauge, design, self.mem_used_pct, "");
         y += 2;
 
         put_trunc(

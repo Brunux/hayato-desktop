@@ -684,19 +684,20 @@ impl AudioScreen {
             );
             if area.width >= 36 {
                 let gx = area.right().saturating_sub(gauge_space);
-                let gw = gauge_space.saturating_sub(6);
-                let pct = format!(" {:>3}%", sink.volume);
+                // `draw_gauge` renders `{pct}%` itself; only show a suffix when
+                // PipeWire boost exceeds 100%.
+                let boost = (sink.volume > 100).then(|| format!("({}%)", sink.volume));
                 draw_gauge(
                     buf,
                     Rect {
                         x: gx,
                         y: y0,
-                        width: gw,
+                        width: gauge_space,
                         height: 1,
                     },
                     design,
                     sink.volume as f64 / 100.0,
-                    &pct,
+                    boost.as_deref().unwrap_or(""),
                 );
             }
         } else {
@@ -745,19 +746,19 @@ impl AudioScreen {
             );
             if area.width >= 36 {
                 let gx = area.right().saturating_sub(gauge_space);
-                let gw = gauge_space.saturating_sub(6);
-                let pct = format!(" {:>3}%", self.source_volume);
+                let boost =
+                    (self.source_volume > 100).then(|| format!("({}%)", self.source_volume));
                 draw_gauge(
                     buf,
                     Rect {
                         x: gx,
                         y: y1,
-                        width: gw,
+                        width: gauge_space,
                         height: 1,
                     },
                     design,
                     self.source_volume as f64 / 100.0,
-                    &pct,
+                    boost.as_deref().unwrap_or(""),
                 );
             }
         }

@@ -689,8 +689,7 @@ impl PlacesScreen {
             y += 2;
             if y < inner.bottom().saturating_sub(2) {
                 let gauge_rect = Rect::new(inner.x, y, inner.width.min(36), 1);
-                let pct_label = format!("{:.0}%", usage.pct * 100.0);
-                draw_gauge(buf, gauge_rect, design, usage.pct, &pct_label);
+                draw_gauge(buf, gauge_rect, design, usage.pct, "");
             }
         } else if place.key.starts_with("mount:") {
             put_trunc(
@@ -1065,13 +1064,12 @@ impl EjectScreen {
                     body,
                 );
                 y += 1;
-                let pct_label = format!("{:.0}%", u.pct * 100.0);
                 draw_gauge(
                     buf,
                     Rect::new(inner.x, y, inner.width.min(36), 1),
                     design,
                     u.pct,
-                    &pct_label,
+                    "",
                 );
             }
         } else if self.drives.is_empty() {

@@ -556,19 +556,17 @@ impl CleanScreen {
             let _ = x;
             if area.width >= 40 {
                 let gx = area.right().saturating_sub(gauge_space);
-                let gw = gauge_space.saturating_sub(6);
-                let pct = format!(" {:>3}%", rec.used_ratio);
                 draw_gauge(
                     buf,
                     Rect {
                         x: gx,
                         y,
-                        width: gw,
+                        width: gauge_space,
                         height: 1,
                     },
                     design,
                     rec.used_ratio as f64 / 100.0,
-                    &pct,
+                    "",
                 );
             }
         } else {

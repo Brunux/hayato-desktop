@@ -1711,6 +1711,9 @@ pub fn put_percent(buf: &mut Buffer, x: u16, y: u16, value: f64, style: Style) -
 /// A bar with end caps: `▕████░░░░▕  42% battery` colored by utilization
 /// (`Ok` < 70%, `Warn` 70–89%, `Danger` >= 90%).
 ///
+/// The gauge always renders `{pct}%` itself via [`put_percent`]; pass only an
+/// optional suffix `label` (or `""`), never a formatted percentage string.
+///
 /// The label is reserved before the bar is measured, or a wide gauge eats the
 /// word that says what the number means (80 columns of bar and `b…`).
 pub fn draw_gauge(buf: &mut Buffer, area: Rect, design: &Design, value: f64, label: &str) {

@@ -259,13 +259,13 @@ impl KillScreen {
                 body,
             );
             y += 1;
-            let pct_label = format!("{:.0}%", pct * 100.0);
+            // `draw_gauge` renders `{pct}%` itself via `put_percent`.
             draw_gauge(
                 buf,
                 Rect::new(inner.x, y, inner.width.min(36), 1),
                 design,
                 pct,
-                &pct_label,
+                "",
             );
             y += 2;
         }
@@ -619,5 +619,32 @@ mod tests {
 
         let meminfo = "MemTotal:        4000000 kB\nMemFree:          500000 kB\nMemAvailable:    1500000 kB\n";
         assert_eq!(parse_meminfo(meminfo), Some((2_500_000, 4_000_000)));
+    }
+
+    #[test]
+    fn system_memory_gauge_prints_percentage_once() {
+        let design = Design::solarized();
+        let mut screen = KillScreen::new();
+        screen.sys_mem = Some((2_000_000, 4_000_000));
+        let area = Rect::new(0, 0, 40, 16);
+        let mut buf = ratatui::buffer::Buffer::empty(area);
+        screen.draw_inspector(&mut buf, area, &design);
+        let text: String = (0..area.height)
+            .map(|y| {
+                (0..area.width)
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let gauge_line = text
+            .lines()
+            .find(|l| l.contains('\u{2595}'))
+            .expect("memory gauge rendered");
+        assert_eq!(
+            gauge_line.matches('%').count(),
+            1,
+            "gauge line should show percentage once, got: {gauge_line:?}"
+        );
     }
 }
