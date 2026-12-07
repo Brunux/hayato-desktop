@@ -18,8 +18,9 @@
 # and counts in the background after BAR_UPDATES_DELAY seconds, then signals
 # the bar, so the login burst does not pay for apt.
 #
-#   bar-updates          what waybar runs: the cached card
-#   bar-updates --count  compute the count now and refresh the cache
+#   bar-updates            what waybar runs: the cached card
+#   bar-updates --count    compute the count now and refresh the cache (quiet)
+#   bar-updates --refresh  refresh count, signal waybar, and show a status card
 
 set -eu
 
@@ -36,6 +37,34 @@ count() {
 
 if [ "${1:-}" = --count ]; then
 	count
+	exit 0
+fi
+
+if [ "${1:-}" = --refresh ]; then
+	if command -v notify-send >/dev/null 2>&1; then
+		notify-send -a Hayato -i software-update-available \
+			-h string:x-canonical-private-synchronous:bar-updates \
+			-u low -t 3000 "Updates" "Checking available packages…" >/dev/null 2>&1 || true
+	fi
+	if command -v sudo >/dev/null 2>&1; then
+		sudo -n apt-get update -qq >/dev/null 2>&1 || true
+	fi
+	count
+	pkill -RTMIN+8 waybar 2>/dev/null || true
+	n=$(cat "$cache" 2>/dev/null || echo 0)
+	case $n in '' | *[!0-9]*) n=0 ;; esac
+	if command -v notify-send >/dev/null 2>&1; then
+		if [ "$n" -eq 0 ]; then
+			msg="System is up to date"
+		elif [ "$n" -eq 1 ]; then
+			msg="1 package ready to update"
+		else
+			msg="$n packages ready to update"
+		fi
+		notify-send -a Hayato -i software-update-available \
+			-h string:x-canonical-private-synchronous:bar-updates \
+			-u low -t 3500 "Updates" "$msg" >/dev/null 2>&1 || true
+	fi
 	exit 0
 fi
 

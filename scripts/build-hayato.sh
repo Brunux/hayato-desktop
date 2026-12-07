@@ -255,6 +255,15 @@ if [ -n "$_user" ] && [ -d "$_home" ] && [ -d /usr/share/hayato/skel ]; then
 			fi
 		done
 	fi
+	if [ -f "$_home/.config/waybar/config.jsonc" ]; then
+		# Migrate legacy headless/stale Waybar click commands in-place without
+		# clobbering user bar position, density, or module customizations.
+		sed -i \
+			-e 's|"on-click": "hayato menu software --updates"|"on-click": "hayato menu software --tab updates"|g' \
+			-e "s|\"on-click-right\": \"sh -c '~/.config/bin/bar-updates --count && pkill -RTMIN+8 waybar'\"|\"on-click-right\": \"~/.config/bin/bar-updates --refresh\"|g" \
+			-e 's|"on-click-right": "hayato menu settings --row input-layout"|"on-click-right": "hayato menu settings --row layout"|g' \
+			"$_home/.config/waybar/config.jsonc" 2>/dev/null || true
+	fi
 	if [ -d /usr/share/hayato/skel/.config/hayato ]; then
 		install -d -m 0755 -o "$_user" -g "$_user" "$_home/.config/hayato"
 		for _sv in /usr/share/hayato/skel/.config/hayato/screensaver*.txt; do

@@ -104,9 +104,9 @@ pub fn rows() -> Vec<(&'static str, &'static str, &'static str)> {
         (
             "updates",
             "System updates",
-            "hayato menu software --updates",
+            "hayato menu software --tab updates",
         ),
-        ("clean", "Free space", "hayato menu software --cleanup"),
+        ("clean", "Free space", "hayato menu software --tab cleanup"),
         ("tablet", "Tablet mode", "tablet-mode toggle"),
         (
             "tablet-calibrate",
@@ -3191,8 +3191,8 @@ mod tests {
             ("dns", "hayato-dns"),
             ("ssh", "hayato-ssh"),
             ("tz", "hayato-tz"),
-            ("updates", "hayato menu software --updates"),
-            ("clean", "hayato menu software --cleanup"),
+            ("updates", "hayato menu software --tab updates"),
+            ("clean", "hayato menu software --tab cleanup"),
             ("idle", "hayato-idle"),
             ("touchpad", "touchpad.conf"),
             ("reduced-motion", "reduced-motion.conf"),

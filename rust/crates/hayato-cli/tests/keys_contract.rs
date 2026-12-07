@@ -244,8 +244,8 @@ fn waybar_click_contract_maps_left_to_tool_and_right_to_quick_action() {
         ),
         (
             "custom/updates",
-            "hayato menu software --updates",
-            "bar-updates --count",
+            "hayato menu software --tab updates",
+            "bar-updates --refresh",
         ),
         ("custom/vnc", "hayato-vnc", "hayato-vnc stop"),
         (

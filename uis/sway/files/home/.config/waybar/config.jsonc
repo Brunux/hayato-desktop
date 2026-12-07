@@ -218,8 +218,8 @@
         "interval": 21600,
         "signal": 8,
         "tooltip": true,
-        "on-click": "hayato menu software --updates",
-        "on-click-right": "sh -c '~/.config/bin/bar-updates --count && pkill -RTMIN+8 waybar'"
+        "on-click": "hayato menu software --tab updates",
+        "on-click-right": "~/.config/bin/bar-updates --refresh"
     },
     "tray": {
         "icon-size": 14,

@@ -1002,8 +1002,8 @@ _settings_missing=""
 for _settings_row in hayato-dns hayato-ssh hayato-tz touchpad.conf reduced-motion.conf localectl hostnamectl xdg-mime chpasswd notify.conf clipboard.conf 35-workspaces.conf; do
 	settings_runs "$_settings_row" || _settings_missing="$_settings_missing $_settings_row"
 done
-settings_runs "hayato menu software --updates" || _settings_missing="$_settings_missing software-updates"
-settings_runs "hayato menu software --cleanup" || _settings_missing="$_settings_missing software-cleanup"
+settings_runs "hayato menu software --tab updates" || _settings_missing="$_settings_missing software-updates"
+settings_runs "hayato menu software --tab cleanup" || _settings_missing="$_settings_missing software-cleanup"
 if [ -z "$_settings_missing" ]; then
 	ok "Settings exposes DNS, SSH, date & time, updates, storage, touchpad, reduced motion, language, hostname, default apps, password, notifications, clipboard history and per-monitor workspaces"
 else
