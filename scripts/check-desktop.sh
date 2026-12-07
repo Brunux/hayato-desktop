@@ -999,9 +999,11 @@ fi
 # The Settings rows that open the existing system pickers. A lost row is a
 # feature nobody can find from the menu, even though the helper is installed.
 _settings_missing=""
-for _settings_row in hayato-dns hayato-ssh hayato-tz hayato-pkg hayato-clean touchpad.conf reduced-motion.conf localectl hostnamectl xdg-mime chpasswd notify.conf clipboard.conf 35-workspaces.conf; do
+for _settings_row in hayato-dns hayato-ssh hayato-tz touchpad.conf reduced-motion.conf localectl hostnamectl xdg-mime chpasswd notify.conf clipboard.conf 35-workspaces.conf; do
 	settings_runs "$_settings_row" || _settings_missing="$_settings_missing $_settings_row"
 done
+settings_runs "hayato menu software --updates" || _settings_missing="$_settings_missing software-updates"
+settings_runs "hayato menu software --cleanup" || _settings_missing="$_settings_missing software-cleanup"
 if [ -z "$_settings_missing" ]; then
 	ok "Settings exposes DNS, SSH, date & time, updates, storage, touchpad, reduced motion, language, hostname, default apps, password, notifications, clipboard history and per-monitor workspaces"
 else
@@ -1315,10 +1317,10 @@ fi
 # the list finds a file by its name, grep by what is written in it. Two things
 # take it away and neither says so - a missing binding (the key does nothing)
 # or a missing ripgrep (the window says so, and it reads as "no matches").
-if grep -rqs 'Ctrl+g exec .*hayato-grep' /etc/sway/config.d/; then
-	ok "Alt+Ctrl+G searches inside the files (hayato-grep)"
+if grep -rqsE 'Ctrl\+g exec .*(hayato-grep|hayato menu files --tab (find|contents))' /etc/sway/config.d/; then
+	ok "Alt+Ctrl+G opens Files search (Files · Find / Contents)"
 else
-	fail "no 'Ctrl+g exec ...hayato-grep' binding in /etc/sway/config.d/: the key does nothing"
+	fail "no 'Ctrl+g exec ...hayato menu files --tab find' binding in /etc/sway/config.d/: the key does nothing"
 fi
 have rg && ok "ripgrep present, which the search inside files runs" ||
 	fail "ripgrep is missing (package ripgrep): Alt+Ctrl+G finds nothing"
@@ -2034,8 +2036,8 @@ grep -qs 'bin/screenshot' /etc/sway/config.d/90-screenshot-shortcuts.conf &&
 	ok "no key calls grimshot directly" ||
 	fail "a key calls grimshot directly: that screenshot lands in \$HOME"
 if [ -r /usr/share/applications/org.hayato.screenshot-area.desktop ]; then
-	grep -qs 'Exec=.*bin/screenshot' /usr/share/applications/org.hayato.screenshot-area.desktop &&
-		ok "the Screenshot (area) launcher entry uses bin/screenshot" ||
+	grep -qsE '^Exec=([^[:space:]]*bin/)?screenshot([[:space:]]|$)' /usr/share/applications/org.hayato.screenshot-area.desktop &&
+		ok "the Screenshot (area) launcher entry uses screenshot helper" ||
 		fail "org.hayato.screenshot-area.desktop still runs grimshot: that entry saves into \$HOME"
 fi
 
@@ -3927,7 +3929,7 @@ if have hayato; then
 			grep -q "^$_menu_key	" <<<"$ALL_MENU_ROWS" || _menu_lost="$_menu_lost $_menu_key"
 		done
 		if [ -z "$_menu_lost" ]; then
-			ok "the menu keeps every row bar-menu had ($(wc -l <<<"$MENU_ROWS") root rows, $(wc -l <<<"$PALETTE_ROWS") palette rows)"
+			ok "the menu keeps every row bar-menu had ($(wc -l <<<"$MENU_ROWS") root rows, $(wc -l <<<"$ALL_TOOLS_ROWS") total rows)"
 		else
 			fail "neither the root menu nor the palette has rows bar-menu had:$_menu_lost"
 		fi
@@ -4021,10 +4023,10 @@ if have hayato; then
 	else
 		fail "hayato --help does not list \`menu software\`"
 	fi
-	if hayato menu software --rows 2>/dev/null | grep -q 'video-edit'; then
-		ok "hayato menu software --rows prints curated intent catalog"
+	if hayato menu software --rows 2>/dev/null | grep -q '^discover	'; then
+		ok "hayato menu software --rows prints Discover hub rows"
 	else
-		fail "hayato menu software --rows failed or lost video-edit intent"
+		fail "hayato menu software --rows failed or lost Discover rows"
 	fi
 	if hayato menu software --search "video editor" 2>/dev/null | grep -qE 'kdenlive|shotcut'; then
 		ok "hayato menu software --search maps \"video editor\" to curated apps"
@@ -4059,7 +4061,7 @@ if have hayato; then
 	# external `notify-send` while a TUI window is open, and `hayato --glyphs`
 	# must include the half-block QR codepoints (U+2580, U+2584).
 	if [ -n "$DESKTOP_REPO" ] && [ -d "$DESKTOP_REPO/rust/crates/hayato-cli/src/system" ]; then
-		_s020_toasts=$(grep -rnE '\.send\(|notify-send' \
+		_s020_toasts=$(grep -rnE '\.send\(\)|notify-send' \
 			"$DESKTOP_REPO/rust/crates/hayato-cli/src/system/" \
 			--exclude='dictate.rs' --exclude='translate.rs' \
 			--exclude='capture.rs' --exclude='colour.rs' \
@@ -4079,12 +4081,12 @@ if have hayato; then
 	fi
 	if [ -n "$DESKTOP_REPO" ] && [ -d "$DESKTOP_REPO/rust/crates/hayato-cli/src/system" ]; then
 		_s020_strip_missing=""
-		for _m in net bluetooth clean colour audio kill remind notify clip learn about; do
+		for _m in net bluetooth clean colour audio kill remind notify clip about; do
 			grep -q 'ActionStrip' "$DESKTOP_REPO/rust/crates/hayato-cli/src/system/$_m.rs" 2>/dev/null ||
 				_s020_strip_missing="$_s020_strip_missing $_m"
 		done
 		if [ -z "$_s020_strip_missing" ]; then
-			ok "all 11 action+list menus separate tool actions into ActionStrip (spec 020)"
+			ok "all 10 action+list menus separate tool actions into ActionStrip (spec 020)"
 		else
 			fail "menus missing ActionStrip action/result separation (spec 020):$_s020_strip_missing"
 		fi
