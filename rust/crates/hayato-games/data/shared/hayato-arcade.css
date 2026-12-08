@@ -332,6 +332,87 @@ body {
   color: var(--warn);
 }
 
+/* ── Inline Match / Mode Config Rows inside Modal Cards ──────────────────── */
+.ha-config {
+  width: 100%;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  padding: 8px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ha-config-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  font-size: 11px;
+}
+
+.ha-config-row[data-focused="true"] {
+  background: color-mix(in srgb, var(--selection) 75%, transparent);
+  border-color: var(--accent);
+}
+
+.ha-config-row[data-disabled="true"] {
+  opacity: 0.45;
+}
+
+.ha-config-label {
+  color: var(--dim);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.ha-config-row[data-focused="true"] .ha-config-label {
+  color: var(--text);
+}
+
+.ha-config-pills {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.ha-pill {
+  min-height: 28px;
+  padding: 2px 9px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--dim);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.ha-pill:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.ha-pill[data-active="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+}
+
+.ha-pill:disabled {
+  cursor: default;
+}
+
 .ha-card-actions {
   width: 100%;
   display: flex;

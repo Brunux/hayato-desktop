@@ -8,7 +8,7 @@ and navigates the same in its window and fullscreen. It lists two kinds of game:
   core per platform;
 - **Hayato games**: folders of HTML, CSS and JavaScript, played fullscreen in a
   **GTK + WebKitGTK** host. Ships built-in Cyberdeck ASCII Phaser 3 arcade games
-  (**Breakout**, plus **Snake**).
+  (**Breakout**, **Pong**, plus **Snake**).
 
 It is a **shelf**: a rail of platforms at the top, a card per game down the left
 (the cartridge, the title, the core and the size, the path) and a **hero** on the
@@ -286,6 +286,13 @@ ASCII renderer served from `hayato-game://<id>/_shared/` (`/usr/share/hayato/gam
   physics. Controls: **`←`/`→`** or **`A`/`D`** (or pointer drag / gamepad) to move,
   **`Space`/`Enter`** to launch, **`P`** to pause, **`R`** to restart, **`M`** to
   mute synth SFX, and **`Esc`** to pause / return to the library.
+- **Pong** (`web:pong`): Cyberdeck ASCII paddle duel supporting **1P vs CPU**
+  (Easy / Medium / Hard) and **2P Local** modes, configurable winning score
+  (`5` / `7` / `11` / `15`), paddle spin/english, escalating Rally Heat (`◉ → ◎ → ◈ → ✦`),
+  and giant block-ASCII on-court score numerals. Controls: **`W`/`S`** for P1
+  (and **`↑`/`↓`** in 1P mode), **`↑`/`↓`** for P2 in 2P mode, **`Space`/`Enter`**
+  to serve, **`P`** to pause, **`R`** to restart, **`T`** for match setup, **`M`**
+  to mute, and **`Esc`** to pause / return to the library.
 
 ## How the pieces fit
 

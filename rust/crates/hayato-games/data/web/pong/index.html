@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Pong — Hayato Arcade</title>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="_shared/hayato-arcade.css" />
+  </head>
+  <body>
+    <div id="ha-root" class="ha-root" data-phase="title">
+      <header id="ha-hud" class="ha-hud" role="status" aria-live="polite">
+        <div class="ha-hud-left">
+          <span class="ha-badge" id="ha-title">PONG</span>
+          <span class="ha-stage" id="ha-stage">1P · MEDIUM</span>
+        </div>
+        <div class="ha-hud-center" id="ha-kpis"></div>
+        <div class="ha-hud-right">
+          <span class="ha-lives" id="ha-lives" aria-label="Match Target">TO 7</span>
+          <button class="ha-icon-btn" id="ha-sound-btn" type="button" title="Toggle Sound (M)">♪ ON</button>
+        </div>
+      </header>
+
+      <main id="ha-stage-wrap" class="ha-stage-wrap">
+        <div class="ha-bezel" id="ha-bezel">
+          <div id="ha-canvas-mount" class="ha-canvas-mount" aria-label="Pong court"></div>
+          <div id="ha-overlay" class="ha-overlay" hidden></div>
+        </div>
+      </main>
+
+      <footer id="ha-footer" class="ha-footer">
+        <div class="ha-keys-left" id="ha-keys-left"></div>
+        <div class="ha-keys-right">
+          <span class="ha-key"><kbd>Esc</kbd> Library</span>
+        </div>
+      </footer>
+    </div>
+
+    <script src="_shared/phaser.min.js"></script>
+    <script src="_shared/hayato-arcade.js"></script>
+    <script src="logic.js"></script>
+    <script src="game.js"></script>
+  </body>
+</html>

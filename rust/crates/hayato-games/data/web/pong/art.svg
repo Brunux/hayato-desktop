@@ -1,0 +1,192 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 640" width="480" height="640" role="img" aria-label="Pong">
+  <defs>
+    <pattern id="dotgrid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="10" cy="10" r="1.1" fill="#292e42"/>
+    </pattern>
+  </defs>
+
+  <!-- Deep Cyberdeck Chassis Background -->
+  <rect width="480" height="640" fill="#1a1b26"/>
+  <rect x="24" y="24" width="432" height="592" rx="6" fill="url(#dotgrid)"/>
+
+  <!-- Outer Terminal Frame -->
+  <rect x="18" y="18" width="444" height="604" rx="8" fill="none" stroke="#3b4261" stroke-width="2"/>
+  <rect x="26" y="26" width="428" height="588" rx="4" fill="none" stroke="#24283b" stroke-width="1"/>
+
+  <!-- Cyan Corner L-Brackets -->
+  <g fill="none" stroke="#7dcfff" stroke-width="2.5" stroke-linecap="square">
+    <path d="M26 46V26H46"/>
+    <path d="M434 26H454V46"/>
+    <path d="M26 594V614H46"/>
+    <path d="M434 614H454V594"/>
+  </g>
+
+  <!-- Top Telemetry Header Bar -->
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="600">
+    <text x="42" y="47" fill="#565f89">[ HAYATO // ARCADE-02 ]</text>
+    <text x="438" y="47" text-anchor="end" fill="#7dcfff">60FPS · ASCII</text>
+  </g>
+  <line x1="36" y1="58" x2="444" y2="58" stroke="#3b4261" stroke-width="1"/>
+
+  <!-- Bold Terminal Title Block -->
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" text-anchor="middle">
+    <text x="242" y="114" font-size="48" font-weight="800" letter-spacing="10" fill="#7dcfff" opacity="0.28">PONG</text>
+    <text x="240" y="112" font-size="48" font-weight="800" letter-spacing="10" fill="#c0caf5">PONG</text>
+    <text x="240" y="136" font-size="12" font-weight="700" letter-spacing="2" fill="#7aa2f7">═══════════ ◆ ═══════════</text>
+  </g>
+
+  <!-- Inner Arcade Court Bezel -->
+  <rect x="38" y="156" width="404" height="414" rx="4" fill="#161722" stroke="#3b4261" stroke-width="1.5"/>
+
+  <!-- Top & Bottom Double Reflection Rails -->
+  <g stroke="#3b4261" stroke-width="1.3">
+    <line x1="48" y1="170" x2="432" y2="170"/>
+    <line x1="48" y1="174" x2="432" y2="174"/>
+    <line x1="48" y1="552" x2="432" y2="552"/>
+    <line x1="48" y1="556" x2="432" y2="556"/>
+  </g>
+  <!-- Rail Telemetry Ticks & Center Junctions -->
+  <g stroke="#7aa2f7" stroke-width="1.5" opacity="0.48">
+    <line x1="112" y1="174" x2="112" y2="181"/>
+    <line x1="176" y1="174" x2="176" y2="181"/>
+    <line x1="304" y1="174" x2="304" y2="181"/>
+    <line x1="368" y1="174" x2="368" y2="181"/>
+    <line x1="112" y1="545" x2="112" y2="552"/>
+    <line x1="176" y1="545" x2="176" y2="552"/>
+    <line x1="304" y1="545" x2="304" y2="552"/>
+    <line x1="368" y1="545" x2="368" y2="552"/>
+  </g>
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="700" text-anchor="middle">
+    <text x="240" y="177" fill="#7dcfff">╦</text>
+    <text x="240" y="559" fill="#7dcfff">╩</text>
+  </g>
+
+  <!-- Subtle Left & Right Goal-Zone Danger Vectors -->
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="700" text-anchor="middle" fill="#f7768e" opacity="0.32">
+    <text x="48" y="210">╎</text><text x="48" y="246">░</text><text x="48" y="282">╎</text>
+    <text x="48" y="318">░</text><text x="48" y="354">╎</text><text x="48" y="390">░</text>
+    <text x="48" y="426">╎</text><text x="48" y="462">░</text><text x="48" y="498">╎</text>
+    <text x="48" y="534">░</text>
+    <text x="432" y="210">╎</text><text x="432" y="246">░</text><text x="432" y="282">╎</text>
+    <text x="432" y="318">░</text><text x="432" y="354">╎</text><text x="432" y="390">░</text>
+    <text x="432" y="426">╎</text><text x="432" y="462">░</text><text x="432" y="498">╎</text>
+    <text x="432" y="534">░</text>
+  </g>
+
+  <!-- Center Court Geometric Ring & Vertical Dashed ASCII Net -->
+  <circle cx="240" cy="363" r="44" fill="none" stroke="#3b4261" stroke-width="1.2" stroke-dasharray="4 6" opacity="0.65"/>
+  <polygon points="240,341 262,363 240,385 218,363" fill="none" stroke="#7aa2f7" stroke-width="1.2" opacity="0.36"/>
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" text-anchor="middle">
+    <text x="240" y="368" font-size="14" font-weight="700" fill="#565f89" opacity="0.72">◎</text>
+    <text x="240" y="198" font-size="13" fill="#3b4261">│</text>
+    <text x="240" y="216" font-size="9"  fill="#565f89">▪</text>
+    <text x="240" y="234" font-size="13" fill="#3b4261">│</text>
+    <text x="240" y="252" font-size="9"  fill="#565f89">▪</text>
+    <text x="240" y="270" font-size="13" fill="#3b4261">│</text>
+    <text x="240" y="288" font-size="9"  fill="#565f89">▪</text>
+    <text x="240" y="306" font-size="13" fill="#3b4261">│</text>
+    <text x="240" y="424" font-size="13" fill="#3b4261">│</text>
+    <text x="240" y="442" font-size="9"  fill="#565f89">▪</text>
+    <text x="240" y="460" font-size="13" fill="#3b4261">│</text>
+    <text x="240" y="514" font-size="13" fill="#3b4261">│</text>
+    <text x="240" y="532" font-size="9"  fill="#565f89">▪</text>
+  </g>
+
+  <!-- Giant Atari-Style Block-ASCII Scoreboard (05 · 04) -->
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="12" font-weight="800" text-anchor="middle">
+    <g fill="#7aa2f7" opacity="0.38">
+      <text x="148" y="204" xml:space="preserve">▄███▄  █████</text>
+      <text x="148" y="217" xml:space="preserve">█   █  █    </text>
+      <text x="148" y="230" xml:space="preserve">█   █  ████▄</text>
+      <text x="148" y="243" xml:space="preserve">█   █      █</text>
+      <text x="148" y="256" xml:space="preserve">▀███▀  ▀███▀</text>
+    </g>
+    <g fill="#e0af68" opacity="0.38">
+      <text x="332" y="204" xml:space="preserve">▄███▄  █   █</text>
+      <text x="332" y="217" xml:space="preserve">█   █  █   █</text>
+      <text x="332" y="230" xml:space="preserve">█   █  █████</text>
+      <text x="332" y="243" xml:space="preserve">█   █      █</text>
+      <text x="332" y="256" xml:space="preserve">▀███▀      █</text>
+    </g>
+  </g>
+
+  <!-- Dotted Volley Trajectory Path -->
+  <path d="M 85 336 L 210 175 L 316 306" fill="none" stroke="#7dcfff" stroke-width="1.5" stroke-dasharray="4 6" opacity="0.46"/>
+
+  <!-- Impact Sparks -->
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-weight="700" text-anchor="middle">
+    <text x="97"  y="324" font-size="13" fill="#7dcfff">*</text>
+    <text x="104" y="341" font-size="13" fill="#e0af68">+</text>
+    <text x="94"  y="355" font-size="12" fill="#c0caf5">×</text>
+    <text x="112" y="328" font-size="11" fill="#7aa2f7">·</text>
+    <line x1="176" y1="174" x2="244" y2="174" stroke="#7dcfff" stroke-width="2.5" opacity="0.85"/>
+    <text x="196" y="191" font-size="13" fill="#7dcfff">+</text>
+    <text x="224" y="190" font-size="13" fill="#e0af68">*</text>
+    <text x="210" y="198" font-size="11" fill="#c0caf5">·</text>
+  </g>
+
+  <!-- Fading ASCII Ball Comet Trail -->
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-weight="700" text-anchor="middle">
+    <text x="242" y="216" font-size="12" fill="#565f89" opacity="0.34">.</text>
+    <text x="256" y="233" font-size="13" fill="#7aa2f7" opacity="0.48">·</text>
+    <text x="272" y="252" font-size="14" fill="#e0af68" opacity="0.64">:</text>
+    <text x="292" y="276" font-size="15" fill="#e0af68" opacity="0.82">◎</text>
+  </g>
+
+  <!-- Glowing Rally Ball Core -->
+  <g>
+    <circle cx="316" cy="306" r="24" fill="#e0af68" opacity="0.11"/>
+    <circle cx="316" cy="306" r="14" fill="#7dcfff" opacity="0.22"/>
+    <polygon points="316,291 331,306 316,321 301,306" fill="none" stroke="#f7768e" stroke-width="1.5" opacity="0.85"/>
+    <text x="316" y="313" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="21" font-weight="800" fill="#c0caf5">◉</text>
+  </g>
+
+  <!-- Left Vertical ASCII Paddle (P1 — Cool Cyber Striker) -->
+  <g>
+    <rect x="60" y="278" width="26" height="114" rx="5" fill="#7dcfff" opacity="0.12"/>
+    <rect x="64" y="283" width="18" height="104" rx="4" fill="#24283b" stroke="#3b4261" stroke-width="1.2"/>
+    <line x1="81" y1="285" x2="81" y2="385" stroke="#7dcfff" stroke-width="2.4"/>
+    <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="800" text-anchor="middle">
+      <text x="73" y="295" fill="#7dcfff">▲</text>
+      <text x="73" y="306" fill="#7aa2f7">║</text>
+      <text x="73" y="317" fill="#7aa2f7">║</text>
+      <text x="73" y="328" fill="#c0caf5">├</text>
+      <text x="73" y="339" font-size="12" fill="#e0af68">◆</text>
+      <text x="73" y="350" fill="#c0caf5">├</text>
+      <text x="73" y="361" fill="#7aa2f7">║</text>
+      <text x="73" y="372" fill="#7aa2f7">║</text>
+      <text x="73" y="383" fill="#7dcfff">▼</text>
+    </g>
+  </g>
+
+  <!-- Right Vertical ASCII Paddle (P2/CPU — Warm Sentinel) -->
+  <g>
+    <rect x="394" y="346" width="26" height="114" rx="3" fill="#e0af68" opacity="0.12"/>
+    <rect x="398" y="351" width="18" height="104" rx="1" fill="#24283b" stroke="#3b4261" stroke-width="1.2"/>
+    <line x1="399" y1="353" x2="399" y2="453" stroke="#e0af68" stroke-width="2.4"/>
+    <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="800" text-anchor="middle">
+      <text x="407" y="363" fill="#f7768e">▲</text>
+      <text x="407" y="374" fill="#e0af68">▓</text>
+      <text x="407" y="385" fill="#e0af68">▒</text>
+      <text x="407" y="396" fill="#c0caf5">┤</text>
+      <text x="407" y="407" font-size="12" fill="#7dcfff">◎</text>
+      <text x="407" y="418" fill="#c0caf5">┤</text>
+      <text x="407" y="429" fill="#e0af68">▒</text>
+      <text x="407" y="440" fill="#e0af68">▓</text>
+      <text x="407" y="451" fill="#f7768e">▼</text>
+    </g>
+  </g>
+
+  <!-- Floating Rally Heat Callout Badge -->
+  <g>
+    <rect x="172" y="473" width="136" height="22" rx="3" fill="#161722" stroke="#e0af68" stroke-width="1" opacity="0.92"/>
+    <text x="240" y="488" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="12" font-weight="800" fill="#e0af68">◆ RALLY ×12! ◆</text>
+  </g>
+
+  <!-- Bottom Card Telemetry Footer -->
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="600">
+    <text x="42"  y="598" fill="#565f89">1P VS CPU · 2P</text>
+    <text x="240" y="598" text-anchor="middle" fill="#a9b1d6">W/S · ↑/↓ · PAD</text>
+    <text x="438" y="598" text-anchor="end" fill="#9ece6a">07 PTS</text>
+  </g>
+</svg>

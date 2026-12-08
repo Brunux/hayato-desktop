@@ -1,0 +1,6 @@
+id = "pong"
+title = "Pong"
+author = "Hayato"
+description = "Cyberdeck ASCII paddle duel with 1P vs 3-tier CPU and 2P local mode, rally heat, spin deflection, and giant block-ASCII court score."
+entry = "index.html"
+art = "art.svg"

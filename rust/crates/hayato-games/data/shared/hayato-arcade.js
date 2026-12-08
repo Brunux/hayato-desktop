@@ -414,6 +414,45 @@
       uiTick() {
         tone({ wave: "sine", freq: 580, duration: 0.018, gain: 0.35 });
       },
+      pongHit(side = "p1", rally = 1, isSmash = false) {
+        const semi = Math.min(14, Math.max(0, rally - 1));
+        const base = (side === "p1" ? 260 : 294) * Math.pow(2, semi / 16);
+        tone({
+          wave: isSmash ? "sawtooth" : "triangle",
+          freq: base,
+          freqEnd: base * (isSmash ? 1.32 : 1.14),
+          duration: isSmash ? 0.085 : 0.055,
+          gain: isSmash ? 0.82 : 0.72,
+        });
+      },
+      serveTick(isLaunch = false) {
+        if (isLaunch) {
+          tone({ wave: "square", freq: 330, freqEnd: 620, duration: 0.085, gain: 0.48 });
+        } else {
+          tone({ wave: "sine", freq: 440, duration: 0.03, gain: 0.28 });
+        }
+      },
+      scorePoint(p1Scored = true, is1P = true) {
+        if (!is1P || p1Scored) {
+          tone({ wave: "triangle", freq: 523.25, duration: 0.08, gain: 0.65 });
+          tone({ wave: "triangle", freq: 659.25, duration: 0.12, gain: 0.68, delay: 0.07 });
+        } else {
+          tone({ wave: "sawtooth", freq: 293.66, freqEnd: 174.61, duration: 0.19, gain: 0.56 });
+        }
+      },
+      matchWin(playerWon = true) {
+        if (playerWon) {
+          const notes = [523.25, 659.25, 783.99, 1046.5];
+          notes.forEach((f, idx) => {
+            tone({ wave: "triangle", freq: f, duration: 0.12, gain: 0.72, delay: idx * 0.085 });
+          });
+        } else {
+          const notes = [329.63, 261.63, 196.0];
+          notes.forEach((f, idx) => {
+            tone({ wave: "sawtooth", freq: f, duration: 0.16, gain: 0.58, delay: idx * 0.12 });
+          });
+        }
+      },
     };
   }
 
@@ -421,10 +460,14 @@
 
   function createInput(audio) {
     const held = new Set();
+    const heldCodes = new Set();
     const pressed = new Set();
     const prevPad = new Map();
     let pointerX = null;
     let pointerActive = false;
+    let pointerLeftY = null;
+    let pointerRightY = null;
+    const activePointers = new Map();
 
     const codeAction = (code) => {
       switch (code) {
@@ -447,6 +490,8 @@
           return "pause";
         case "KeyR":
           return "restart";
+        case "KeyT":
+          return "setup";
         case "KeyM":
           return "mute";
         case "Escape":
@@ -466,22 +511,35 @@
       if (audio) audio.unlock();
       if (act === "left" || act === "right" || act === "up" || act === "down") {
         pointerActive = false;
+        if (e.code === "KeyW" || e.code === "KeyS") pointerLeftY = null;
+        if (e.code === "ArrowUp" || e.code === "ArrowDown") pointerRightY = null;
       }
       if (!held.has(act)) {
         pressed.add(act);
       }
       held.add(act);
+      heldCodes.add(e.code);
     };
 
     const onKeyUp = (e) => {
       const act = codeAction(e.code);
+      heldCodes.delete(e.code);
       if (!act) return;
+      // Keep merged action held if its alias key is still down
+      if (act === "up" && (heldCodes.has("KeyW") || heldCodes.has("ArrowUp"))) return;
+      if (act === "down" && (heldCodes.has("KeyS") || heldCodes.has("ArrowDown"))) return;
+      if (act === "left" && (heldCodes.has("KeyA") || heldCodes.has("ArrowLeft"))) return;
+      if (act === "right" && (heldCodes.has("KeyD") || heldCodes.has("ArrowRight"))) return;
       held.delete(act);
     };
 
     const onBlur = () => {
       held.clear();
+      heldCodes.clear();
       pointerActive = false;
+      pointerLeftY = null;
+      pointerRightY = null;
+      activePointers.clear();
     };
 
     window.addEventListener("keydown", onKeyDown, { passive: false });
@@ -509,11 +567,47 @@
       canvasEl.addEventListener("pointermove", onMove);
     }
 
+    function enablePointerY(canvasEl, logicalW, logicalH) {
+      const mapPt = (clientX, clientY) => {
+        const rect = canvasEl.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return null;
+        return {
+          x: Math.max(0, Math.min(logicalW, ((clientX - rect.left) / rect.width) * logicalW)),
+          y: Math.max(0, Math.min(logicalH, ((clientY - rect.top) / rect.height) * logicalH)),
+        };
+      };
+      const applyPt = (id, pt) => {
+        if (!pt) return;
+        const side = pt.x < logicalW * 0.5 ? "left" : "right";
+        activePointers.set(id, side);
+        if (side === "left") pointerLeftY = pt.y;
+        else pointerRightY = pt.y;
+      };
+      canvasEl.addEventListener("pointerdown", (e) => {
+        if (audio) audio.unlock();
+        applyPt(e.pointerId, mapPt(e.clientX, e.clientY));
+      });
+      canvasEl.addEventListener("pointermove", (e) => {
+        if (e.pointerType === "mouse" && e.buttons === 0 && !activePointers.has(e.pointerId)) return;
+        const pt = mapPt(e.clientX, e.clientY);
+        if (!pt) return;
+        const side = activePointers.get(e.pointerId) || (pt.x < logicalW * 0.5 ? "left" : "right");
+        if (side === "left") pointerLeftY = pt.y;
+        else pointerRightY = pt.y;
+      });
+      const clearPtr = (e) => {
+        activePointers.delete(e.pointerId);
+      };
+      canvasEl.addEventListener("pointerup", clearPtr);
+      canvasEl.addEventListener("pointercancel", clearPtr);
+    }
+
     function poll() {
       const just = {
         action: pressed.has("action"),
         pause: pressed.has("pause"),
         restart: pressed.has("restart"),
+        setup: pressed.has("setup"),
         mute: pressed.has("mute"),
         escape: pressed.has("escape"),
         left: pressed.has("left"),
@@ -525,9 +619,12 @@
 
       let axisX = (held.has("right") ? 1 : 0) - (held.has("left") ? 1 : 0);
       let axisY = (held.has("down") ? 1 : 0) - (held.has("up") ? 1 : 0);
+      let p1AxisY = (heldCodes.has("KeyS") ? 1 : 0) - (heldCodes.has("KeyW") ? 1 : 0);
+      let p2AxisY = (heldCodes.has("ArrowDown") ? 1 : 0) - (heldCodes.has("ArrowUp") ? 1 : 0);
 
       if (navigator.getGamepads) {
         const pads = navigator.getGamepads();
+        let padSlot = 0;
         for (let i = 0; i < pads.length; i += 1) {
           const pad = pads[i];
           if (!pad) continue;
@@ -551,6 +648,13 @@
           }
           if (Math.abs(padY) > 0.01) {
             axisY = padY;
+            if (padSlot === 0) {
+              p1AxisY = padY;
+              pointerLeftY = null;
+            } else if (padSlot === 1) {
+              p2AxisY = padY;
+              pointerRightY = null;
+            }
             pointerActive = false;
           }
 
@@ -558,6 +662,10 @@
             const curA = btn(0);
             const curB = btn(1);
             const curY = btn(3);
+            const curUp = padY < -0.5;
+            const curDown = padY > 0.5;
+            const curLeft = padX < -0.5;
+            const curRight = padX > 0.5;
             if (curA && !prev.a) {
               if (audio) audio.unlock();
               just.action = true;
@@ -565,22 +673,40 @@
             if (curB && !prev.b) just.escape = true;
             if (curY && !prev.y) just.restart = true;
             if (startHeld && !prev.start) just.pause = true;
-            prevPad.set(i, { a: curA, b: curB, y: curY, start: startHeld });
+            if (curUp && !prev.up) just.up = true;
+            if (curDown && !prev.down) just.down = true;
+            if (curLeft && !prev.left) just.left = true;
+            if (curRight && !prev.right) just.right = true;
+            prevPad.set(i, {
+              a: curA,
+              b: curB,
+              y: curY,
+              start: startHeld,
+              up: curUp,
+              down: curDown,
+              left: curLeft,
+              right: curRight,
+            });
           } else {
             prevPad.set(i, { a: btn(0), b: btn(1), y: btn(3), start: true });
           }
+          padSlot += 1;
         }
       }
 
       return {
         axisX,
         axisY,
+        p1AxisY,
+        p2AxisY,
         pointerX: pointerActive ? pointerX : null,
+        pointerLeftY,
+        pointerRightY,
         justPressed: just,
       };
     }
 
-    return { poll, enablePointerX };
+    return { poll, enablePointerX, enablePointerY };
   }
 
   /* ── Cyberdeck HUD & Modal Shell ──────────────────────────────────────── */
@@ -619,9 +745,10 @@
       }
     }
 
-    if (keysLeftEl) {
+    function setKeys(nextKeys) {
+      if (!keysLeftEl) return;
       keysLeftEl.textContent = "";
-      for (const k of keys) {
+      for (const k of nextKeys) {
         const span = document.createElement("span");
         span.className = k.optional ? "ha-key ha-key-optional" : "ha-key";
         const kbd = document.createElement("kbd");
@@ -631,6 +758,7 @@
         keysLeftEl.append(span);
       }
     }
+    setKeys(keys);
 
     if (soundBtn && onToggleMute) {
       soundBtn.addEventListener("click", () => {
@@ -681,7 +809,7 @@
       }
     }
 
-    function showOverlay({ badge, asciiArt, title: heading, subtitle, stats = [], actions = [] }) {
+    function showOverlay({ badge, asciiArt, title: heading, subtitle, configRows = [], stats = [], actions = [] }) {
       if (!overlayEl) return;
       overlayEl.textContent = "";
       const card = document.createElement("div");
@@ -710,6 +838,39 @@
         p.className = "ha-card-sub";
         p.textContent = subtitle;
         card.append(p);
+      }
+      if (configRows.length > 0) {
+        const box = document.createElement("div");
+        box.className = "ha-config";
+        for (const row of configRows) {
+          const line = document.createElement("div");
+          line.className = "ha-config-row";
+          if (row.focused) line.dataset.focused = "true";
+          if (row.disabled) line.dataset.disabled = "true";
+          const lbl = document.createElement("span");
+          lbl.className = "ha-config-label";
+          lbl.textContent = row.focused ? `▸ ${row.label}` : `  ${row.label}`;
+          const pills = document.createElement("div");
+          pills.className = "ha-config-pills";
+          for (const opt of row.options) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "ha-pill";
+            btn.textContent = opt.label;
+            if (opt.active) btn.dataset.active = "true";
+            if (row.disabled) btn.disabled = true;
+            if (opt.onClick && !row.disabled) {
+              btn.addEventListener("click", () => {
+                opt.onClick();
+                btn.blur();
+              });
+            }
+            pills.append(btn);
+          }
+          line.append(lbl, pills);
+          box.append(line);
+        }
+        card.append(box);
       }
       if (stats.length > 0) {
         const grid = document.createElement("div");
@@ -759,7 +920,7 @@
       }
     }
 
-    return { setHud, showOverlay, hideOverlay };
+    return { setHud, setKeys, showOverlay, hideOverlay };
   }
 
   /* ── Persistence, Seeded PRNG & Native Host Exit ──────────────────────── */
