@@ -469,7 +469,9 @@ fn bar_json_for_text(snap: &SysSnapshot, text: &str, class_override: Option<&str
         pango_escape(&mem_detail),
     );
 
-    if snap.swap_total_kb > 0 && snap.swap_used_kb > 0 {
+    // Always show swap when any is configured: 0% used after a reboot is still
+    // the answer to "is swap there?", not a reason to hide the row.
+    if snap.swap_total_kb > 0 {
         let swap_pct = pct_of(snap.swap_used_kb, snap.swap_total_kb);
         let swap_detail = format!(
             "{} / {}",
@@ -593,8 +595,17 @@ SwapFree:        1835008 kB
         assert!(tip.contains("up 4h 12m"));
         assert!(tip.contains("24%"));
         assert!(tip.contains("46°C"));
-        assert!(!tip.contains("SWP"), "idle swap should be omitted: {tip}");
+        assert!(
+            tip.contains("SWP") && tip.contains("0K / 2.0G"),
+            "idle but configured swap must still be listed: {tip}"
+        );
         assert!(tip.contains("[LMB] Activity · [RMB] Free space"));
+
+        // A machine with no swap at all omits the row.
+        let mut none = snap.clone();
+        none.swap_total_kb = 0;
+        let none_json: serde_json::Value = serde_json::from_str(&bar_json_for(&none)).unwrap();
+        assert!(!none_json["tooltip"].as_str().unwrap().contains("SWP"));
 
         // Separate home partition >= 92% triggers warn with word + active swap row
         let mut high = snap.clone();
