@@ -912,7 +912,11 @@ impl Screen for ClipScreen {
         }
 
         if key.code == KeyCode::Tab && !ctrl && !alt {
-            self.cycle_kind_filter(1);
+            self.cycle_kind_filter(if key.modifiers.contains(KeyModifiers::SHIFT) {
+                -1
+            } else {
+                1
+            });
             return Outcome::Consumed;
         }
         if key.code == KeyCode::BackTab && !ctrl && !alt {

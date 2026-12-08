@@ -2786,7 +2786,11 @@ impl Screen for VpnScreen {
                     self.update_chrome();
                     return Outcome::Consumed;
                 }
-                KeyCode::Tab | KeyCode::Down => {
+                KeyCode::Tab => {
+                    form.step_focus(!key.modifiers.contains(KeyModifiers::SHIFT));
+                    return Outcome::Consumed;
+                }
+                KeyCode::Down => {
                     form.step_focus(true);
                     return Outcome::Consumed;
                 }

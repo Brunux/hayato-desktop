@@ -119,6 +119,28 @@ fn files_hub_switches_tabs_with_ctrl_digits_pg_and_f23() {
         ));
     }
     assert_eq!(screen.active_tab(), FilesTab::Places);
+
+    // Ctrl+Tab wraps Places -> Browse; Ctrl+BackTab wraps Browse -> Places.
+    {
+        let mut app = App::new(Header::new("Hayato"))
+            .design(design.clone())
+            .screen(&mut screen);
+        assert!(matches!(
+            app.handle(key(KeyCode::Tab, KeyModifiers::CONTROL)),
+            Outcome::Continue
+        ));
+    }
+    assert_eq!(screen.active_tab(), FilesTab::Browse);
+    {
+        let mut app = App::new(Header::new("Hayato"))
+            .design(design.clone())
+            .screen(&mut screen);
+        assert!(matches!(
+            app.handle(key(KeyCode::BackTab, KeyModifiers::CONTROL)),
+            Outcome::Continue
+        ));
+    }
+    assert_eq!(screen.active_tab(), FilesTab::Places);
     assert_eq!(screen.phase(), Some("places"));
 
     {

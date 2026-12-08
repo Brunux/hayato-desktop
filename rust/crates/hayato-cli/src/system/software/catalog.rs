@@ -67,6 +67,13 @@ impl Intent {
             "globe" => Glyph::Globe,
             "image" => Glyph::Image,
             "code" => Glyph::Code,
+            "node" => Glyph::Node,
+            "rust" => Glyph::Rust,
+            "terminal" => Glyph::Terminal,
+            "docker" => Glyph::Docker,
+            "database" => Glyph::Database,
+            "book" => Glyph::Book,
+            "chip" => Glyph::Chip,
             _ => Glyph::Box,
         }
     }
@@ -353,13 +360,28 @@ mod tests {
     #[test]
     fn builtin_catalog_validates_cleanly() {
         let cat = Catalog::from_json(BUILTIN_CATALOG_JSON).unwrap();
-        assert!(cat.intents.len() >= 14);
-        assert!(cat.apps.len() >= 70);
+        assert!(cat.intents.len() >= 22);
+        assert!(cat.apps.len() >= 180);
         for intent in &cat.intents {
             assert!(!intent.apps.is_empty(), "empty intent: {}", intent.id);
         }
-        assert!(cat.intents.iter().any(|i| i.id == "offense-security"));
-        assert!(cat.intents.iter().any(|i| i.id == "defense-security"));
+        for required in [
+            "offense-security",
+            "defense-security",
+            "web-dev",
+            "rust-dev",
+            "go-dev",
+            "terminal-tools",
+            "containers-cloud",
+            "databases-apis",
+            "science-writing",
+            "maker-electronics",
+        ] {
+            assert!(
+                cat.intents.iter().any(|i| i.id == required),
+                "missing intent: {required}"
+            );
+        }
         // Every script-backed app must point to a real shipped installer script.
         let mut script_count = 0usize;
         for app in &cat.apps {
@@ -377,8 +399,8 @@ mod tests {
             }
         }
         assert!(
-            script_count >= 6,
-            "expected script installers for non-APT security tools"
+            script_count >= 33,
+            "expected script installers for non-APT security & developer tools"
         );
     }
 

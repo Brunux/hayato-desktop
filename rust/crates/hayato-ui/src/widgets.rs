@@ -2109,7 +2109,15 @@ impl Confirm {
             }
             KeyCode::Tab => {
                 if !self.options.is_empty() {
-                    self.selected = (self.selected + 1) % self.options.len();
+                    if key.modifiers.contains(KeyModifiers::SHIFT) {
+                        self.selected = if self.selected == 0 {
+                            last
+                        } else {
+                            self.selected - 1
+                        };
+                    } else {
+                        self.selected = (self.selected + 1) % self.options.len();
+                    }
                 }
                 ConfirmAction::None
             }

@@ -572,6 +572,19 @@ impl Screen for AgentsHubScreen {
                     self.switch_tab(self.active.prev());
                     return Outcome::Consumed;
                 }
+                KeyCode::Tab => {
+                    let next = if key.modifiers.contains(KeyModifiers::SHIFT) {
+                        self.active.prev()
+                    } else {
+                        self.active.next()
+                    };
+                    self.switch_tab(next);
+                    return Outcome::Consumed;
+                }
+                KeyCode::BackTab => {
+                    self.switch_tab(self.active.prev());
+                    return Outcome::Consumed;
+                }
                 _ => {}
             }
         }
@@ -584,6 +597,18 @@ impl Screen for AgentsHubScreen {
         let outcome = self
             .active_mut()
             .map_or(Outcome::Continue, |child| child.key(key, design));
+        if matches!(outcome, Outcome::Continue)
+            && !key.modifiers.contains(KeyModifiers::ALT)
+            && matches!(key.code, KeyCode::Tab | KeyCode::BackTab)
+        {
+            let forward = key.code == KeyCode::Tab && !key.modifiers.contains(KeyModifiers::SHIFT);
+            self.switch_tab(if forward {
+                self.active.next()
+            } else {
+                self.active.prev()
+            });
+            return Outcome::Consumed;
+        }
         self.sync_chrome();
         outcome
     }

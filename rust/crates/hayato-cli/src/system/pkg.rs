@@ -118,6 +118,11 @@ impl Default for PkgScreen {
 }
 
 impl PkgScreen {
+    /// True when the package screen is showing a modal confirmation, progress spinner, or
+    /// running APT task where the parent tabbed hub must not steal `Tab` navigation.
+    pub fn is_modal(&self) -> bool {
+        !matches!(self.stage, PkgStage::Query | PkgStage::Results)
+    }
     pub fn new() -> Self {
         let list = ListState::new().with_empty("no packages matched").ranked();
         let mut quick_list = ListState::new();

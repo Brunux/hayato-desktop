@@ -2869,6 +2869,10 @@ impl Screen for AgentConsoleScreen {
                         self.resolve_approval(ApprovalChoice::AllowSession);
                         return Outcome::Consumed;
                     }
+                    KeyCode::Tab if key.modifiers.contains(KeyModifiers::SHIFT) => {
+                        *selected = selected.prev();
+                        return Outcome::Consumed;
+                    }
                     KeyCode::Right | KeyCode::Tab => {
                         *selected = selected.next();
                         return Outcome::Consumed;
@@ -3009,6 +3013,16 @@ impl Screen for AgentConsoleScreen {
                     *selected_action = min_act;
                 }
                 match key.code {
+                    KeyCode::Tab
+                        if !ctrl && !alt && key.modifiers.contains(KeyModifiers::SHIFT) =>
+                    {
+                        *selected_action = if *selected_action <= min_act {
+                            2
+                        } else {
+                            *selected_action - 1
+                        };
+                        return Outcome::Consumed;
+                    }
                     KeyCode::Right | KeyCode::Tab if !ctrl && !alt => {
                         *selected_action = if *selected_action >= 2 {
                             min_act
@@ -3110,8 +3124,12 @@ impl Screen for AgentConsoleScreen {
                     }
                 }
 
-                if key.code == KeyCode::Tab && !ctrl && !alt {
-                    if cur_focus == ReadyFocus::Composer && self.autocomplete_slash() {
+                if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) && !ctrl && !alt {
+                    if key.code == KeyCode::Tab
+                        && !key.modifiers.contains(KeyModifiers::SHIFT)
+                        && cur_focus == ReadyFocus::Composer
+                        && self.autocomplete_slash()
+                    {
                         return Outcome::Consumed;
                     }
                     let next = match cur_focus {

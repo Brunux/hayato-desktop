@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Shared user-local (~/.local/bin) GitHub Release installer for Hayato Software
-# security tools not packaged in Debian APT. Zero root required.
+# tools not packaged in Debian APT. Zero root required.
 set -euo pipefail
 
 usage() {
@@ -95,6 +95,16 @@ if [ -n "$CHECKSUM_RE" ]; then
 		CS_FILE="${TMPDIR_WORK}/checksums.txt"
 		curl -fsSL --max-time 30 -H "User-Agent: Hayato-Software/1.0" "$CS_URL" -o "$CS_FILE"
 		EXPECTED="$(awk -v f="$ASSET_NAME" '$2 == f || $2 == ("*" f) || $2 == ("./" f) { print $1; exit }' "$CS_FILE")"
+		if [ -z "$EXPECTED" ] && [ "$(wc -l < "$CS_FILE")" -le 2 ]; then
+			CANDIDATE="$(awk 'NR == 1 { print $1 }' "$CS_FILE")"
+			case "$CANDIDATE" in
+				[0-9a-fA-F]*)
+					if [ "${#CANDIDATE}" -eq 64 ]; then
+						EXPECTED="$CANDIDATE"
+					fi
+					;;
+			esac
+		fi
 		if [ -n "$EXPECTED" ]; then
 			ACTUAL="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
 			if [ "$ACTUAL" != "$EXPECTED" ]; then
@@ -115,6 +125,9 @@ case "$ASSET_NAME" in
 		;;
 	*.tar.xz)
 		tar -xJf "$ARCHIVE" -C "$EXTRACT_DIR"
+		;;
+	*.gz)
+		gzip -dc "$ARCHIVE" > "${EXTRACT_DIR}/${BIN_NAME}"
 		;;
 	*.zip)
 		if command -v unzip >/dev/null 2>&1; then

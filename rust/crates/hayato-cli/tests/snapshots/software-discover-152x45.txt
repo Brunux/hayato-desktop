@@ -16,14 +16,14 @@ Hayato · Software                                                              
 │     Build software  Git, C/C++ Build Tools, Neovim                4 apps   │ │  ○ FFmpeg               light                                        │
 │     Offense security  Nmap, ffuf, Gobuster                       15 apps   │ │    Fast command-line converter, trimmer and muxer for audio & vide…  │
 │     Defense security  Lynis, UFW Firewall, Fail2ban              14 apps   │ │                                                                      │
-│                                                                             │ │                                                                      │
-│                                                                             │ │                                                                      │
-│                                                                             │ │                                                                      │
-│                                                                             │ │                                                                      │
-│                                                                             │ │                                                                      │
-│                                                                             │ │                                                                      │
-│                                                                             │ │                                                                      │
-│                                                                             │ │                                                                      │
+│     Web programming  Node.js, npm, Bun                           14 apps   │ │                                                                      │
+│     Program in Rust  rustup, rustc, Cargo                        14 apps   │ │                                                                      │
+│     Program in Go  Go, Delve (dlv), golangci-lint                 7 apps   │ │                                                                      │
+│     Terminal power tools  tmux, Zellij, Helix (hx)               27 apps   │ │                                                                      │
+│     Containers & Cloud  Podman, podman-compose, Buildah          16 apps   │ │                                                                      │
+│     Databases & APIs  SQLite 3, DB Browser for SQLite, DuckDB    15 apps   │ │                                                                      │
+│     Math, data & writing  Jupyter Notebook, VisiData (vd), Mille…          │ │                                                                      │
+│     Electronics & 3D maker  KiCad, LibrePCB, Arduino CLI         19 apps   │ │                                                                      │
 │                                                                             │ │                                                                      │
 │                                                                             │ │                                                                      │
 │                                                                             │ │                                                                      │

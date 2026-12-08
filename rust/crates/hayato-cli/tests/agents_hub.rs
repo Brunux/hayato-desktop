@@ -105,7 +105,7 @@ fn agents_hub_switches_tabs_with_ctrl_digits_pg_and_f23() {
 
     {
         let mut app = App::new(Header::new("Hayato"))
-            .design(design)
+            .design(design.clone())
             .screen(&mut screen);
         assert!(matches!(
             app.handle(key(KeyCode::PageUp, KeyModifiers::CONTROL)),
@@ -113,6 +113,25 @@ fn agents_hub_switches_tabs_with_ctrl_digits_pg_and_f23() {
         ));
     }
     assert_eq!(screen.active_tab(), AgentsTab::Console);
+
+    // Tab wraps cleanly through Local -> Agents, and BackTab/Ctrl+BackTab wrap backward.
+    for (ev, expected) in [
+        (key(KeyCode::Tab, KeyModifiers::NONE), AgentsTab::Local),
+        (key(KeyCode::Tab, KeyModifiers::NONE), AgentsTab::Agents),
+        (key(KeyCode::BackTab, KeyModifiers::SHIFT), AgentsTab::Local),
+        (key(KeyCode::Tab, KeyModifiers::CONTROL), AgentsTab::Agents),
+        (
+            key(KeyCode::BackTab, KeyModifiers::CONTROL),
+            AgentsTab::Local,
+        ),
+    ] {
+        let mut app = App::new(Header::new("Hayato"))
+            .design(design.clone())
+            .screen(&mut screen);
+        assert!(matches!(app.handle(ev), Outcome::Continue));
+        drop(app);
+        assert_eq!(screen.active_tab(), expected);
+    }
 }
 
 #[test]

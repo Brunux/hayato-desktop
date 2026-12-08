@@ -623,7 +623,15 @@ impl PrivGate {
                         Focus::Button(i) => i,
                         Focus::Field => 0,
                     };
-                    self.focus = Focus::Button((current + 1) % buttons);
+                    let reverse = matches!(key.code, KeyCode::BackTab | KeyCode::Left)
+                        || (key.code == KeyCode::Tab
+                            && key.modifiers.contains(KeyModifiers::SHIFT));
+                    let next = if reverse {
+                        (current + buttons - 1) % buttons
+                    } else {
+                        (current + 1) % buttons
+                    };
+                    self.focus = Focus::Button(next);
                     Outcome::Consumed
                 }
                 KeyCode::Enter => {
@@ -639,11 +647,19 @@ impl PrivGate {
         match key.code {
             KeyCode::Esc => return self.cancel(),
             KeyCode::Tab => {
-                self.focus = match self.focus {
-                    Focus::Field => Focus::Button(0),
-                    Focus::Button(i) if i + 1 < buttons => Focus::Button(i + 1),
-                    Focus::Button(_) => Focus::Field,
-                };
+                if key.modifiers.contains(KeyModifiers::SHIFT) {
+                    self.focus = match self.focus {
+                        Focus::Field => Focus::Button(buttons - 1),
+                        Focus::Button(0) => Focus::Field,
+                        Focus::Button(i) => Focus::Button(i - 1),
+                    };
+                } else {
+                    self.focus = match self.focus {
+                        Focus::Field => Focus::Button(0),
+                        Focus::Button(i) if i + 1 < buttons => Focus::Button(i + 1),
+                        Focus::Button(_) => Focus::Field,
+                    };
+                }
                 return Outcome::Consumed;
             }
             KeyCode::BackTab => {

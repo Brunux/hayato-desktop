@@ -842,7 +842,9 @@ impl SetupWizardState {
                         } => (*step_idx, self.backends[*backend_idx].step_count()),
                         WizardView::Hub { .. } => return WizardOutcome::None,
                     };
-                    let next = if key.code == KeyCode::Tab {
+                    let forward =
+                        key.code == KeyCode::Tab && !key.modifiers.contains(KeyModifiers::SHIFT);
+                    let next = if forward {
                         (cur + 1) % total
                     } else {
                         (cur + total - 1) % total

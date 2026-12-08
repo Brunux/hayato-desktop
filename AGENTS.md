@@ -263,12 +263,21 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
    live `BRAILLE_SPINNER` indicators (`80 ms` tick only while working, `0 Hz` idle), key disk
    cache (`$XDG_CACHE_HOME/hayato/software/meta/`) by `/var/lib/apt/lists` mtime, and route every
    APT install/update/remove/cleanup through `pkg_guard`. Catalog entries that are not packaged in
-   Debian APT (e.g. `nuclei`, `subfinder`, `feroxbuster`, `trivy`, `gitleaks`, `syft` under
-   *Offense security* and *Defense security*) declare `install_script` + `installed_bin` pointing to
-   zero-root user-local scripts under `/usr/share/hayato/software/installers/` that verify SHA-256
-   and install into `~/.local/bin` via `Task::start_steps` (supporting `--remove`), validated by
+   Debian APT (33 user-local script tools spanning security scanners and awesome developer/Linux
+   tooling across the 22 Discover intents: `nuclei`, `subfinder`, `feroxbuster`, `trivy`, `gitleaks`,
+   `syft`, `bun`, `deno`, `biome`, `atac`, `bacon`, `cargo-binstall`, `cargo-nextest`, `watchexec`,
+   `hyperfine`, `golangci-lint`, `air`, `goreleaser`, `task`, `zellij`, `helix`, `yazi`, `difftastic`,
+   `k9s`, `helm`, `opentofu`, `lazydocker`, `dive`, `stern`, `sops`, `lazysql`, `grpcurl`, and
+   `typst`) declare `install_script` + `installed_bin` pointing to zero-root user-local scripts under
+   `/usr/share/hayato/software/installers/` that verify SHA-256 (when published upstream) and install
+   into `~/.local/bin` via `Task::start_steps` (supporting `--remove`; `install-helix.sh` also syncs
+   and removes `~/.config/helix/runtime`), validated by
    `catalog::tests::builtin_catalog_validates_cleanly`. Keep `bar-updates` and `hayato menu pkg`
-   intact as the low-level package fallback.
+   intact as the low-level package fallback. Every tabbed hub (`Software`, `Agents`, `Capture`,
+   `Share`, `Help`, `Files`) wraps cleanly in both directions on `Ctrl+Tab`/`Ctrl+BackTab`
+   (alongside `Ctrl+PageDown`/`Ctrl+PageUp` and `Ctrl+1..N`), and hubs whose tabs do not reserve
+   plain `Tab` (`Software` including non-modal `Tab::Packages`, `Agents`) wrap across every tab on
+   plain `Tab`/`BackTab`/`Shift+Tab`.
 13. **A file card opens its folder**: a notification about a written file carries the
    `x-hayato-open-path` hint (`Card::open_path`, `hayato notify --open`, or `BUSY_OPEN` for a
    busy result). A left click on the card body runs `hayato-files <parent>`; grimshot predates the

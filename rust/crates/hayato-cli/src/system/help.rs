@@ -296,6 +296,14 @@ impl Screen for HelpScreen {
                 KeyCode::Char('4') => Some(HelpTab::About),
                 KeyCode::PageDown => Some(self.active.step(1)),
                 KeyCode::PageUp => Some(self.active.step(-1)),
+                KeyCode::Tab => Some(self.active.step(
+                    if key.modifiers.contains(KeyModifiers::SHIFT) {
+                        -1
+                    } else {
+                        1
+                    },
+                )),
+                KeyCode::BackTab => Some(self.active.step(-1)),
                 _ => None,
             };
             if let Some(tab) = switched {

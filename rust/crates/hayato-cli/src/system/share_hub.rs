@@ -552,6 +552,19 @@ impl Screen for ShareHubScreen {
                     self.switch_tab(self.active.prev());
                     return Outcome::Consumed;
                 }
+                KeyCode::Tab => {
+                    let next = if key.modifiers.contains(KeyModifiers::SHIFT) {
+                        self.active.prev()
+                    } else {
+                        self.active.next()
+                    };
+                    self.switch_tab(next);
+                    return Outcome::Consumed;
+                }
+                KeyCode::BackTab => {
+                    self.switch_tab(self.active.prev());
+                    return Outcome::Consumed;
+                }
                 _ => {}
             }
         }

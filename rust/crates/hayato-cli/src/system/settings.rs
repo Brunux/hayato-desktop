@@ -1856,9 +1856,14 @@ impl Screen for SettingsScreen {
             self.load_section(num as usize - 1);
             return Outcome::Consumed;
         }
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         if ctrl && key.code == KeyCode::Tab {
-            let next = (self.active_section + 1) % n;
-            self.load_section(next);
+            let target = if shift {
+                (self.active_section + n - 1) % n
+            } else {
+                (self.active_section + 1) % n
+            };
+            self.load_section(target);
             return Outcome::Consumed;
         }
         if ctrl && key.code == KeyCode::BackTab {
@@ -1868,7 +1873,7 @@ impl Screen for SettingsScreen {
         }
 
         match key.code {
-            KeyCode::Tab => {
+            KeyCode::Tab if !shift => {
                 if dual {
                     self.focus_rail = !self.focus_rail;
                     self.sync_keybar();
@@ -1877,7 +1882,7 @@ impl Screen for SettingsScreen {
                 }
                 return Outcome::Consumed;
             }
-            KeyCode::BackTab => {
+            KeyCode::BackTab | KeyCode::Tab => {
                 if dual {
                     if !self.focus_rail {
                         self.focus_rail = true;

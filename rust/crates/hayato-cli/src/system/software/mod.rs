@@ -2914,6 +2914,14 @@ impl Screen for SoftwareScreen {
                     self.cycle_tab(false);
                     return Outcome::Consumed;
                 }
+                KeyCode::Tab => {
+                    self.cycle_tab(!key.modifiers.contains(KeyModifiers::SHIFT));
+                    return Outcome::Consumed;
+                }
+                KeyCode::BackTab => {
+                    self.cycle_tab(false);
+                    return Outcome::Consumed;
+                }
                 _ => {}
             }
         }
@@ -2927,6 +2935,15 @@ impl Screen for SoftwareScreen {
                 self.pkg = Some(super::pkg::PkgScreen::new());
             }
             if let Some(pkg) = self.pkg.as_mut() {
+                if !pkg.is_modal()
+                    && !key.modifiers.contains(KeyModifiers::ALT)
+                    && matches!(key.code, KeyCode::Tab | KeyCode::BackTab)
+                {
+                    let forward =
+                        key.code == KeyCode::Tab && !key.modifiers.contains(KeyModifiers::SHIFT);
+                    self.cycle_tab(forward);
+                    return Outcome::Consumed;
+                }
                 let res = pkg.key(key, design);
                 self.sync_chrome();
                 return res;
@@ -3016,7 +3033,8 @@ impl Screen for SoftwareScreen {
         }
 
         if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
-            self.cycle_tab(key.code == KeyCode::Tab);
+            let forward = key.code == KeyCode::Tab && !key.modifiers.contains(KeyModifiers::SHIFT);
+            self.cycle_tab(forward);
             return Outcome::Consumed;
         }
 
@@ -3685,5 +3703,38 @@ mod tests {
                 .and_then(|h| h.status.as_deref())
                 .is_some_and(|st| st.contains("0 upgradable"))
         );
+    }
+
+    #[test]
+    fn tab_and_backtab_cycle_full_loop_through_packages_tab() {
+        let mut s = SoftwareScreen::for_snapshot_discover();
+        let design = Design::solarized();
+        let tab = KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE);
+        let backtab = KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT);
+        let shift_tab = KeyEvent::new(KeyCode::Tab, KeyModifiers::SHIFT);
+        let ctrl_tab = KeyEvent::new(KeyCode::Tab, KeyModifiers::CONTROL);
+        let ctrl_backtab = KeyEvent::new(KeyCode::BackTab, KeyModifiers::CONTROL);
+
+        assert_eq!(s.phase(), Some("discover"));
+        for expected in ["installed", "updates", "cleanup", "packages", "discover"] {
+            assert_eq!(s.key(tab, &design), Outcome::Consumed);
+            assert_eq!(s.phase(), Some(expected));
+        }
+
+        // Reverse wraparound from Discover -> Packages -> Cleanup -> ... -> Discover
+        for expected in ["packages", "cleanup", "updates", "installed", "discover"] {
+            assert_eq!(s.key(backtab, &design), Outcome::Consumed);
+            assert_eq!(s.phase(), Some(expected));
+        }
+
+        // Shift+Tab encoded as Tab+SHIFT also cycles backward cleanly.
+        assert_eq!(s.key(shift_tab, &design), Outcome::Consumed);
+        assert_eq!(s.phase(), Some("packages"));
+
+        // Ctrl+Tab wraps Packages -> Discover; Ctrl+BackTab wraps back to Packages.
+        assert_eq!(s.key(ctrl_tab, &design), Outcome::Consumed);
+        assert_eq!(s.phase(), Some("discover"));
+        assert_eq!(s.key(ctrl_backtab, &design), Outcome::Consumed);
+        assert_eq!(s.phase(), Some("packages"));
     }
 }

@@ -112,6 +112,70 @@
       "glyph": "shield",
       "keywords": ["defense", "defensive", "security", "blueteam", "blue", "hardening", "firewall", "ids", "malware", "forensics", "sbom", "secrets", "audit"],
       "apps": ["lynis", "ufw", "fail2ban", "trivy", "gitleaks", "syft", "suricata", "clamav", "rkhunter", "aide", "yara", "wireshark", "tcpdump", "age"]
+    },
+    {
+      "id": "web-dev",
+      "title": "Web programming",
+      "blurb": "Node.js, Bun, Deno, Biome, Caddy, HTTP/API clients and JSON/YAML tools",
+      "glyph": "node",
+      "keywords": ["web", "javascript", "js", "typescript", "ts", "node", "nodejs", "npm", "bun", "deno", "biome", "caddy", "frontend", "backend", "api", "http", "postman"],
+      "apps": ["nodejs", "npm", "bun", "deno", "biome", "esbuild", "caddy", "mkcert", "httpie", "xh", "hurl", "atac", "jq", "yq"]
+    },
+    {
+      "id": "rust-dev",
+      "title": "Program in Rust",
+      "blurb": "rustup, Cargo, nextest, bacon, binstall, just, sccache and debugging",
+      "glyph": "rust",
+      "keywords": ["rust", "cargo", "rustup", "rustc", "systems", "bacon", "binstall", "nextest", "just", "watchexec", "sccache", "code", "programming"],
+      "apps": ["rustup", "rustc", "cargo", "bacon", "cargo-binstall", "cargo-nextest", "just", "watchexec", "sccache", "hyperfine", "tokei", "clang", "lldb", "gdb-multiarch"]
+    },
+    {
+      "id": "go-dev",
+      "title": "Program in Go",
+      "blurb": "Go compiler, Delve debugger, golangci-lint, Air, GoReleaser and Task",
+      "glyph": "code",
+      "keywords": ["go", "golang", "linter", "delve", "reload", "goreleaser", "task", "protobuf", "backend", "cli", "programming"],
+      "apps": ["golang-go", "delve", "golangci-lint", "air", "goreleaser", "task", "protobuf-compiler"]
+    },
+    {
+      "id": "terminal-tools",
+      "title": "Terminal power tools",
+      "blurb": "Multiplexers, Helix, Yazi, lazygit, delta, Atuin, fzf and modern CLI",
+      "glyph": "terminal",
+      "keywords": ["terminal", "cli", "shell", "tmux", "zellij", "helix", "yazi", "lazygit", "delta", "atuin", "fzf", "ripgrep", "bat", "eza", "starship", "productivity"],
+      "apps": ["tmux", "zellij", "helix", "yazi", "lazygit", "git-delta", "difftastic", "gh", "starship", "atuin", "fzf", "zoxide", "bat", "eza", "ripgrep", "fd-find", "direnv", "tealdeer", "duf", "du-dust", "procs", "hyperfine", "entr", "mosh", "mtr-tiny", "lnav", "glow"]
+    },
+    {
+      "id": "containers-cloud",
+      "title": "Containers & Cloud",
+      "blurb": "Podman, Docker, lazydocker, dive, kubectl, k9s, Helm, Stern, SOPS & OpenTofu",
+      "glyph": "docker",
+      "keywords": ["containers", "docker", "podman", "lazydocker", "dive", "kubernetes", "k8s", "kubectl", "kubectx", "k9s", "helm", "stern", "sops", "cloud", "devops", "ansible", "terraform", "opentofu", "iac"],
+      "apps": ["podman", "podman-compose", "buildah", "skopeo", "docker.io", "docker-compose", "lazydocker", "dive", "kubectl", "kubectx", "k9s", "helm", "stern", "sops", "opentofu", "ansible"]
+    },
+    {
+      "id": "databases-apis",
+      "title": "Databases & APIs",
+      "blurb": "SQLite, DuckDB, Postgres/MariaDB/Redis CLIs, lazysql, ATAC, gRPC & HTTP",
+      "glyph": "database",
+      "keywords": ["database", "db", "sql", "sqlite", "duckdb", "postgres", "postgresql", "mariadb", "mysql", "redis", "api", "http", "grpc", "postman", "query"],
+      "apps": ["sqlite3", "sqlitebrowser", "duckdb", "postgresql-client", "pgcli", "mariadb-client", "mycli", "litecli", "redis-tools", "lazysql", "atac", "httpie", "xh", "hurl", "grpcurl"]
+    },
+    {
+      "id": "science-writing",
+      "title": "Math, data & writing",
+      "blurb": "Jupyter, VisiData, DuckDB, Miller, Octave, R, Pandoc, Typst & LaTeX",
+      "glyph": "book",
+      "keywords": ["science", "math", "data", "jupyter", "visidata", "csv", "parquet", "duckdb", "octave", "matlab", "r", "plot", "gnuplot", "maxima", "academic", "writing", "latex", "typst", "pandoc"],
+      "apps": ["jupyter-notebook", "visidata", "miller", "duckdb", "octave", "gnuplot", "r-base", "maxima", "pandoc", "typst", "zathura", "glow", "texlive-latex-base"]
+    },
+    {
+      "id": "maker-electronics",
+      "title": "Electronics & 3D maker",
+      "blurb": "KiCad, LibrePCB, ESP/STM32/AVR flashers, logic analyzers, SPICE, CAD & slicing",
+      "glyph": "chip",
+      "keywords": ["electronics", "pcb", "kicad", "arduino", "esp32", "stm32", "embedded", "microcontroller", "serial", "sigrok", "fpga", "verilog", "spice", "3d", "cad", "freecad", "blender", "slicer", "maker"],
+      "apps": ["kicad", "librepcb", "arduino-cli", "esptool", "openocd", "avrdude", "dfu-util", "stlink-tools", "picocom", "tio", "sigrok-cli", "pulseview", "ngspice", "iverilog", "verilator", "gtkwave", "freecad", "prusa-slicer", "blender"]
     }
   ],
   "apps": [
@@ -864,6 +928,1113 @@
       "weight": "light",
       "keywords": ["defense", "security", "encrypt", "crypto", "privacy", "keys"],
       "launch": null
+    },
+    {
+      "id": "nodejs",
+      "name": "Node.js",
+      "package": "nodejs",
+      "summary": "JavaScript runtime built on V8 for web servers, tooling and scripts.",
+      "weight": "light",
+      "keywords": ["web", "javascript", "js", "node", "runtime", "backend"],
+      "launch": null
+    },
+    {
+      "id": "npm",
+      "name": "npm",
+      "package": "npm",
+      "summary": "Node.js package manager for JavaScript and TypeScript libraries.",
+      "weight": "light",
+      "keywords": ["web", "javascript", "node", "packages", "npm"],
+      "launch": null
+    },
+    {
+      "id": "bun",
+      "name": "Bun",
+      "package": "bun",
+      "summary": "All-in-one fast JavaScript/TypeScript runtime, bundler & test runner (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["web", "javascript", "typescript", "runtime", "bundler", "fast"],
+      "launch": null,
+      "install_script": "install-bun.sh",
+      "installed_bin": "bun"
+    },
+    {
+      "id": "deno",
+      "name": "Deno",
+      "package": "deno",
+      "summary": "Secure-by-default TypeScript and JavaScript runtime with web APIs (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["web", "javascript", "typescript", "runtime", "secure"],
+      "launch": null,
+      "install_script": "install-deno.sh",
+      "installed_bin": "deno"
+    },
+    {
+      "id": "httpie",
+      "name": "HTTPie",
+      "package": "httpie",
+      "summary": "Human-friendly command-line HTTP client for testing REST and JSON APIs.",
+      "weight": "light",
+      "keywords": ["web", "api", "http", "rest", "curl", "json"],
+      "launch": null
+    },
+    {
+      "id": "jq",
+      "name": "jq",
+      "package": "jq",
+      "summary": "Lightweight, flexible command-line JSON processor and filter.",
+      "weight": "light",
+      "keywords": ["json", "cli", "api", "web", "filter", "parse"],
+      "launch": null
+    },
+    {
+      "id": "yq",
+      "name": "yq",
+      "package": "yq",
+      "summary": "Command-line YAML, JSON, XML and TOML processor.",
+      "weight": "light",
+      "keywords": ["yaml", "toml", "json", "cli", "devops", "config"],
+      "launch": null
+    },
+    {
+      "id": "rustup",
+      "name": "rustup",
+      "package": "rustup",
+      "summary": "Official Rust toolchain manager (stable, nightly, clippy, rustfmt, targets).",
+      "weight": "medium",
+      "keywords": ["rust", "toolchain", "cargo", "clippy", "rustfmt"],
+      "launch": null
+    },
+    {
+      "id": "rustc",
+      "name": "rustc",
+      "package": "rustc",
+      "summary": "Debian-packaged Rust systems programming compiler.",
+      "weight": "medium",
+      "keywords": ["rust", "compiler", "systems", "native"],
+      "launch": null
+    },
+    {
+      "id": "cargo",
+      "name": "Cargo",
+      "package": "cargo",
+      "summary": "Rust build system, package manager and workspace test runner.",
+      "weight": "medium",
+      "keywords": ["rust", "build", "packages", "crates"],
+      "launch": null
+    },
+    {
+      "id": "bacon",
+      "name": "bacon",
+      "package": "bacon",
+      "summary": "Background Rust code checker watching files for check/clippy/test (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["rust", "watch", "check", "clippy", "cargo"],
+      "launch": null,
+      "install_script": "install-bacon.sh",
+      "installed_bin": "bacon"
+    },
+    {
+      "id": "cargo-binstall",
+      "name": "cargo-binstall",
+      "package": "cargo-binstall",
+      "summary": "Install prebuilt Rust crate binaries fast without compiling on ARM64 (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["rust", "cargo", "binary", "install", "crates"],
+      "launch": null,
+      "install_script": "install-cargo-binstall.sh",
+      "installed_bin": "cargo-binstall"
+    },
+    {
+      "id": "golang-go",
+      "name": "Go",
+      "package": "golang-go",
+      "summary": "Go programming language compiler, standard library and module tooling.",
+      "weight": "medium",
+      "keywords": ["go", "golang", "compiler", "backend", "cli"],
+      "launch": null
+    },
+    {
+      "id": "golangci-lint",
+      "name": "golangci-lint",
+      "package": "golangci-lint",
+      "summary": "Fast parallel Go linters runner for static analysis and style checks (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["go", "golang", "lint", "static-analysis", "check"],
+      "launch": null,
+      "install_script": "install-golangci-lint.sh",
+      "installed_bin": "golangci-lint"
+    },
+    {
+      "id": "air",
+      "name": "Air",
+      "package": "air",
+      "summary": "Live-reload build runner for Go web services and CLI apps (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["go", "golang", "reload", "watch", "web"],
+      "launch": null,
+      "install_script": "install-air.sh",
+      "installed_bin": "air"
+    },
+    {
+      "id": "tmux",
+      "name": "tmux",
+      "package": "tmux",
+      "summary": "Classic persistent terminal multiplexer for split panes and remote SSH sessions.",
+      "weight": "light",
+      "keywords": ["terminal", "multiplexer", "panes", "ssh", "sessions"],
+      "launch": null
+    },
+    {
+      "id": "zellij",
+      "name": "Zellij",
+      "package": "zellij",
+      "summary": "Modern Rust terminal workspace and multiplexer with built-in key hints (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["terminal", "multiplexer", "workspace", "panes", "rust"],
+      "launch": null,
+      "install_script": "install-zellij.sh",
+      "installed_bin": "zellij"
+    },
+    {
+      "id": "helix",
+      "name": "Helix (hx)",
+      "package": "helix",
+      "summary": "Post-modern modal terminal editor with tree-sitter and LSP built in (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["editor", "terminal", "modal", "vim", "lsp", "treesitter", "hx"],
+      "launch": null,
+      "install_script": "install-helix.sh",
+      "installed_bin": "hx"
+    },
+    {
+      "id": "lazygit",
+      "name": "lazygit",
+      "package": "lazygit",
+      "summary": "Fast interactive terminal UI for Git staging, rebasing, diffs and branches.",
+      "weight": "light",
+      "keywords": ["git", "tui", "terminal", "diff", "commit"],
+      "launch": null
+    },
+    {
+      "id": "gh",
+      "name": "GitHub CLI",
+      "package": "gh",
+      "summary": "Official GitHub CLI for pull requests, issues, releases and CI logs.",
+      "weight": "light",
+      "keywords": ["github", "git", "pr", "issues", "cli"],
+      "launch": null
+    },
+    {
+      "id": "starship",
+      "name": "Starship",
+      "package": "starship",
+      "summary": "Minimal, fast cross-shell prompt showing Git, language and runtime state.",
+      "weight": "light",
+      "keywords": ["prompt", "shell", "bash", "zsh", "terminal"],
+      "launch": null
+    },
+    {
+      "id": "fzf",
+      "name": "fzf",
+      "package": "fzf",
+      "summary": "General-purpose command-line fuzzy finder for files, history and commands.",
+      "weight": "light",
+      "keywords": ["fuzzy", "search", "terminal", "cli", "history"],
+      "launch": null
+    },
+    {
+      "id": "zoxide",
+      "name": "zoxide",
+      "package": "zoxide",
+      "summary": "Smarter `cd` command that jumps straight to your most-used directories.",
+      "weight": "light",
+      "keywords": ["cd", "jump", "directory", "navigation", "terminal"],
+      "launch": null
+    },
+    {
+      "id": "bat",
+      "name": "bat",
+      "package": "bat",
+      "summary": "`cat` clone with syntax highlighting, Git diff gutters and paging (`batcat`).",
+      "weight": "light",
+      "keywords": ["cat", "syntax", "pager", "viewer", "terminal"],
+      "launch": null
+    },
+    {
+      "id": "eza",
+      "name": "eza",
+      "package": "eza",
+      "summary": "Modern `ls` replacement with colors, icons, tree view and Git status.",
+      "weight": "light",
+      "keywords": ["ls", "files", "tree", "terminal", "cli"],
+      "launch": null
+    },
+    {
+      "id": "ripgrep",
+      "name": "ripgrep (rg)",
+      "package": "ripgrep",
+      "summary": "Blazing-fast recursive code search tool respecting `.gitignore`.",
+      "weight": "light",
+      "keywords": ["grep", "search", "rg", "code", "fast", "terminal"],
+      "launch": null
+    },
+    {
+      "id": "fd-find",
+      "name": "fd",
+      "package": "fd-find",
+      "summary": "Simple, fast, user-friendly alternative to `find` (`fdfind`).",
+      "weight": "light",
+      "keywords": ["find", "files", "search", "fast", "terminal"],
+      "launch": null
+    },
+    {
+      "id": "podman",
+      "name": "Podman",
+      "package": "podman",
+      "summary": "Daemonless, rootless OCI container engine compatible with Docker commands.",
+      "weight": "medium",
+      "keywords": ["containers", "oci", "rootless", "docker", "devops"],
+      "launch": null
+    },
+    {
+      "id": "buildah",
+      "name": "Buildah",
+      "package": "buildah",
+      "summary": "Rootless OCI container image builder for Containerfiles and scripts.",
+      "weight": "light",
+      "keywords": ["containers", "build", "oci", "images", "podman"],
+      "launch": null
+    },
+    {
+      "id": "skopeo",
+      "name": "Skopeo",
+      "package": "skopeo",
+      "summary": "Inspect, copy and sign remote OCI container images without a daemon.",
+      "weight": "light",
+      "keywords": ["containers", "registry", "oci", "inspect", "images"],
+      "launch": null
+    },
+    {
+      "id": "docker.io",
+      "name": "Docker Engine",
+      "package": "docker.io",
+      "summary": "Standard Docker container runtime and CLI for local stacks and builds.",
+      "weight": "medium",
+      "keywords": ["docker", "containers", "devops", "engine"],
+      "launch": null
+    },
+    {
+      "id": "docker-compose",
+      "name": "Docker Compose",
+      "package": "docker-compose",
+      "summary": "Define and run multi-container stacks from `compose.yaml` files.",
+      "weight": "light",
+      "keywords": ["docker", "compose", "containers", "stack", "yaml"],
+      "launch": null
+    },
+    {
+      "id": "kubectl",
+      "name": "kubectl",
+      "package": "kubectl",
+      "summary": "Official Kubernetes command-line client for clusters, pods and logs.",
+      "weight": "light",
+      "keywords": ["kubernetes", "k8s", "cloud", "cluster", "devops"],
+      "launch": null
+    },
+    {
+      "id": "k9s",
+      "name": "k9s",
+      "package": "k9s",
+      "summary": "Fast terminal UI to browse, stream logs and manage Kubernetes clusters (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["kubernetes", "k8s", "tui", "cloud", "devops"],
+      "launch": null,
+      "install_script": "install-k9s.sh",
+      "installed_bin": "k9s"
+    },
+    {
+      "id": "helm",
+      "name": "Helm",
+      "package": "helm",
+      "summary": "Kubernetes package manager for installing and templating Helm charts (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["kubernetes", "k8s", "charts", "packages", "cloud"],
+      "launch": null,
+      "install_script": "install-helm.sh",
+      "installed_bin": "helm"
+    },
+    {
+      "id": "opentofu",
+      "name": "OpenTofu (tofu)",
+      "package": "opentofu",
+      "summary": "Open-source Terraform-compatible infrastructure-as-code CLI (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["iac", "terraform", "tofu", "cloud", "infrastructure", "devops"],
+      "launch": null,
+      "install_script": "install-opentofu.sh",
+      "installed_bin": "tofu"
+    },
+    {
+      "id": "ansible",
+      "name": "Ansible",
+      "package": "ansible",
+      "summary": "Agentless SSH automation for provisioning servers, homelabs and fleets.",
+      "weight": "light",
+      "keywords": ["automation", "ssh", "devops", "provisioning", "iac"],
+      "launch": null
+    },
+    {
+      "id": "sqlite3",
+      "name": "SQLite 3",
+      "package": "sqlite3",
+      "summary": "Self-contained SQL database CLI for inspecting and querying `.db` files.",
+      "weight": "light",
+      "keywords": ["sql", "sqlite", "database", "cli"],
+      "launch": null
+    },
+    {
+      "id": "sqlitebrowser",
+      "name": "DB Browser for SQLite",
+      "package": "sqlitebrowser",
+      "summary": "Visual GUI to browse tables, edit rows and run SQL queries on SQLite files.",
+      "weight": "light",
+      "keywords": ["sql", "sqlite", "database", "gui", "browser"],
+      "launch": "sqlitebrowser"
+    },
+    {
+      "id": "postgresql-client",
+      "name": "PostgreSQL Client (psql)",
+      "package": "postgresql-client",
+      "summary": "`psql`, `pg_dump` and tools to connect to remote PostgreSQL databases.",
+      "weight": "light",
+      "keywords": ["postgres", "postgresql", "psql", "sql", "database"],
+      "launch": null
+    },
+    {
+      "id": "mariadb-client",
+      "name": "MariaDB / MySQL Client",
+      "package": "mariadb-client",
+      "summary": "Command-line `mariadb`/`mysql` client and dump utilities for remote servers.",
+      "weight": "light",
+      "keywords": ["mariadb", "mysql", "sql", "database", "client"],
+      "launch": null
+    },
+    {
+      "id": "redis-tools",
+      "name": "Redis Tools (redis-cli)",
+      "package": "redis-tools",
+      "summary": "`redis-cli` and benchmark utilities for inspecting Redis & Valkey instances.",
+      "weight": "light",
+      "keywords": ["redis", "valkey", "cache", "kv", "database"],
+      "launch": null
+    },
+    {
+      "id": "lazysql",
+      "name": "lazysql",
+      "package": "lazysql",
+      "summary": "Cross-database terminal UI for Postgres, MySQL, MariaDB and SQLite (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["sql", "database", "tui", "postgres", "sqlite", "mysql"],
+      "launch": null,
+      "install_script": "install-lazysql.sh",
+      "installed_bin": "lazysql"
+    },
+    {
+      "id": "jupyter-notebook",
+      "name": "Jupyter Notebook",
+      "package": "jupyter-notebook",
+      "summary": "Interactive browser notebooks combining live Python code, plots and Markdown.",
+      "weight": "medium",
+      "keywords": ["jupyter", "notebook", "python", "data", "science"],
+      "launch": null
+    },
+    {
+      "id": "octave",
+      "name": "GNU Octave",
+      "package": "octave",
+      "summary": "High-level numerical computing environment largely compatible with MATLAB.",
+      "weight": "medium",
+      "keywords": ["math", "matlab", "numerical", "matrix", "science"],
+      "launch": "org.octave.Octave"
+    },
+    {
+      "id": "gnuplot",
+      "name": "gnuplot",
+      "package": "gnuplot",
+      "summary": "Scriptable 2D and 3D scientific plotting utility for terminal and image export.",
+      "weight": "light",
+      "keywords": ["plot", "graph", "chart", "math", "science"],
+      "launch": null
+    },
+    {
+      "id": "r-base",
+      "name": "R",
+      "package": "r-base",
+      "summary": "Statistical computing language and graphics runtime for data analysis.",
+      "weight": "medium",
+      "keywords": ["r", "statistics", "data", "science", "math"],
+      "launch": null
+    },
+    {
+      "id": "maxima",
+      "name": "Maxima",
+      "package": "maxima",
+      "summary": "Symbolic computer algebra system for calculus, equations and simplification.",
+      "weight": "light",
+      "keywords": ["algebra", "calculus", "cas", "math", "symbolic"],
+      "launch": null
+    },
+    {
+      "id": "pandoc",
+      "name": "Pandoc",
+      "package": "pandoc",
+      "summary": "Universal document converter between Markdown, PDF, DOCX, LaTeX and HTML.",
+      "weight": "light",
+      "keywords": ["markdown", "pdf", "docx", "latex", "convert", "writing"],
+      "launch": null
+    },
+    {
+      "id": "typst",
+      "name": "Typst",
+      "package": "typst",
+      "summary": "Fast, lightweight modern typesetting engine—instant PDF builds on ARM64 (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["typst", "latex", "pdf", "academic", "papers", "writing"],
+      "launch": null,
+      "install_script": "install-typst.sh",
+      "installed_bin": "typst"
+    },
+    {
+      "id": "texlive-latex-base",
+      "name": "TeX Live (LaTeX)",
+      "package": "texlive-latex-base",
+      "summary": "Classic LaTeX typesetting foundation for academic papers and theses.",
+      "weight": "heavy",
+      "keywords": ["latex", "tex", "pdf", "academic", "papers", "writing"],
+      "launch": null
+    },
+    {
+      "id": "kicad",
+      "name": "KiCad",
+      "package": "kicad",
+      "summary": "Full open-source electronics schematic capture, PCB layout and 3D board suite.",
+      "weight": "heavy",
+      "keywords": ["pcb", "electronics", "schematic", "hardware", "cad"],
+      "launch": "org.kicad.kicad"
+    },
+    {
+      "id": "librepcb",
+      "name": "LibrePCB",
+      "package": "librepcb",
+      "summary": "Clean, lightweight EDA tool for schematics and PCBs with simple libraries.",
+      "weight": "medium",
+      "keywords": ["pcb", "electronics", "schematic", "eda", "hardware"],
+      "launch": "org.librepcb.LibrePCB"
+    },
+    {
+      "id": "arduino-cli",
+      "name": "Arduino CLI",
+      "package": "arduino-cli",
+      "summary": "Compile, flash and manage Arduino/ESP32/RP2040 boards from the terminal.",
+      "weight": "light",
+      "keywords": ["arduino", "esp32", "microcontroller", "embedded", "flash"],
+      "launch": null
+    },
+    {
+      "id": "openocd",
+      "name": "OpenOCD",
+      "package": "openocd",
+      "summary": "On-chip JTAG/SWD debugger and flasher for ARM, RISC-V and STM32 boards.",
+      "weight": "light",
+      "keywords": ["jtag", "swd", "embedded", "debug", "flash", "stm32"],
+      "launch": null
+    },
+    {
+      "id": "avrdude",
+      "name": "AVRDUDE",
+      "package": "avrdude",
+      "summary": "Command-line programmer for AVR microcontrollers and Arduino bootloaders.",
+      "weight": "light",
+      "keywords": ["avr", "arduino", "flash", "microcontroller", "embedded"],
+      "launch": null
+    },
+    {
+      "id": "picocom",
+      "name": "picocom",
+      "package": "picocom",
+      "summary": "Minimal, reliable serial console for UART, USB-TTL and microcontroller logs.",
+      "weight": "light",
+      "keywords": ["serial", "uart", "tty", "console", "embedded"],
+      "launch": null
+    },
+    {
+      "id": "freecad",
+      "name": "FreeCAD",
+      "package": "freecad",
+      "summary": "Parametric 3D mechanical CAD modeler for enclosures, parts and assemblies.",
+      "weight": "heavy",
+      "keywords": ["cad", "3d", "parametric", "mechanical", "stl", "maker"],
+      "launch": "org.freecad.FreeCAD"
+    },
+    {
+      "id": "prusa-slicer",
+      "name": "PrusaSlicer",
+      "package": "prusa-slicer",
+      "summary": "Feature-rich 3D-printer slicer converting STL/3MF models into G-code.",
+      "weight": "medium",
+      "keywords": ["3d", "printer", "slicer", "gcode", "stl", "maker"],
+      "launch": "PrusaSlicer"
+    },
+    {
+      "id": "blender",
+      "name": "Blender",
+      "package": "blender",
+      "summary": "Full 3D modeling, sculpting, animation and rendering studio.",
+      "weight": "heavy",
+      "keywords": ["3d", "modeling", "render", "animation", "sculpt", "maker"],
+      "launch": "blender"
+    },
+    {
+      "id": "biome",
+      "name": "Biome",
+      "package": "biome",
+      "summary": "Ultra-fast Rust formatter and linter for JS, TS, JSX, JSON and CSS (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["web", "javascript", "typescript", "formatter", "linter", "prettier", "eslint"],
+      "launch": null,
+      "install_script": "install-biome.sh",
+      "installed_bin": "biome"
+    },
+    {
+      "id": "esbuild",
+      "name": "esbuild",
+      "package": "esbuild",
+      "summary": "Extremely fast Go-based JavaScript and TypeScript bundler & minifier.",
+      "weight": "light",
+      "keywords": ["web", "javascript", "typescript", "bundler", "build"],
+      "launch": null
+    },
+    {
+      "id": "caddy",
+      "name": "Caddy",
+      "package": "caddy",
+      "summary": "Modern web server and reverse proxy with automatic HTTPS and simple Caddyfile.",
+      "weight": "light",
+      "keywords": ["web", "server", "http", "https", "proxy", "tls"],
+      "launch": null
+    },
+    {
+      "id": "mkcert",
+      "name": "mkcert",
+      "package": "mkcert",
+      "summary": "Zero-config tool for locally trusted HTTPS development certificates.",
+      "weight": "light",
+      "keywords": ["web", "https", "tls", "ssl", "certs", "local"],
+      "launch": null
+    },
+    {
+      "id": "xh",
+      "name": "xh",
+      "package": "xh",
+      "summary": "Friendly, blazing-fast Rust HTTP client compatible with HTTPie syntax.",
+      "weight": "light",
+      "keywords": ["web", "http", "api", "rest", "httpie", "curl"],
+      "launch": null
+    },
+    {
+      "id": "hurl",
+      "name": "Hurl",
+      "package": "hurl",
+      "summary": "Run and test HTTP requests and API assertions defined in plain-text files.",
+      "weight": "light",
+      "keywords": ["web", "http", "api", "test", "rest", "ci"],
+      "launch": null
+    },
+    {
+      "id": "atac",
+      "name": "ATAC",
+      "package": "atac",
+      "summary": "Feature-rich Postman-style REST/API client right in the terminal (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["web", "api", "rest", "http", "postman", "tui"],
+      "launch": null,
+      "install_script": "install-atac.sh",
+      "installed_bin": "atac"
+    },
+    {
+      "id": "cargo-nextest",
+      "name": "cargo-nextest",
+      "package": "cargo-nextest",
+      "summary": "Next-generation parallel test runner for Rust with clean output (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["rust", "cargo", "test", "runner", "fast"],
+      "launch": null,
+      "install_script": "install-cargo-nextest.sh",
+      "installed_bin": "cargo-nextest"
+    },
+    {
+      "id": "just",
+      "name": "just",
+      "package": "just",
+      "summary": "Modern command runner and project task file (`justfile`) replacing Make.",
+      "weight": "light",
+      "keywords": ["rust", "make", "tasks", "runner", "build", "cli"],
+      "launch": null
+    },
+    {
+      "id": "watchexec",
+      "name": "watchexec",
+      "package": "watchexec",
+      "summary": "Watch project files and re-run builds or tests automatically (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["watch", "reload", "rust", "build", "cli"],
+      "launch": null,
+      "install_script": "install-watchexec.sh",
+      "installed_bin": "watchexec"
+    },
+    {
+      "id": "sccache",
+      "name": "sccache",
+      "package": "sccache",
+      "summary": "Shared compilation cache for Rust, C and C++ to speed up rebuilds.",
+      "weight": "light",
+      "keywords": ["rust", "c", "c++", "cache", "compiler", "fast"],
+      "launch": null
+    },
+    {
+      "id": "hyperfine",
+      "name": "hyperfine",
+      "package": "hyperfine",
+      "summary": "Statistical command-line benchmarking tool with warmup and exports (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["benchmark", "perf", "timing", "rust", "cli"],
+      "launch": null,
+      "install_script": "install-hyperfine.sh",
+      "installed_bin": "hyperfine"
+    },
+    {
+      "id": "tokei",
+      "name": "tokei",
+      "package": "tokei",
+      "summary": "Blazing-fast lines-of-code and language statistics analyzer.",
+      "weight": "light",
+      "keywords": ["loc", "stats", "code", "metrics", "rust", "cli"],
+      "launch": null
+    },
+    {
+      "id": "clang",
+      "name": "Clang / LLVM",
+      "package": "clang",
+      "summary": "LLVM C/C++ compiler toolchain needed for bindgen, FFI and native crates.",
+      "weight": "medium",
+      "keywords": ["c", "c++", "llvm", "compiler", "rust", "ffi"],
+      "launch": null
+    },
+    {
+      "id": "lldb",
+      "name": "LLDB",
+      "package": "lldb",
+      "summary": "Modern LLVM debugger for Rust, C and C++ binaries (`rust-lldb`).",
+      "weight": "medium",
+      "keywords": ["debug", "debugger", "llvm", "rust", "c", "c++"],
+      "launch": null
+    },
+    {
+      "id": "delve",
+      "name": "Delve (dlv)",
+      "package": "delve",
+      "summary": "Official interactive debugger tailored specifically for Go programs.",
+      "weight": "light",
+      "keywords": ["go", "golang", "debug", "debugger", "dlv"],
+      "launch": null
+    },
+    {
+      "id": "goreleaser",
+      "name": "GoReleaser",
+      "package": "goreleaser",
+      "summary": "Automate cross-platform Go builds, archives, packages and releases (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["go", "golang", "release", "build", "ci", "packages"],
+      "launch": null,
+      "install_script": "install-goreleaser.sh",
+      "installed_bin": "goreleaser"
+    },
+    {
+      "id": "task",
+      "name": "Task (go-task)",
+      "package": "task",
+      "summary": "Simple YAML task runner and modern Make alternative written in Go (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["go", "task", "make", "yaml", "build", "runner"],
+      "launch": null,
+      "install_script": "install-task.sh",
+      "installed_bin": "task"
+    },
+    {
+      "id": "protobuf-compiler",
+      "name": "protoc (Protobuf)",
+      "package": "protobuf-compiler",
+      "summary": "Protocol Buffers compiler for gRPC and typed service schemas.",
+      "weight": "light",
+      "keywords": ["protobuf", "grpc", "go", "rust", "api", "schema"],
+      "launch": null
+    },
+    {
+      "id": "yazi",
+      "name": "Yazi",
+      "package": "yazi",
+      "summary": "Blazing-fast async Rust terminal file manager with previews (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["files", "file-manager", "tui", "terminal", "rust"],
+      "launch": null,
+      "install_script": "install-yazi.sh",
+      "installed_bin": "yazi"
+    },
+    {
+      "id": "git-delta",
+      "name": "delta (git-delta)",
+      "package": "git-delta",
+      "summary": "Syntax-highlighting side-by-side pager for Git diffs and grep output.",
+      "weight": "light",
+      "keywords": ["git", "diff", "pager", "syntax", "terminal"],
+      "launch": null
+    },
+    {
+      "id": "difftastic",
+      "name": "Difftastic (difft)",
+      "package": "difftastic",
+      "summary": "Structural syntax-aware diff tool understanding code ASTs (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["diff", "git", "ast", "code", "terminal"],
+      "launch": null,
+      "install_script": "install-difftastic.sh",
+      "installed_bin": "difft"
+    },
+    {
+      "id": "atuin",
+      "name": "Atuin",
+      "package": "atuin",
+      "summary": "Magical SQLite-backed searchable shell history with optional encrypted sync.",
+      "weight": "light",
+      "keywords": ["history", "shell", "search", "terminal", "sqlite"],
+      "launch": null
+    },
+    {
+      "id": "direnv",
+      "name": "direnv",
+      "package": "direnv",
+      "summary": "Automatically load and unload per-project `.envrc` environment variables.",
+      "weight": "light",
+      "keywords": ["env", "shell", "project", "dev", "terminal"],
+      "launch": null
+    },
+    {
+      "id": "tealdeer",
+      "name": "tealdeer (tldr)",
+      "package": "tealdeer",
+      "summary": "Fast Rust `tldr` client showing practical examples for Linux commands.",
+      "weight": "light",
+      "keywords": ["tldr", "docs", "man", "examples", "help", "terminal"],
+      "launch": null
+    },
+    {
+      "id": "duf",
+      "name": "duf",
+      "package": "duf",
+      "summary": "Clean, colorful modern replacement for `df` showing mounted disk usage.",
+      "weight": "light",
+      "keywords": ["disk", "df", "storage", "usage", "terminal"],
+      "launch": null
+    },
+    {
+      "id": "du-dust",
+      "name": "dust",
+      "package": "du-dust",
+      "summary": "Intuitive visual tree replacement for `du` to spot big directories fast.",
+      "weight": "light",
+      "keywords": ["disk", "du", "storage", "usage", "terminal"],
+      "launch": null
+    },
+    {
+      "id": "procs",
+      "name": "procs",
+      "package": "procs",
+      "summary": "Modern colored replacement for `ps` with tree view and keyword search.",
+      "weight": "light",
+      "keywords": ["ps", "process", "monitor", "terminal", "cli"],
+      "launch": null
+    },
+    {
+      "id": "entr",
+      "name": "entr",
+      "package": "entr",
+      "summary": "Lightweight Unix utility to run arbitrary commands when files change.",
+      "weight": "light",
+      "keywords": ["watch", "files", "reload", "unix", "terminal"],
+      "launch": null
+    },
+    {
+      "id": "mosh",
+      "name": "Mosh",
+      "package": "mosh",
+      "summary": "Mobile shell that survives Wi-Fi switches, sleep and spotty connections.",
+      "weight": "light",
+      "keywords": ["ssh", "remote", "roaming", "network", "terminal"],
+      "launch": null
+    },
+    {
+      "id": "mtr-tiny",
+      "name": "mtr",
+      "package": "mtr-tiny",
+      "summary": "Live combined `ping` and `traceroute` network path diagnostic tool.",
+      "weight": "light",
+      "keywords": ["network", "ping", "traceroute", "diagnostics", "terminal"],
+      "launch": null
+    },
+    {
+      "id": "lnav",
+      "name": "lnav",
+      "package": "lnav",
+      "summary": "Interactive log file navigator with SQL queries, filtering and timelines.",
+      "weight": "light",
+      "keywords": ["logs", "syslog", "sql", "debug", "terminal"],
+      "launch": null
+    },
+    {
+      "id": "glow",
+      "name": "Glow",
+      "package": "glow",
+      "summary": "Render Markdown READMEs and notes beautifully right inside the terminal.",
+      "weight": "light",
+      "keywords": ["markdown", "docs", "reader", "terminal", "writing"],
+      "launch": null
+    },
+    {
+      "id": "podman-compose",
+      "name": "podman-compose",
+      "package": "podman-compose",
+      "summary": "Run `compose.yaml` multi-container stacks rootlessly using Podman.",
+      "weight": "light",
+      "keywords": ["podman", "compose", "containers", "rootless", "devops"],
+      "launch": null
+    },
+    {
+      "id": "lazydocker",
+      "name": "lazydocker",
+      "package": "lazydocker",
+      "summary": "Interactive terminal UI for containers, logs, stats and images (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["docker", "podman", "containers", "tui", "devops"],
+      "launch": null,
+      "install_script": "install-lazydocker.sh",
+      "installed_bin": "lazydocker"
+    },
+    {
+      "id": "dive",
+      "name": "Dive",
+      "package": "dive",
+      "summary": "Inspect every layer of a container image to find bloat and optimize size (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["docker", "oci", "images", "layers", "containers", "devops"],
+      "launch": null,
+      "install_script": "install-dive.sh",
+      "installed_bin": "dive"
+    },
+    {
+      "id": "kubectx",
+      "name": "kubectx & kubens",
+      "package": "kubectx",
+      "summary": "Switch Kubernetes cluster contexts and namespaces instantaneously.",
+      "weight": "light",
+      "keywords": ["kubernetes", "k8s", "context", "namespace", "devops"],
+      "launch": null
+    },
+    {
+      "id": "stern",
+      "name": "Stern",
+      "package": "stern",
+      "summary": "Tail color-coded live logs across multiple Kubernetes pods & containers (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["kubernetes", "k8s", "logs", "pods", "cloud", "devops"],
+      "launch": null,
+      "install_script": "install-stern.sh",
+      "installed_bin": "stern"
+    },
+    {
+      "id": "sops",
+      "name": "SOPS",
+      "package": "sops",
+      "summary": "Encrypt YAML/JSON/ENV secrets with age or PGP cleanly in Git (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["secrets", "gitops", "encrypt", "yaml", "cloud", "devops"],
+      "launch": null,
+      "install_script": "install-sops.sh",
+      "installed_bin": "sops"
+    },
+    {
+      "id": "duckdb",
+      "name": "DuckDB",
+      "package": "duckdb",
+      "summary": "Blazing-fast in-process analytical SQL database for CSV, Parquet and JSON.",
+      "weight": "light",
+      "keywords": ["sql", "analytics", "parquet", "csv", "json", "data", "database"],
+      "launch": null
+    },
+    {
+      "id": "pgcli",
+      "name": "pgcli",
+      "package": "pgcli",
+      "summary": "PostgreSQL terminal client with smart SQL autocomplete and syntax highlighting.",
+      "weight": "light",
+      "keywords": ["postgres", "postgresql", "sql", "autocomplete", "database"],
+      "launch": null
+    },
+    {
+      "id": "mycli",
+      "name": "mycli",
+      "package": "mycli",
+      "summary": "MySQL and MariaDB terminal client with smart autocomplete and colors.",
+      "weight": "light",
+      "keywords": ["mysql", "mariadb", "sql", "autocomplete", "database"],
+      "launch": null
+    },
+    {
+      "id": "litecli",
+      "name": "litecli",
+      "package": "litecli",
+      "summary": "SQLite terminal client with table/column autocomplete and formatting.",
+      "weight": "light",
+      "keywords": ["sqlite", "sql", "autocomplete", "database"],
+      "launch": null
+    },
+    {
+      "id": "grpcurl",
+      "name": "gRPCurl",
+      "package": "grpcurl",
+      "summary": "Like `curl`, but for interacting with gRPC reflection & proto servers (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["grpc", "api", "protobuf", "rpc", "curl", "testing"],
+      "launch": null,
+      "install_script": "install-grpcurl.sh",
+      "installed_bin": "grpcurl"
+    },
+    {
+      "id": "visidata",
+      "name": "VisiData (vd)",
+      "package": "visidata",
+      "summary": "Interactive terminal multitool for exploring CSV, TSV, JSON, SQLite and Excel.",
+      "weight": "light",
+      "keywords": ["csv", "json", "spreadsheet", "data", "explorer", "tui"],
+      "launch": null
+    },
+    {
+      "id": "miller",
+      "name": "Miller (mlr)",
+      "package": "miller",
+      "summary": "Like `awk`/`sed`/`cut`/`join` for structured CSV, TSV and JSON data.",
+      "weight": "light",
+      "keywords": ["csv", "json", "tsv", "data", "awk", "cli"],
+      "launch": null
+    },
+    {
+      "id": "zathura",
+      "name": "Zathura",
+      "package": "zathura",
+      "summary": "Minimal, keyboard-driven PDF viewer with instant auto-reload for Typst/LaTeX.",
+      "weight": "light",
+      "keywords": ["pdf", "viewer", "latex", "typst", "vim", "writing"],
+      "launch": "org.pwmt.zathura"
+    },
+    {
+      "id": "esptool",
+      "name": "esptool",
+      "package": "esptool",
+      "summary": "Official Espressif ROM bootloader utility for flashing ESP32 and ESP8266.",
+      "weight": "light",
+      "keywords": ["esp32", "esp8266", "flash", "embedded", "microcontroller"],
+      "launch": null
+    },
+    {
+      "id": "dfu-util",
+      "name": "dfu-util",
+      "package": "dfu-util",
+      "summary": "USB Device Firmware Upgrade (DFU) flasher for STM32, keyboards and MCUs.",
+      "weight": "light",
+      "keywords": ["dfu", "usb", "flash", "firmware", "stm32", "embedded"],
+      "launch": null
+    },
+    {
+      "id": "stlink-tools",
+      "name": "stlink-tools",
+      "package": "stlink-tools",
+      "summary": "Open-source ST-Link V2/V3 programmer and GDB server for STM32 chips.",
+      "weight": "light",
+      "keywords": ["stm32", "stlink", "flash", "debug", "embedded"],
+      "launch": null
+    },
+    {
+      "id": "tio",
+      "name": "tio",
+      "package": "tio",
+      "summary": "Modern serial TTY terminal with auto-reconnect and clean logging.",
+      "weight": "light",
+      "keywords": ["serial", "uart", "tty", "console", "embedded"],
+      "launch": null
+    },
+    {
+      "id": "sigrok-cli",
+      "name": "sigrok-cli",
+      "package": "sigrok-cli",
+      "summary": "Command-line logic analyzer capture and protocol decoder (I2C, SPI, UART).",
+      "weight": "light",
+      "keywords": ["logic-analyzer", "i2c", "spi", "uart", "electronics", "debug"],
+      "launch": null
+    },
+    {
+      "id": "pulseview",
+      "name": "PulseView",
+      "package": "pulseview",
+      "summary": "Graphical logic analyzer & oscilloscope UI for sigrok hardware probes.",
+      "weight": "medium",
+      "keywords": ["logic-analyzer", "oscilloscope", "sigrok", "electronics", "gui"],
+      "launch": "org.sigrok.PulseView"
+    },
+    {
+      "id": "ngspice",
+      "name": "ngspice",
+      "package": "ngspice",
+      "summary": "Mixed-level analog and digital SPICE circuit simulator (integrates with KiCad).",
+      "weight": "light",
+      "keywords": ["spice", "circuit", "simulation", "analog", "electronics"],
+      "launch": null
+    },
+    {
+      "id": "iverilog",
+      "name": "Icarus Verilog",
+      "package": "iverilog",
+      "summary": "Fast Verilog HDL compiler and simulator for digital logic and FPGA design.",
+      "weight": "light",
+      "keywords": ["verilog", "fpga", "hdl", "digital", "simulation"],
+      "launch": null
+    },
+    {
+      "id": "verilator",
+      "name": "Verilator",
+      "package": "verilator",
+      "summary": "High-performance SystemVerilog/Verilog simulator and linter for SoC/FPGA work.",
+      "weight": "medium",
+      "keywords": ["verilog", "systemverilog", "fpga", "hdl", "lint", "simulation"],
+      "launch": null
+    },
+    {
+      "id": "gtkwave",
+      "name": "GTKWave",
+      "package": "gtkwave",
+      "summary": "Waveform viewer for inspecting VCD/FST digital simulation traces.",
+      "weight": "light",
+      "keywords": ["waveform", "vcd", "verilog", "fpga", "electronics", "gui"],
+      "launch": "io.github.gtkwave.GTKWave"
     }
   ]
 }

@@ -857,7 +857,7 @@ impl Screen for StudioScreen {
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         match key.code {
             KeyCode::Esc => return Outcome::Done(hayato_ui::app::exit::ESCAPE),
-            KeyCode::Tab if plain && !shift => {
+            KeyCode::Tab if plain && !shift && !self.embedded => {
                 self.mode = match self.mode {
                     StudioMode::Screen => StudioMode::Webcam,
                     StudioMode::Webcam => StudioMode::Photo,
@@ -866,7 +866,7 @@ impl Screen for StudioScreen {
                 self.sync_chrome();
                 return Outcome::Consumed;
             }
-            KeyCode::BackTab => {
+            KeyCode::BackTab if !self.embedded => {
                 self.mode = match self.mode {
                     StudioMode::Screen => StudioMode::Photo,
                     StudioMode::Webcam => StudioMode::Screen,
@@ -875,7 +875,7 @@ impl Screen for StudioScreen {
                 self.sync_chrome();
                 return Outcome::Consumed;
             }
-            KeyCode::Tab if plain && shift => {
+            KeyCode::Tab if plain && shift && !self.embedded => {
                 self.mode = match self.mode {
                     StudioMode::Screen => StudioMode::Photo,
                     StudioMode::Webcam => StudioMode::Screen,

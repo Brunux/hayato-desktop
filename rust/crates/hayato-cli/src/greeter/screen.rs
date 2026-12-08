@@ -1802,7 +1802,8 @@ impl Screen for GreeterScreen {
         let pills = self.pills_visible();
         let has_strip = self.show_power_actions;
         if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
-            let reverse = key.code == KeyCode::BackTab;
+            let reverse =
+                key.code == KeyCode::BackTab || key.modifiers.contains(KeyModifiers::SHIFT);
             self.focus = match (
                 self.focus,
                 reverse,

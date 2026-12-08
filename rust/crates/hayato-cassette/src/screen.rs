@@ -4746,7 +4746,7 @@ impl Screen for CassetteScreen {
                 return Outcome::Consumed;
             }
             KeyCode::Tab => {
-                self.cycle_pane(false);
+                self.cycle_pane(key.modifiers.contains(KeyModifiers::SHIFT));
                 return Outcome::Consumed;
             }
             KeyCode::BackTab => {
