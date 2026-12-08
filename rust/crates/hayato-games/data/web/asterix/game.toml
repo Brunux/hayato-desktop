@@ -1,0 +1,6 @@
+id = "asterix"
+title = "Asterix"
+author = "Hayato"
+description = "Cyberdeck ASCII 4-way arena collector with tiered relics, Aegis shield prisms, telegraphed sweeper/bouncer/seeker hazards, and escalating wave tiers."
+entry = "index.html"
+art = "art.svg"

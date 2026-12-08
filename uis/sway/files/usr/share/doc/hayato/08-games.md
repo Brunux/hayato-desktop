@@ -8,7 +8,7 @@ and navigates the same in its window and fullscreen. It lists two kinds of game:
   core per platform;
 - **Hayato games**: folders of HTML, CSS and JavaScript, played fullscreen in a
   **GTK + WebKitGTK** host. Ships built-in Cyberdeck ASCII Phaser 3 arcade games
-  (**Breakout**, **Pong**, **Freeway**, plus **Snake**).
+  (**Breakout**, **Pong**, **Freeway**, **Asterix**, plus **Snake**).
 
 It is a **shelf**: a rail of platforms at the top, a card per game down the left
 (the cartridge, the title, the core and the size, the path) and a **hero** on the
@@ -299,6 +299,14 @@ ASCII renderer served from `hayato-game://<id>/_shared/` (`/usr/share/hayato/gam
   and escalating traffic speed/density with guaranteed passable gaps. Supports
   `60s` / `90s` / `120s` timers and **Normal** / **Rush** traffic modes.
   Controls: **`↑`/`W`** forward, **`↓`/`S`** backward, **`P`** to pause, **`R`**
+  to restart, **`T`** for run setup, **`M`** to mute, and **`Esc`** to pause /
+  return to the library.
+- **Asterix** (`web:asterix`): 4-way Cyberdeck ASCII arena collector featuring
+  tiered relics, timed Bonus Artifacts, Aegis Shield Prisms, near-miss grazes,
+  ×5 pickup combos, and 3 telegraphed enemy archetypes (Sweepers, Bouncers,
+  Seekers) with strictly bounded entity counts and escalating wave tiers.
+  Supports **Classic** / **Blitz** pace and `3` / `1` life modes. Controls:
+  **`WASD`** or **Arrow keys** (or gamepad) to move, **`P`** to pause, **`R`**
   to restart, **`T`** for run setup, **`M`** to mute, and **`Esc`** to pause /
   return to the library.
 
