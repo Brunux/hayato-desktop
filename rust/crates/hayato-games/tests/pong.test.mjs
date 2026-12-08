@@ -161,3 +161,11 @@ test("pause and resume preserve exact resumePhase across serve, playing, and poi
   Logic.returnToTitle(state);
   assert.equal(state.phase, "title");
 });
+
+test("pong renderer uses Phaser 3.90-safe spark helper (never undefined ops.speed)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { fileURLToPath } = await import("node:url");
+  const path = fileURLToPath(new URL("../data/web/pong/game.js", import.meta.url));
+  const src = readFileSync(path, "utf8");
+  assert.equal(/\.ops\.speed\b/.test(src), false, "Phaser 3.90 ParticleEmitter has ops.speedX/speedY, not ops.speed");
+});

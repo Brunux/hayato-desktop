@@ -721,15 +721,16 @@
     }
 
     emitSparks(x, y, angleMin, angleMax, colorInt, count, keys) {
-      const n = theme.reducedMotion ? Math.min(4, count) : count;
-      const list = keys || ["fx:star", "fx:plus", "fx:cross", "fx:dot", "fx:chunk", "fx:shade"];
-      for (let i = 0; i < n; i += 1) {
-        const key = list[i % list.length];
-        this.sparkEmitter.setTexture(key);
-        this.sparkEmitter.particleTint = colorInt;
-        this.sparkEmitter.ops.angle.loadConfig({ angle: { min: angleMin, max: angleMax } });
-        this.sparkEmitter.emitParticleAt(x, y, 1);
-      }
+      HA.ascii.emitSparks(this.sparkEmitter, {
+        x,
+        y,
+        angleMin,
+        angleMax,
+        colorInt,
+        count,
+        keys: keys || ["fx:star", "fx:plus", "fx:cross", "fx:dot", "fx:chunk", "fx:shade"],
+        reducedMotion: theme.reducedMotion,
+      });
     }
 
     spawnCallout(x, y, text, colorCss, fontSize = "14px", maxLife = 720, vy = -44) {

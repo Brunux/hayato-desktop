@@ -304,6 +304,28 @@
     return specs.map(([key]) => key);
   }
 
+  function emitSparks(
+    emitter,
+    { x, y, angleMin = 0, angleMax = 360, speedMin = null, speedMax = null, colorInt = 0xffffff, count = 8, keys = null, reducedMotion = false }
+  ) {
+    if (!emitter) return;
+    const n = reducedMotion ? Math.min(4, Math.max(2, Math.floor(count / 3))) : count;
+    const list = keys || ["fx:star", "fx:plus", "fx:dot", "fx:slash", "fx:bslash"];
+    if (emitter.ops && emitter.ops.angle) {
+      emitter.ops.angle.loadConfig({ angle: { min: angleMin, max: angleMax } });
+    }
+    if (speedMin !== null && speedMax !== null && emitter.ops && emitter.ops.speedX) {
+      emitter.ops.speedX.loadConfig({ speed: { min: speedMin, max: speedMax } }, "speed");
+      if (emitter.ops.speedY) emitter.ops.speedY.active = false;
+      emitter.radial = true;
+    }
+    emitter.particleTint = colorInt;
+    for (let i = 0; i < n; i += 1) {
+      emitter.setTexture(list[i % list.length]);
+      emitter.emitParticleAt(x, y, 1);
+    }
+  }
+
   /* ── Zero-Asset Web Audio Retro Synth ─────────────────────────────────── */
 
   function createAudio() {
@@ -1021,6 +1043,7 @@
       stampGlyphRow,
       drawRoundedRect,
       bakeSparkBank,
+      emitSparks,
     }),
     createAudio,
     createInput,

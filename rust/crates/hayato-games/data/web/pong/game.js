@@ -514,7 +514,12 @@
         .setOrigin(0.5)
         .setDepth(1);
       this.p2Label = this.add
-        .text(904, 17, "[ CPU ]", { fontFamily: HA.FONT_STACK, fontSize: "9px", fontStyle: "bold", color: theme.muted.css })
+        .text(
+          904,
+          17,
+          this.state.config.mode === "2p" ? "[ P2 ]" : `[ CPU·${this.state.config.difficulty.slice(0, 3).toUpperCase()} ]`,
+          { fontFamily: HA.FONT_STACK, fontSize: "9px", fontStyle: "bold", color: theme.muted.css }
+        )
         .setOrigin(0.5)
         .setDepth(1);
 
@@ -637,16 +642,18 @@
     }
 
     emitConeSparks(x, y, angleMin, angleMax, speedMin, speedMax, colorInt, count, keys) {
-      const n = theme.reducedMotion ? Math.min(4, Math.max(2, Math.floor(count / 3))) : count;
-      const list = keys || ["fx:star", "fx:plus", "fx:dot", "fx:slash", "fx:bslash"];
-      for (let i = 0; i < n; i += 1) {
-        const key = list[i % list.length];
-        this.sparkEmitter.setTexture(key);
-        this.sparkEmitter.particleTint = colorInt;
-        this.sparkEmitter.ops.angle.loadConfig({ angle: { min: angleMin, max: angleMax } });
-        this.sparkEmitter.ops.speed.loadConfig({ speed: { min: speedMin, max: speedMax } });
-        this.sparkEmitter.emitParticleAt(x, y, 1);
-      }
+      HA.ascii.emitSparks(this.sparkEmitter, {
+        x,
+        y,
+        angleMin,
+        angleMax,
+        speedMin,
+        speedMax,
+        colorInt,
+        count,
+        keys,
+        reducedMotion: theme.reducedMotion,
+      });
     }
 
     spawnCallout(x, y, text, colorCss, fontSize = "14px", maxLife = 680) {
