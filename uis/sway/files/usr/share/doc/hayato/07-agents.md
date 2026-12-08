@@ -54,6 +54,9 @@ keep the base prompt compact), bounded workspace ops (`read_file`,
 where **Deny** is selected by default), read-only public internet tools
 (`web_search` via DuckDuckGo/Wikipedia and `web_fetch` for `http://`/`https://`
 plain-text extraction, blocking loopback/LAN/private IPs and cancelable with `Esc`),
+and intent-routed zero-idle-cost desktop/productivity tools (`calc_eval`,
+`now_time`, `audio_control`, `media_control`, `display_control`, `notes_tool`,
+`reminders_tool`, `clipboard_write`, `open_url`, `net_status`),
 built-in voice dictation (`Ctrl+D`
 records via PipeWire + Whisper directly into the composer), live `tok/s` &
 context gauge, model picker & downloader (`Ctrl+M`), tools drawer (`Ctrl+T`),

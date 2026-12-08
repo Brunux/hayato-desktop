@@ -27,6 +27,11 @@ use serde_json::{Map, Value, json};
 use crate::mcp::Desk;
 use crate::version;
 
+use super::extra_tools::{
+    EXTRA_KEYWORD_GROUPS, all_extra_schemas, classify_extra, extra_catalog_entries,
+    extra_tool_schema, format_extra_preview, try_execute_extra,
+};
+
 const MAX_READ_BYTES: usize = 16 * 1024;
 const MAX_READ_LINES: usize = 200;
 const MAX_LIST_ENTRIES: usize = 100;
@@ -172,6 +177,7 @@ pub fn catalog() -> Vec<ToolCatalogEntry> {
             description: "Fetch a public http/https URL as plain text (blocks LAN/loopback)".into(),
         },
     ]);
+    entries.extend(extra_catalog_entries());
     entries
 }
 
@@ -193,6 +199,9 @@ pub fn mcp_tier_counts() -> (usize, usize, usize) {
 
 /// Lookup `(origin, tier)` for a tool name.
 pub fn classify(name: &str) -> Option<(ToolOrigin, ToolTier)> {
+    if let Some(found) = classify_extra(name) {
+        return Some(found);
+    }
     match name {
         "read_file" | "list_dir" | "grep_files" => Some((ToolOrigin::Local, ToolTier::Read)),
         "shell_exec" | "write_file" => Some((ToolOrigin::Local, ToolTier::Confirm)),
@@ -209,58 +218,80 @@ pub fn classify(name: &str) -> Option<(ToolOrigin, ToolTier)> {
     }
 }
 
+/// Keyword-to-MCP-tool routing table verified against `hayato_mcp::manifest::TOOLS`.
+const MCP_KEYWORD_GROUPS: &[(&[&str], &[&str])] = &[
+    (
+        &["screenshot", "screen", "capture", "image", "look", "see"],
+        &["desktop_screenshot"],
+    ),
+    (
+        &[
+            "window",
+            "workspace",
+            "sway",
+            "focus",
+            "layout",
+            "open",
+            "view",
+        ],
+        &["desktop_windows", "view_open"],
+    ),
+    (
+        &[
+            "theme",
+            "palette",
+            "color",
+            "colour",
+            "wallpaper",
+            "dark",
+            "light",
+        ],
+        &["theme_current", "theme_set"],
+    ),
+    (&["clipboard", "paste", "copy", "clip"], &["clipboard_read"]),
+    (
+        &[
+            "package", "apt", "dpkg", "install", "software", "check", "health", "audit", "report",
+        ],
+        &["packages_installed", "system_report"],
+    ),
+    (
+        &["task", "background", "stop", "running", "attach"],
+        &["task_list", "task_open", "task_stop"],
+    ),
+    (&["menu", "launcher", "settings"], &["menu_open"]),
+    (
+        &[
+            "power",
+            "reboot",
+            "shutdown",
+            "suspend",
+            "hibernate",
+            "lock",
+            "logout",
+        ],
+        &["power_propose"],
+    ),
+    (
+        &["format", "disk", "usb", "sd", "swap", "installer", "emmc"],
+        &["format_propose", "swap_propose", "install_propose"],
+    ),
+];
+
 /// Build a lean, intent-routed OpenAI-compatible `tools` JSON array for
 /// `/v1/chat/completions`.
 ///
-/// Sending all 23 schemas unconditionally costs ~1,800 tokens (almost half of a
-/// 4k local context window). Instead we always include the 8 core tools (~400
-/// tokens: `desktop_status`, `theme_set`, `notify_send`, plus the 5 local
-/// workspace ops) and dynamically attach only the matching `hayato-mcp` tools
-/// when the user's latest prompt mentions relevant keywords.
+/// Sending every schema unconditionally wastes a large chunk of a 4k local
+/// context window. Instead we keep the empty-prompt base lean (`desktop_status`,
+/// `theme_set`, `notify_send`, plus the 5 workspace ops) and dynamically attach
+/// `web_search`/`web_fetch`, matching `hayato-mcp` tools, and matching compact
+/// desktop/productivity tools (`calc_eval`, `now_time`, `audio_control`, etc.)
+/// only when the user's latest prompt mentions relevant keywords.
 pub fn openai_tools_for_prompt(prompt: &str) -> Vec<Value> {
     let lower = prompt.to_ascii_lowercase();
     let mut selected_mcp: Vec<&'static str> = vec!["desktop_status", "theme_set", "notify_send"];
 
-    let keyword_groups: &[(&[&str], &[&str])] = &[
-        (
-            &["screenshot", "screen", "capture", "image", "look", "see"],
-            &["screenshot"],
-        ),
-        (
-            &["window", "workspace", "sway", "focus", "layout", "open"],
-            &["windows_list", "open_path"],
-        ),
-        (&["clipboard", "paste", "copy", "clip"], &["clipboard_read"]),
-        (
-            &[
-                "package", "apt", "dpkg", "install", "software", "check", "health", "audit",
-            ],
-            &["packages_list", "system_check"],
-        ),
-        (
-            &["task", "background", "stop", "running", "attach"],
-            &["tasks_list", "task_stop", "task_attach"],
-        ),
-        (&["menu", "launcher", "settings"], &["menu_open"]),
-        (
-            &[
-                "power",
-                "reboot",
-                "shutdown",
-                "suspend",
-                "hibernate",
-                "lock",
-                "logout",
-            ],
-            &["propose_power"],
-        ),
-        (
-            &["format", "disk", "usb", "sd", "swap", "installer", "emmc"],
-            &["propose_format", "propose_swap", "propose_installer"],
-        ),
-    ];
-
-    for (keywords, tool_names) in keyword_groups {
+    for (keywords, tool_names) in MCP_KEYWORD_GROUPS {
         if keywords.iter().any(|kw| lower.contains(kw)) {
             for &name in *tool_names {
                 if !selected_mcp.contains(&name) {
@@ -289,6 +320,21 @@ pub fn openai_tools_for_prompt(prompt: &str) -> Vec<Value> {
     tools.extend(local_tools_json());
     if !prompt.trim().is_empty() {
         tools.extend(web_tools_json());
+        let mut selected_extra: Vec<&'static str> = Vec::new();
+        for (keywords, tool_names) in EXTRA_KEYWORD_GROUPS {
+            if keywords.iter().any(|kw| lower.contains(kw)) {
+                for &name in *tool_names {
+                    if !selected_extra.contains(&name) {
+                        selected_extra.push(name);
+                    }
+                }
+            }
+        }
+        for name in selected_extra {
+            if let Some(schema) = extra_tool_schema(name) {
+                tools.push(schema);
+            }
+        }
     }
     tools
 }
@@ -299,7 +345,7 @@ pub fn estimate_base_tokens(system_prompt: &str, tools: &[Value]) -> u32 {
     ((system_prompt.len() + tools_chars) / 4).max(64) as u32
 }
 
-/// Build the full OpenAI-compatible `tools` JSON array (all MCP + local + web ops).
+/// Build the full OpenAI-compatible `tools` JSON array (all MCP + local + web + extra ops).
 pub fn openai_tools_json() -> Vec<Value> {
     let mut tools = Vec::new();
     for spec in manifest::TOOLS {
@@ -319,6 +365,7 @@ pub fn openai_tools_json() -> Vec<Value> {
     }
     tools.extend(local_tools_json());
     tools.extend(web_tools_json());
+    tools.extend(all_extra_schemas());
     tools
 }
 
@@ -467,6 +514,9 @@ pub fn is_destructive_call(name: &str, args: &Value) -> bool {
 
 /// One-line human summary of a tool's arguments for inline cards & approval gates.
 pub fn format_args_preview(name: &str, args: &Value) -> String {
+    if let Some(preview) = format_extra_preview(name, args) {
+        return preview;
+    }
     match name {
         "shell_exec" => args
             .get("command")
@@ -623,6 +673,10 @@ pub fn execute_tool(call: &ParsedToolCall, cwd: &Path, abort: &Arc<AtomicBool>) 
             retryable_schema_error: true,
         };
     };
+
+    if let Some(res) = try_execute_extra(call, start) {
+        return res;
+    }
 
     match origin {
         ToolOrigin::Mcp => execute_mcp_tool(call, start),
@@ -1120,7 +1174,7 @@ fn run_shell_bounded(
     }
 }
 
-fn first_line(text: &str, max_chars: usize) -> String {
+pub(super) fn first_line(text: &str, max_chars: usize) -> String {
     let line = text
         .lines()
         .map(str::trim)
@@ -1983,5 +2037,47 @@ mod tests {
         assert_eq!(hits[0].title, "Ratatui & Docs");
         assert_eq!(hits[0].url, "https://docs.rs/ratatui");
         assert_eq!(hits[0].snippet, "Build rich terminal UIs in Rust.");
+    }
+
+    #[test]
+    fn mcp_keyword_groups_only_reference_real_manifest_tools() {
+        for (_, names) in MCP_KEYWORD_GROUPS {
+            for &name in *names {
+                assert!(
+                    manifest::find(name).is_some(),
+                    "MCP keyword router references unknown tool `{name}`"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn intent_routing_attaches_only_matching_extra_tools_with_zero_idle_overhead() {
+        let idle = openai_tools_for_prompt("");
+        assert!(
+            !idle.iter().any(|t| t["function"]["name"] == "calc_eval"),
+            "idle prompt should not attach extra tools"
+        );
+        let math = openai_tools_for_prompt("what is 18% of 349?");
+        assert!(math.iter().any(|t| t["function"]["name"] == "calc_eval"));
+        assert!(
+            !math
+                .iter()
+                .any(|t| t["function"]["name"] == "audio_control")
+        );
+
+        let audio = openai_tools_for_prompt("mute my speakers");
+        assert!(
+            audio
+                .iter()
+                .any(|t| t["function"]["name"] == "audio_control")
+        );
+        assert!(!audio.iter().any(|t| t["function"]["name"] == "notes_tool"));
+
+        let win = openai_tools_for_prompt("list open sway windows");
+        assert!(
+            win.iter()
+                .any(|t| t["function"]["name"] == "desktop_windows")
+        );
     }
 }

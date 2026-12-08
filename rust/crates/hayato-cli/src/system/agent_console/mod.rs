@@ -5,6 +5,7 @@
 //! with in-process `hayato-mcp` desktop tools and gated local workspace ops.
 
 pub mod engine;
+pub mod extra_tools;
 pub mod tools;
 
 use std::cell::{Cell, RefCell};

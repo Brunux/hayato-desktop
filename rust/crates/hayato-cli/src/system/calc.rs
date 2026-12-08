@@ -36,6 +36,11 @@ const MAX_HISTORY: usize = 50;
 /// The programs the calculator needs.
 pub const NEEDED: &[&str] = &["wl-copy"];
 
+/// Evaluate a mathematical expression using Hayato's Pratt parser.
+pub(crate) fn evaluate_expr(expr: &str) -> Result<String, String> {
+    CalcScreen::evaluate(expr)
+}
+
 /// The calculator state.
 pub struct CalcScreen {
     input: Input,
