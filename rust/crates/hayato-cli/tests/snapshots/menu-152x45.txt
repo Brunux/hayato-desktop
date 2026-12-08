@@ -1,4 +1,4 @@
-Hayato · Menu                                                                                                                                  16 tools
+Hayato · Menu                                                                                                                                  17 tools
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ╭ Commands ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │  Type a tool, a setting, an app or a question                                                                                                       │
@@ -9,6 +9,7 @@ Hayato · Menu                                                                  
 │ ▍   Terminal  a shell                                                                                                                        work   │
 │     Browser  the web                                                                                                                         work   │
 │     Files  folders, search, drives                                                                                                           work   │
+│     Filer  folders, drag and drop, trash, devices                                                                                            work   │
 │     Notes  notes, ink, sign a PDF                                                                                                            work   │
 │  Capture & Share  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────   │
 │     Capture  shot, record, camera, scan, colour                                                                                           capture   │
@@ -27,7 +28,6 @@ Hayato · Menu                                                                  
 │  Session  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────   │
 │   ⏻  Power  lock, sleep, log out, shut down                                                                                                session   │
 │     All tools ›  every tool, by group                                                                                                               │
-│                                                                                                                                                      │
 │                                                                                                                                                      │
 │                                                                                                                                                      │
 │                                                                                                                                                      │

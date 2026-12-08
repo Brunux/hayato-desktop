@@ -85,8 +85,9 @@ const MAX_TOOL_RETRIES: u8 = 2;
 
 const SYSTEM_PROMPT: &str = "\
 You are Hayato's local on-device desktop assistant running inside the Quake console. \
-Be concise, accurate, and direct. You have access to Hayato desktop MCP tools (read/act/propose) \
-and workspace tools (read_file, list_dir, grep_files, shell_exec, write_file). \
+Be concise, accurate, and direct. You have access to Hayato desktop MCP tools (read/act/propose), \
+workspace tools (read_file, list_dir, grep_files, shell_exec, write_file), \
+and public internet tools (web_search, web_fetch). \
 Use tools when needed to answer with real facts instead of guessing.";
 
 /// Focus inside `Phase::Ready`.
@@ -1318,10 +1319,10 @@ impl AgentConsoleScreen {
                     ""
                 };
                 Row::new(&e.name)
-                    .glyph(if e.origin == ToolOrigin::Mcp {
-                        Glyph::Gear
-                    } else {
-                        Glyph::Terminal
+                    .glyph(match e.origin {
+                        ToolOrigin::Mcp => Glyph::Gear,
+                        ToolOrigin::Web => Glyph::Globe,
+                        ToolOrigin::Local => Glyph::Terminal,
                     })
                     .detail(format!(
                         "[{} · {}{}] {}",

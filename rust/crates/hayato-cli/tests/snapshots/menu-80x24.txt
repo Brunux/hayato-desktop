@@ -1,12 +1,12 @@
-Hayato · Menu                                                          16 tools
+Hayato · Menu                                                          17 tools
 ────────────────────────────────────────────────────────────────────────────────
 ╭ Commands ────────────────────────────────────────────────────────────────────╮
 │  Type a tool, a setting, an app or a question                               │
 │                                                                              │
-│  recent  Tip: type anything. Tools, settings, apps, or ask a question.       │
 │  work    ▍   Terminal  a shell                                              │
 │              Browser  the web                                               │
 │              Files  folders, search, drives                                 │
+│              Filer  folders, drag and drop, trash, devices                  │
 │              Notes  notes, ink, sign a PDF                                  │
 │  capture     Capture  shot, record, camera, scan, colour                    │
 │              Share  send, receive, phone, QR                                │

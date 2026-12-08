@@ -747,11 +747,13 @@ mod tests {
         let root_keys: Vec<&str> = table::ROOT.iter().map(|i| i.key).collect();
         assert_eq!(
             root_keys.len(),
-            16,
-            "curated root must stay <= 16 fixed rows (R21)"
+            17,
+            "curated root must stay <= 17 fixed rows (R21)"
         );
         assert!(root_keys.contains(&"terminal"));
         assert!(root_keys.contains(&"browser"));
+        assert!(root_keys.contains(&"files"));
+        assert!(root_keys.contains(&"files-window"));
         assert!(root_keys.contains(&"capture"));
         assert!(root_keys.contains(&"share"));
         assert!(root_keys.contains(&"cassette"));

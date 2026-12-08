@@ -181,11 +181,12 @@ const fn item(
 
 use Group::{Ai, Capture, Play, Session, System, Utilities, Work};
 
-/// The curated 16-row `Alt+Space` root menu (R21).
+/// The curated 17-row `Alt+Space` root menu (R21).
 ///
-/// Fits 80×24 normal density without scrolling (16 fixed rows + 1 adaptive
-/// Recent/tip slot). Every other tool lives in [`PALETTE_EXTRA`] (`All tools`)
-/// and is searchable from `Alt+Space` via R20.
+/// Fits 80×24 normal density without scrolling (all 17 fixed rows fit in the
+/// compact gutter layout; wider grids also show section headings and up to 5
+/// adaptive Recent/tip rows). Every other tool lives in [`PALETTE_EXTRA`]
+/// (`All tools`) and is searchable from `Alt+Space` via R20.
 pub const ROOT: &[MenuItem] = &[
     // ── Work ───────────────────────────────────────────────────────────────
     item(
@@ -214,6 +215,17 @@ pub const ROOT: &[MenuItem] = &[
         Glyph::Folder,
         Work,
         session("hayato-files"),
+    ),
+    item(
+        "files-window",
+        tools::name(ToolId::Filer),
+        "folders, drag and drop, trash, devices",
+        Glyph::Window,
+        Work,
+        Action::Run {
+            program: Program::System("hayato-filer"),
+            args: &[Arg::Home],
+        },
     ),
     item(
         "notes",
@@ -399,20 +411,9 @@ pub const POWER: &[MenuItem] = &[
     ),
 ];
 
-/// Every tool outside the 16-row curated root, exposed in `All tools`
+/// Every tool outside the 17-row curated root, exposed in `All tools`
 /// (`hayato menu all` / `menu palette`) and searchable from `Alt+Space` (R20/R21).
 pub const PALETTE_EXTRA: &[MenuItem] = &[
-    item(
-        "files-window",
-        tools::name(ToolId::Filer),
-        "folders, drag and drop, trash, devices",
-        Glyph::Window,
-        Work,
-        Action::Run {
-            program: Program::System("hayato-filer"),
-            args: &[Arg::Home],
-        },
-    ),
     item(
         "grep",
         "Search inside files",

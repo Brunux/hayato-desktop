@@ -13,6 +13,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -32,6 +33,10 @@ const MAX_LIST_ENTRIES: usize = 100;
 const MAX_GREP_MATCHES: usize = 40;
 const MAX_SHELL_BYTES: usize = 16 * 1024;
 const SHELL_TIMEOUT: Duration = Duration::from_secs(30);
+const MAX_WEB_DOWNLOAD_BYTES: usize = 256 * 1024;
+const MAX_WEB_OUTPUT_CHARS: usize = 8 * 1024;
+const WEB_TIMEOUT: Duration = Duration::from_secs(15);
+const WEB_USER_AGENT: &str = "Hayato-Agent/1.0 (+https://github.com/Brunux/Hayato)";
 
 /// Permission tier shown on tool cards and in the Tools drawer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,6 +67,7 @@ impl ToolTier {
 pub enum ToolOrigin {
     Mcp,
     Local,
+    Web,
 }
 
 impl ToolOrigin {
@@ -69,6 +75,7 @@ impl ToolOrigin {
         match self {
             Self::Mcp => "mcp",
             Self::Local => "local",
+            Self::Web => "web",
         }
     }
 }
@@ -152,6 +159,18 @@ pub fn catalog() -> Vec<ToolCatalogEntry> {
             description: "Write text to a file in the workspace (requires explicit approval)"
                 .into(),
         },
+        ToolCatalogEntry {
+            name: "web_search".into(),
+            tier: ToolTier::Read,
+            origin: ToolOrigin::Web,
+            description: "Search the public web for up-to-date facts, docs, and URLs".into(),
+        },
+        ToolCatalogEntry {
+            name: "web_fetch".into(),
+            tier: ToolTier::Read,
+            origin: ToolOrigin::Web,
+            description: "Fetch a public http/https URL as plain text (blocks LAN/loopback)".into(),
+        },
     ]);
     entries
 }
@@ -177,6 +196,7 @@ pub fn classify(name: &str) -> Option<(ToolOrigin, ToolTier)> {
     match name {
         "read_file" | "list_dir" | "grep_files" => Some((ToolOrigin::Local, ToolTier::Read)),
         "shell_exec" | "write_file" => Some((ToolOrigin::Local, ToolTier::Confirm)),
+        "web_search" | "web_fetch" => Some((ToolOrigin::Web, ToolTier::Read)),
         _ => manifest::find(name).and_then(|spec| {
             let tier = match spec.tier {
                 Tier::Read => ToolTier::Read,
@@ -267,6 +287,9 @@ pub fn openai_tools_for_prompt(prompt: &str) -> Vec<Value> {
         }));
     }
     tools.extend(local_tools_json());
+    if !prompt.trim().is_empty() {
+        tools.extend(web_tools_json());
+    }
     tools
 }
 
@@ -276,7 +299,7 @@ pub fn estimate_base_tokens(system_prompt: &str, tools: &[Value]) -> u32 {
     ((system_prompt.len() + tools_chars) / 4).max(64) as u32
 }
 
-/// Build the full OpenAI-compatible `tools` JSON array (all MCP + local ops).
+/// Build the full OpenAI-compatible `tools` JSON array (all MCP + local + web ops).
 pub fn openai_tools_json() -> Vec<Value> {
     let mut tools = Vec::new();
     for spec in manifest::TOOLS {
@@ -295,6 +318,7 @@ pub fn openai_tools_json() -> Vec<Value> {
         }));
     }
     tools.extend(local_tools_json());
+    tools.extend(web_tools_json());
     tools
 }
 
@@ -380,6 +404,43 @@ fn local_tools_json() -> Vec<Value> {
     tools
 }
 
+fn web_tools_json() -> Vec<Value> {
+    vec![
+        json!({
+            "type": "function",
+            "function": {
+                "name": "web_search",
+                "description": "Search the public web for facts, docs, and URLs.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string" },
+                        "max_results": { "type": "integer" }
+                    },
+                    "required": ["query"],
+                    "additionalProperties": false
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "web_fetch",
+                "description": "Fetch a public http/https URL as plain text.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "url": { "type": "string" },
+                        "max_chars": { "type": "integer" }
+                    },
+                    "required": ["url"],
+                    "additionalProperties": false
+                }
+            }
+        }),
+    ]
+}
+
 /// Heuristic for highlighting destructive local commands in `ColorRole::Danger`.
 pub fn is_destructive_call(name: &str, args: &Value) -> bool {
     if name == "write_file" {
@@ -431,6 +492,16 @@ pub fn format_args_preview(name: &str, args: &Value) -> String {
                 .unwrap_or(0);
             format!("path=\"{path}\" ({bytes} bytes)")
         }
+        "web_search" => args
+            .get("query")
+            .and_then(Value::as_str)
+            .map(|q| format!("query=\"{q}\""))
+            .unwrap_or_else(|| args.to_string()),
+        "web_fetch" => args
+            .get("url")
+            .and_then(Value::as_str)
+            .map(|u| format!("url=\"{u}\""))
+            .unwrap_or_else(|| args.to_string()),
         _ => {
             if let Some(obj) = args.as_object() {
                 if obj.is_empty() {
@@ -556,6 +627,7 @@ pub fn execute_tool(call: &ParsedToolCall, cwd: &Path, abort: &Arc<AtomicBool>) 
     match origin {
         ToolOrigin::Mcp => execute_mcp_tool(call, start),
         ToolOrigin::Local => execute_local_tool(call, cwd, abort, start),
+        ToolOrigin::Web => execute_web_tool(call, abort, start),
     }
 }
 
@@ -1063,6 +1135,740 @@ fn first_line(text: &str, max_chars: usize) -> String {
     }
 }
 
+fn execute_web_tool(
+    call: &ParsedToolCall,
+    abort: &Arc<AtomicBool>,
+    start: Instant,
+) -> ToolExecResult {
+    let args = call.arguments.as_object();
+    let elapsed = || start.elapsed().as_millis() as u64;
+
+    match call.name.as_str() {
+        "web_search" => {
+            let Some(query) = args
+                .and_then(|m| m.get("query"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                return ToolExecResult {
+                    ok: false,
+                    summary: "missing required `query`".into(),
+                    output: "web_search requires a non-empty `query` (string).".into(),
+                    elapsed_ms: elapsed(),
+                    retryable_schema_error: true,
+                };
+            };
+            let max_results = args
+                .and_then(|m| m.get("max_results"))
+                .and_then(Value::as_u64)
+                .unwrap_or(5)
+                .clamp(1, 8) as usize;
+
+            run_web_search(query, max_results, abort, start)
+        }
+        "web_fetch" => {
+            let Some(url) = args
+                .and_then(|m| m.get("url"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                return ToolExecResult {
+                    ok: false,
+                    summary: "missing required `url`".into(),
+                    output: "web_fetch requires a non-empty `url` (string).".into(),
+                    elapsed_ms: elapsed(),
+                    retryable_schema_error: true,
+                };
+            };
+            let max_chars = args
+                .and_then(|m| m.get("max_chars"))
+                .and_then(Value::as_u64)
+                .unwrap_or(6000)
+                .clamp(500, 12_000) as usize;
+
+            run_web_fetch(url, max_chars, abort, start)
+        }
+        other => ToolExecResult {
+            ok: false,
+            summary: format!("unknown web tool `{other}`"),
+            output: format!("Unknown web tool `{other}`."),
+            elapsed_ms: elapsed(),
+            retryable_schema_error: true,
+        },
+    }
+}
+
+/// Validate that `raw` is a public `http://` or `https://` URL (syntactic SSRF guard).
+pub fn validate_public_http_url(raw: &str) -> Result<(String, u16), String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("URL must not be empty or contain whitespace/control characters".into());
+    }
+    let (default_port, rest) = if let Some(r) = trimmed.strip_prefix("https://") {
+        (443u16, r)
+    } else if let Some(r) = trimmed.strip_prefix("http://") {
+        (80u16, r)
+    } else {
+        return Err("only http:// and https:// URLs are allowed".into());
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() {
+        return Err("URL is missing a host".into());
+    }
+    let host_port = authority.rsplit('@').next().unwrap_or(authority);
+    let (host, port) = if let Some(after_open) = host_port.strip_prefix('[') {
+        let Some((ipv6, tail)) = after_open.split_once(']') else {
+            return Err("malformed IPv6 host in URL".into());
+        };
+        let port = if let Some(p) = tail.strip_prefix(':') {
+            p.parse::<u16>()
+                .map_err(|_| "invalid port number in URL".to_string())?
+        } else if tail.is_empty() {
+            default_port
+        } else {
+            return Err("unexpected characters after IPv6 host".into());
+        };
+        (ipv6.to_ascii_lowercase(), port)
+    } else if let Some((h, p)) = host_port.rsplit_once(':') {
+        let port = p
+            .parse::<u16>()
+            .map_err(|_| "invalid port number in URL".to_string())?;
+        (h.to_ascii_lowercase(), port)
+    } else {
+        (host_port.to_ascii_lowercase(), default_port)
+    };
+
+    if host.is_empty() {
+        return Err("URL is missing a host".into());
+    }
+    if host == "localhost"
+        || host.ends_with(".localhost")
+        || host.ends_with(".local")
+        || host.ends_with(".internal")
+        || host.ends_with(".home.arpa")
+    {
+        return Err(format!("refused local/private host `{host}`"));
+    }
+    if let Ok(ip) = host.parse::<IpAddr>()
+        && !is_public_ip(ip)
+    {
+        return Err(format!("refused non-public IP `{ip}`"));
+    }
+    Ok((host, port))
+}
+
+fn is_public_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => is_public_ipv4(v4),
+        IpAddr::V6(v6) => is_public_ipv6(v6),
+    }
+}
+
+fn is_public_ipv4(v4: Ipv4Addr) -> bool {
+    let o = v4.octets();
+    let cgnat = o[0] == 100 && (64..=127).contains(&o[1]);
+    !v4.is_loopback()
+        && !v4.is_private()
+        && !v4.is_link_local()
+        && !v4.is_unspecified()
+        && !v4.is_broadcast()
+        && !v4.is_multicast()
+        && !v4.is_documentation()
+        && o[0] != 0
+        && !cgnat
+}
+
+fn is_public_ipv6(v6: Ipv6Addr) -> bool {
+    if let Some(mapped) = v6.to_ipv4_mapped() {
+        return is_public_ipv4(mapped);
+    }
+    let seg0 = v6.segments()[0];
+    let unique_local = (seg0 & 0xfe00) == 0xfc00;
+    let link_local = (seg0 & 0xffc0) == 0xfe80;
+    !v6.is_loopback() && !v6.is_unspecified() && !v6.is_multicast() && !unique_local && !link_local
+}
+
+fn verify_dns_public(host: &str, port: u16) -> Result<(), String> {
+    let addrs = (host, port)
+        .to_socket_addrs()
+        .map_err(|e| format!("DNS lookup failed for `{host}`: {e}"))?;
+    let mut saw_any = false;
+    for addr in addrs {
+        saw_any = true;
+        if !is_public_ip(addr.ip()) {
+            return Err(format!(
+                "refused `{host}` (resolves to non-public IP {})",
+                addr.ip()
+            ));
+        }
+    }
+    if !saw_any {
+        return Err(format!("DNS returned no addresses for `{host}`"));
+    }
+    Ok(())
+}
+
+fn url_encode(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len() * 2);
+    for b in raw.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char);
+            }
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+fn url_decode(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b'%' if i + 2 < bytes.len() => {
+                let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
+                if let Ok(v) = u8::from_str_radix(hex, 16) {
+                    out.push(v);
+                    i += 3;
+                    continue;
+                }
+                out.push(b'%');
+                i += 1;
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn run_curl_bounded(args: &[&str], abort: &Arc<AtomicBool>) -> Result<String, String> {
+    let mut cmd = Command::new("curl");
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("failed to run curl: {e}"))?;
+    let pid = child.id() as libc::pid_t;
+    let mut stdout = child.stdout.take();
+    let mut stderr = child.stderr.take();
+
+    let h_out = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(ref mut r) = stdout {
+            let _ = r.take(MAX_WEB_DOWNLOAD_BYTES as u64).read_to_end(&mut buf);
+        }
+        String::from_utf8_lossy(&buf).into_owned()
+    });
+    let h_err = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(ref mut r) = stderr {
+            let _ = r.take(4096).read_to_end(&mut buf);
+        }
+        String::from_utf8_lossy(&buf).into_owned()
+    });
+
+    let deadline = Instant::now() + WEB_TIMEOUT;
+    let status = loop {
+        if abort.load(Ordering::Relaxed) {
+            unsafe {
+                libc::kill(-pid, libc::SIGKILL);
+            }
+            let _ = child.wait();
+            let _ = h_out.join();
+            let _ = h_err.join();
+            return Err("cancelled by user".into());
+        }
+        if Instant::now() >= deadline {
+            unsafe {
+                libc::kill(-pid, libc::SIGKILL);
+            }
+            let _ = child.wait();
+            let _ = h_out.join();
+            let _ = h_err.join();
+            return Err("timed out after 15 s".into());
+        }
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => std::thread::sleep(Duration::from_millis(30)),
+            Err(e) => return Err(format!("wait failed: {e}")),
+        }
+    };
+
+    let out_s = h_out.join().unwrap_or_default();
+    let err_s = h_err.join().unwrap_or_default();
+    if !status.success() {
+        let detail = err_s.trim();
+        return Err(if detail.is_empty() {
+            format!("curl exited with status {}", status.code().unwrap_or(-1))
+        } else {
+            detail.to_string()
+        });
+    }
+    Ok(out_s)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SearchHit {
+    title: String,
+    url: String,
+    snippet: String,
+}
+
+fn run_web_search(
+    query: &str,
+    max_results: usize,
+    abort: &Arc<AtomicBool>,
+    start: Instant,
+) -> ToolExecResult {
+    let elapsed = || start.elapsed().as_millis() as u64;
+    let encoded = url_encode(query);
+    let ddg_url = format!("https://html.duckduckgo.com/html/?q={encoded}");
+    let args = [
+        "-sS",
+        "-L",
+        "--max-redirs",
+        "3",
+        "--max-time",
+        "12",
+        "--proto",
+        "=https",
+        "--proto-redir",
+        "=https",
+        "-A",
+        WEB_USER_AGENT,
+        ddg_url.as_str(),
+    ];
+
+    let mut hits = match run_curl_bounded(&args, abort) {
+        Ok(html) => parse_ddg_html_results(&html, max_results),
+        Err(err) => {
+            if abort.load(Ordering::Relaxed) {
+                return ToolExecResult {
+                    ok: false,
+                    summary: "cancelled by user".into(),
+                    output: "[cancelled by user]".into(),
+                    elapsed_ms: elapsed(),
+                    retryable_schema_error: false,
+                };
+            }
+            return ToolExecResult {
+                ok: false,
+                summary: first_line(&err, 96),
+                output: format!("web_search failed: {err}"),
+                elapsed_ms: elapsed(),
+                retryable_schema_error: false,
+            };
+        }
+    };
+
+    let mut source = "DuckDuckGo";
+    if hits.is_empty() && !abort.load(Ordering::Relaxed) {
+        let wiki_url = format!(
+            "https://en.wikipedia.org/w/api.php?action=opensearch&limit={max_results}&namespace=0&format=json&search={encoded}"
+        );
+        let wiki_args = [
+            "-sS",
+            "--max-time",
+            "10",
+            "--proto",
+            "=https",
+            "-A",
+            WEB_USER_AGENT,
+            wiki_url.as_str(),
+        ];
+        if let Ok(json_text) = run_curl_bounded(&wiki_args, abort) {
+            hits = parse_wikipedia_opensearch(&json_text, max_results);
+            if !hits.is_empty() {
+                source = "Wikipedia";
+            }
+        }
+    }
+
+    if hits.is_empty() {
+        return ToolExecResult {
+            ok: true,
+            summary: format!("0 results for \"{query}\""),
+            output: format!(
+                "No web search results returned for \"{query}\" (network may be offline or search provider returned no matches)."
+            ),
+            elapsed_ms: elapsed(),
+            retryable_schema_error: false,
+        };
+    }
+
+    let mut out = format!("Web search results ({source}) for \"{query}\":\n\n");
+    for (i, hit) in hits.iter().enumerate() {
+        out.push_str(&format!("{}. {}\n   {}\n", i + 1, hit.title, hit.url));
+        if !hit.snippet.is_empty() {
+            out.push_str(&format!("   {}\n", hit.snippet));
+        }
+        out.push('\n');
+    }
+    let out = truncate_chars(&out, MAX_WEB_OUTPUT_CHARS);
+    ToolExecResult {
+        ok: true,
+        summary: format!("{} result(s) via {source}", hits.len()),
+        output: out,
+        elapsed_ms: elapsed(),
+        retryable_schema_error: false,
+    }
+}
+
+fn run_web_fetch(
+    url: &str,
+    max_chars: usize,
+    abort: &Arc<AtomicBool>,
+    start: Instant,
+) -> ToolExecResult {
+    let elapsed = || start.elapsed().as_millis() as u64;
+    let (host, port) = match validate_public_http_url(url) {
+        Ok(hp) => hp,
+        Err(reason) => {
+            return ToolExecResult {
+                ok: false,
+                summary: first_line(&reason, 96),
+                output: format!("web_fetch refused `{url}`: {reason}"),
+                elapsed_ms: elapsed(),
+                retryable_schema_error: false,
+            };
+        }
+    };
+    if let Err(reason) = verify_dns_public(&host, port) {
+        return ToolExecResult {
+            ok: false,
+            summary: first_line(&reason, 96),
+            output: format!("web_fetch refused `{url}`: {reason}"),
+            elapsed_ms: elapsed(),
+            retryable_schema_error: false,
+        };
+    }
+
+    let args = [
+        "-sS",
+        "-L",
+        "--max-redirs",
+        "5",
+        "--max-time",
+        "14",
+        "--max-filesize",
+        "2097152",
+        "--proto",
+        "=http,https",
+        "--proto-redir",
+        "=http,https",
+        "-A",
+        WEB_USER_AGENT,
+        url,
+    ];
+    match run_curl_bounded(&args, abort) {
+        Ok(body) => {
+            let trimmed = body.trim_start();
+            let looks_html = trimmed.starts_with("<!")
+                || trimmed.starts_with("<html")
+                || trimmed.starts_with("<HTML")
+                || trimmed.contains("<body")
+                || trimmed.contains("<BODY")
+                || trimmed.contains("</p>");
+            let text = if looks_html {
+                html_to_text(&body)
+            } else {
+                body.trim().to_string()
+            };
+            let final_text = truncate_chars(&text, max_chars);
+            let char_count = final_text.chars().count();
+            ToolExecResult {
+                ok: true,
+                summary: format!("{host} · {char_count} chars"),
+                output: if final_text.is_empty() {
+                    format!("Fetched {url}, but the response contained no readable text.")
+                } else {
+                    final_text
+                },
+                elapsed_ms: elapsed(),
+                retryable_schema_error: false,
+            }
+        }
+        Err(err) => ToolExecResult {
+            ok: false,
+            summary: first_line(&err, 96),
+            output: format!("Failed to fetch {url}: {err}"),
+            elapsed_ms: elapsed(),
+            retryable_schema_error: false,
+        },
+    }
+}
+
+fn parse_ddg_html_results(html: &str, max_results: usize) -> Vec<SearchHit> {
+    let mut hits = Vec::new();
+    let mut rest = html;
+
+    while hits.len() < max_results {
+        let Some(pos) = rest.find("result__a") else {
+            break;
+        };
+        let tag_start = rest[..pos].rfind('<').unwrap_or(pos);
+        let after_tag_start = &rest[tag_start..];
+        let Some(tag_end) = after_tag_start.find('>') else {
+            break;
+        };
+        let open_tag = &after_tag_start[..tag_end];
+        let after_open = &after_tag_start[tag_end + 1..];
+        let Some(close_a) = after_open.find("</a>") else {
+            rest = after_open;
+            continue;
+        };
+
+        let raw_href = extract_html_attr(open_tag, "href").unwrap_or_default();
+        let url = unwrap_ddg_url(&decode_html_entities(&raw_href));
+        let title = normalize_inline(&html_to_text(&after_open[..close_a]));
+
+        let after_title = &after_open[close_a + 4..];
+        let next_result_at = after_title.find("result__a").unwrap_or(after_title.len());
+        let block = &after_title[..next_result_at];
+        let snippet = if let Some(sp) = block.find("result__snippet") {
+            let s_after = &block[sp..];
+            if let Some(gt) = s_after.find('>') {
+                let s_body = &s_after[gt + 1..];
+                let s_end = s_body
+                    .find("</a>")
+                    .or_else(|| s_body.find("</div>"))
+                    .or_else(|| s_body.find("</td>"))
+                    .unwrap_or(s_body.len().min(600));
+                normalize_inline(&html_to_text(&s_body[..s_end]))
+            } else {
+                String::new()
+            }
+        } else {
+            String::new()
+        };
+
+        if !title.is_empty() && (url.starts_with("http://") || url.starts_with("https://")) {
+            hits.push(SearchHit {
+                title,
+                url,
+                snippet,
+            });
+        }
+        rest = after_title;
+    }
+    hits
+}
+
+fn parse_wikipedia_opensearch(json_text: &str, max_results: usize) -> Vec<SearchHit> {
+    let Ok(val) = serde_json::from_str::<Value>(json_text) else {
+        return Vec::new();
+    };
+    let Some(arr) = val.as_array() else {
+        return Vec::new();
+    };
+    let titles = arr.get(1).and_then(Value::as_array);
+    let descs = arr.get(2).and_then(Value::as_array);
+    let urls = arr.get(3).and_then(Value::as_array);
+    let (Some(titles), Some(urls)) = (titles, urls) else {
+        return Vec::new();
+    };
+    let mut hits = Vec::new();
+    for i in 0..titles.len().min(urls.len()).min(max_results) {
+        let title = titles[i].as_str().unwrap_or("").trim().to_string();
+        let url = urls[i].as_str().unwrap_or("").trim().to_string();
+        let snippet = descs
+            .and_then(|d| d.get(i))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if !title.is_empty() && !url.is_empty() {
+            hits.push(SearchHit {
+                title,
+                url,
+                snippet,
+            });
+        }
+    }
+    hits
+}
+
+fn extract_html_attr(tag: &str, attr: &str) -> Option<String> {
+    let needle = format!("{attr}=\"");
+    if let Some(i) = tag.find(&needle) {
+        let after = &tag[i + needle.len()..];
+        let end = after.find('"')?;
+        return Some(after[..end].to_string());
+    }
+    let needle_sq = format!("{attr}='");
+    if let Some(i) = tag.find(&needle_sq) {
+        let after = &tag[i + needle_sq.len()..];
+        let end = after.find('\'')?;
+        return Some(after[..end].to_string());
+    }
+    None
+}
+
+fn unwrap_ddg_url(href: &str) -> String {
+    if let Some(idx) = href.find("uddg=") {
+        let after = &href[idx + 5..];
+        let raw = after.split('&').next().unwrap_or(after);
+        return url_decode(raw);
+    }
+    if let Some(rest) = href.strip_prefix("//") {
+        return format!("https://{rest}");
+    }
+    href.to_string()
+}
+
+/// Convert HTML into compact readable plain text suitable for small local LLM context.
+pub fn html_to_text(html: &str) -> String {
+    let stripped = strip_tag_blocks(html, &["script", "style", "noscript", "svg"]);
+    let mut out = String::with_capacity(stripped.len().min(32 * 1024));
+    let mut in_tag = false;
+    let mut tag_buf = String::new();
+
+    for ch in stripped.chars() {
+        if in_tag {
+            if ch == '>' {
+                in_tag = false;
+                let tag = tag_buf.trim().to_ascii_lowercase();
+                let name = tag
+                    .trim_start_matches('/')
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("");
+                if matches!(
+                    name,
+                    "p" | "br"
+                        | "div"
+                        | "li"
+                        | "tr"
+                        | "h1"
+                        | "h2"
+                        | "h3"
+                        | "h4"
+                        | "h5"
+                        | "h6"
+                        | "section"
+                        | "article"
+                        | "blockquote"
+                        | "pre"
+                ) {
+                    out.push('\n');
+                } else {
+                    out.push(' ');
+                }
+                tag_buf.clear();
+            } else if tag_buf.len() < 48 {
+                tag_buf.push(ch);
+            }
+        } else if ch == '<' {
+            in_tag = true;
+            tag_buf.clear();
+        } else {
+            out.push(ch);
+        }
+    }
+
+    let decoded = decode_html_entities(&out);
+    let mut lines = Vec::new();
+    let mut prev_blank = true;
+    for raw_line in decoded.lines() {
+        let clean = normalize_inline(raw_line);
+        if clean.is_empty() {
+            if !prev_blank {
+                lines.push(String::new());
+                prev_blank = true;
+            }
+        } else {
+            lines.push(clean);
+            prev_blank = false;
+        }
+    }
+    lines.join("\n").trim().to_string()
+}
+
+fn strip_tag_blocks(input: &str, tags: &[&str]) -> String {
+    let mut current = input.to_string();
+    for tag in tags {
+        let open_pat = format!("<{tag}");
+        let close_pat = format!("</{tag}>");
+        loop {
+            let lower = current.to_ascii_lowercase();
+            let Some(start) = lower.find(&open_pat) else {
+                break;
+            };
+            let end = lower[start..]
+                .find(&close_pat)
+                .map(|rel| start + rel + close_pat.len())
+                .unwrap_or(current.len());
+            current.replace_range(start..end, " ");
+        }
+    }
+    current
+}
+
+fn decode_html_entities(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        let after = &rest[amp + 1..];
+        if let Some(semi) = after.find(';').filter(|&n| n > 0 && n <= 10) {
+            let ent = &after[..semi];
+            let replaced = match ent {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                "nbsp" => Some(' '),
+                _ if ent.starts_with("#x") || ent.starts_with("#X") => {
+                    u32::from_str_radix(&ent[2..], 16)
+                        .ok()
+                        .and_then(char::from_u32)
+                }
+                _ if ent.starts_with('#') => ent[1..].parse::<u32>().ok().and_then(char::from_u32),
+                _ => None,
+            };
+            if let Some(ch) = replaced {
+                out.push(ch);
+                rest = &after[semi + 1..];
+                continue;
+            }
+        }
+        out.push('&');
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+fn normalize_inline(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn truncate_chars(s: &str, max_chars: usize) -> String {
+    if s.chars().count() <= max_chars {
+        return s.to_string();
+    }
+    let mut out: String = s.chars().take(max_chars).collect();
+    out.push_str("\n… (truncated)");
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1111,6 +1917,71 @@ mod tests {
                 .iter()
                 .any(|e| e.name == "read_file" && e.tier == ToolTier::Read)
         );
+        assert!(entries.iter().any(|e| e.name == "web_search"
+            && e.origin == ToolOrigin::Web
+            && e.tier == ToolTier::Read));
+        assert!(entries.iter().any(|e| e.name == "web_fetch"
+            && e.origin == ToolOrigin::Web
+            && e.tier == ToolTier::Read));
         assert!(openai_tools_json().len() == entries.len());
+        let active = openai_tools_for_prompt("what is the latest Rust release?");
+        assert!(active.iter().any(|t| t["function"]["name"] == "web_search"));
+        assert!(active.iter().any(|t| t["function"]["name"] == "web_fetch"));
+    }
+
+    #[test]
+    fn public_http_url_validator_blocks_loopback_private_and_non_http() {
+        assert_eq!(
+            validate_public_http_url("https://example.com/docs?a=1"),
+            Ok(("example.com".into(), 443))
+        );
+        assert_eq!(
+            validate_public_http_url("http://93.184.216.34:8080/page"),
+            Ok(("93.184.216.34".into(), 8080))
+        );
+        for bad in [
+            "file:///etc/passwd",
+            "ftp://example.com/file",
+            "http://localhost:8080/v1/models",
+            "http://127.0.0.1:8898/callback",
+            "http://192.168.1.1/admin",
+            "http://10.0.0.1/",
+            "http://172.16.0.5/",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://[::1]:8080/",
+            "http://printer.local/",
+            "https://example.com/bad url",
+        ] {
+            assert!(
+                validate_public_http_url(bad).is_err(),
+                "must reject `{bad}`"
+            );
+        }
+    }
+
+    #[test]
+    fn html_to_text_strips_scripts_styles_and_decodes_entities() {
+        let html = "<html><head><style>body{color:red}</style><script>alert(1)</script></head>\
+            <body><h1>Hayato &amp; SwayFX</h1><p>Fast &quot;Wayland&quot; desktop &#39;OS&#39;.</p></body></html>";
+        let text = html_to_text(html);
+        assert!(text.contains("Hayato & SwayFX"), "{text}");
+        assert!(text.contains("Fast \"Wayland\" desktop 'OS'."), "{text}");
+        assert!(!text.contains("alert(1)"), "{text}");
+        assert!(!text.contains("color:red"), "{text}");
+    }
+
+    #[test]
+    fn parses_duckduckgo_html_results_and_unwraps_uddg_links() {
+        let html = r#"
+            <div class="result">
+                <a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fdocs.rs%2Fratatui&amp;rut=abc">Ratatui &amp; Docs</a>
+                <a class="result__snippet">Build rich <b>terminal</b> UIs in Rust.</a>
+            </div>
+        "#;
+        let hits = parse_ddg_html_results(html, 5);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].title, "Ratatui & Docs");
+        assert_eq!(hits[0].url, "https://docs.rs/ratatui");
+        assert_eq!(hits[0].snippet, "Build rich terminal UIs in Rust.");
     }
 }

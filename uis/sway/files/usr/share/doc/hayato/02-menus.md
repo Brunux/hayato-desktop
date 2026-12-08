@@ -50,13 +50,13 @@ window.
 
 ## The root menu, the palette and Ask
 
-**The root menu (`Alt+Space`)** is a curated 16-row window arranged into six
-groups (*Work*, *Capture & Share*, *Play*, *AI*, *System*, *Session*) plus a
-trailing **All tools ›** row and an adaptive **Recent** slot at the top. At
-80×24 normal density, group names move into a muted left gutter (`work`,
-`capture`, `play`, `ai`, `system`, `session`) so all 16 fixed rows plus the
-adaptive slot fit in one screen without scrolling; on wider grids (152×45), each
-group draws its full section heading (`Row::heading`). The **Recent** slot shows
+**The root menu (`Alt+Space`)** is a curated 17-row window arranged into six
+groups (*Work* — including both **Files** and **Filer** — *Capture & Share*, *Play*,
+*AI*, *System*, *Session*) plus a trailing **All tools ›** row and an adaptive **Recent**
+slot at the top. At 80×24 normal density, group names move into a muted left gutter (`work`,
+`capture`, `play`, `ai`, `system`, `session`) so all 17 fixed rows fit in one screen
+without scrolling; on wider grids (152×45 and the default `900×600` menu window), each
+group draws its full section heading (`Row::heading`) alongside the adaptive **Recent** slot. The **Recent** slot shows
 `Install Hayato` on live media, `Stop dictation` / `Stop recording` while
 active, and up to 5 promoted non-root tools from frecency (`~/.local/state/hayato/frecency.json`,
 promoted from the 3rd launch and never duplicating a fixed root row). On a cold

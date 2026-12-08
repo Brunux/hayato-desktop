@@ -49,9 +49,12 @@ SSE streaming over a managed local `llama-server` (pinned to big cores with
 `oom_score_adj=1000` so the kernel OOM killer never touches Swayfx; set
 `HAYATO_LLM_GPU=1` when `llama-vulkan` / `libvulkan_panfrost` is installed to
 offload to Mali-G57), in-process `hayato-mcp` desktop tools (intent-routed to
-keep the base prompt ~450 tokens), bounded workspace ops (`read_file`,
+keep the base prompt compact), bounded workspace ops (`read_file`,
 `list_dir`, `grep_files`, plus `Confirm`-gated `shell_exec` and `write_file`
-where **Deny** is selected by default), built-in voice dictation (`Ctrl+D`
+where **Deny** is selected by default), read-only public internet tools
+(`web_search` via DuckDuckGo/Wikipedia and `web_fetch` for `http://`/`https://`
+plain-text extraction, blocking loopback/LAN/private IPs and cancelable with `Esc`),
+built-in voice dictation (`Ctrl+D`
 records via PipeWire + Whisper directly into the composer), live `tok/s` &
 context gauge, model picker & downloader (`Ctrl+M`), tools drawer (`Ctrl+T`),
 sheet height toggle (`Ctrl+X` / `F11`), rail toggle (`Ctrl+B`), copy (`Ctrl+Y`),

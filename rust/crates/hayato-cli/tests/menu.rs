@@ -801,8 +801,9 @@ fn rows_lists_the_table_without_a_window() {
         .lines()
         .map(|l| l.split('\t').next().unwrap())
         .collect();
-    assert_eq!(keys.len(), 16);
+    assert_eq!(keys.len(), 17);
     assert_eq!(keys.first(), Some(&"terminal"));
+    assert!(keys.contains(&"files-window"));
     assert!(keys.contains(&"ask"));
     assert!(keys.contains(&"power"));
     assert_eq!(keys.last(), Some(&"all"));
@@ -1044,16 +1045,20 @@ fn curated_root_fits_80x24_without_scroll_and_recent_never_duplicates_root() {
 
     let home = Home::new("r21-curated");
 
-    // 1. Cold start at 80x24 normal: shows all 16 fixed rows + cold-start tip with NO scrollbar.
+    // 1. Cold start at 80x24 normal: shows all 17 fixed rows (including Filer) with NO scrollbar;
+    //    wide grid (152x45) also renders the cold-start tip line above Work.
     let mut screen = MenuScreen::new(setup(&home, Surface::Root, None));
     let compact = render(&mut screen, 80, 24);
-    assert!(compact.contains("Tip: type anything"), "{compact}");
     assert!(compact.contains("Terminal"), "{compact}");
+    assert!(compact.contains("Filer"), "{compact}");
     assert!(compact.contains("All tools ›"), "{compact}");
     assert!(
         !compact.contains('█'),
         "80x24 normal curated root must fit without scrolling:\n{compact}"
     );
+    let cold_wide = render(&mut screen, 152, 45);
+    assert!(cold_wide.contains("Tip: type anything"), "{cold_wide}");
+    assert!(cold_wide.contains("Filer"), "{cold_wide}");
 
     // 2. Tip line is never a cursor stop: pressing Enter immediately launches Terminal.
     assert_eq!(
