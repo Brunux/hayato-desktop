@@ -366,6 +366,7 @@ fn preflight() -> Preflight {
         is_safe: true,
         refusal_reason: None,
         installed_notice: None,
+        hibernate_swap_detected: false,
         tools: vec![ToolStatus {
             name: "parted",
             available: true,

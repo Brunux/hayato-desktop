@@ -39,6 +39,10 @@ pub struct InstallConfig {
     pub keymap: String,
     /// Whether to erase inherited machine identity and generate fresh SSH host keys.
     pub regenerate_ssh_keys: bool,
+    /// Whether to wire `resume=LABEL=hayato_swap` (or preserve existing `resume=`) into
+    /// the installed bootloader command line for hibernation (user supplies swap storage).
+    #[serde(default)]
+    pub enable_hibernate: bool,
     /// Target block device path (e.g., "/dev/mmcblk0" or "/dev/nvme0n1").
     pub target_disk: String,
     /// Whether to run in non-destructive dry-run simulation mode.
@@ -68,6 +72,7 @@ impl fmt::Debug for InstallConfig {
             .field("locale", &self.locale)
             .field("keymap", &self.keymap)
             .field("regenerate_ssh_keys", &self.regenerate_ssh_keys)
+            .field("enable_hibernate", &self.enable_hibernate)
             .field("target_disk", &self.target_disk)
             .field("dry_run", &self.dry_run)
             .field("state_dir", &self.state_dir)
@@ -88,6 +93,7 @@ impl Default for InstallConfig {
             locale: "en_US.UTF-8".to_string(),
             keymap: "us".to_string(),
             regenerate_ssh_keys: true,
+            enable_hibernate: false,
             target_disk: "/dev/mmcblk0".to_string(),
             dry_run: false,
             state_dir: None,

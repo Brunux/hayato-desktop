@@ -457,14 +457,34 @@ fn questions(found: &[Disk]) -> Vec<Question> {
     ]
 }
 
+/// Extract any non-empty `resume=...` token from a kernel command line string.
+pub fn detect_resume_cmdline(cmdline: &str) -> Option<String> {
+    cmdline
+        .split_whitespace()
+        .find(|tok| tok.strip_prefix("resume=").is_some_and(|v| !v.is_empty()))
+        .map(str::to_string)
+}
+
+/// User action confirmed inside [`SwapScreen`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SwapChoice {
+    None,
+    TurnOff,
+    SetHibernate(bool),
+}
+
 enum SwapMode {
     Overview,
-    ConfirmOff(Confirm),
+    Confirm {
+        confirm: Confirm,
+        pending: SwapChoice,
+    },
 }
 
 /// Memory & Auxiliary Swap Studio screen (for active/configured swap management).
 pub struct SwapScreen {
     status: Status,
+    resume_cmdline: Option<String>,
     mem_used_pct: f64,
     mem_summary: String,
     swaps_lines: Vec<String>,
@@ -473,11 +493,18 @@ pub struct SwapScreen {
     header: Header,
     keybar: Vec<KeyHint>,
     rows_height: Cell<u16>,
-    pub turn_off_confirmed: bool,
+    pub chosen: SwapChoice,
 }
 
 impl SwapScreen {
     pub fn new(status: Status) -> Self {
+        let resume_cmdline = std::fs::read_to_string("/proc/cmdline")
+            .ok()
+            .and_then(|raw| detect_resume_cmdline(&raw));
+        Self::new_with_resume(status, resume_cmdline)
+    }
+
+    pub fn new_with_resume(status: Status, resume_cmdline: Option<String>) -> Self {
         let (mem_used_pct, mem_summary) = std::fs::read_to_string("/proc/meminfo")
             .ok()
             .and_then(|raw| super::kill::parse_meminfo(&raw))
@@ -505,6 +532,20 @@ impl SwapScreen {
                 .filter(|l| !l.is_empty())
                 .collect();
 
+        let hib_row = if let Some(ref spec) = resume_cmdline {
+            Row::new("Disable hibernate (remove resume=)")
+                .glyph(Glyph::Moon)
+                .detail(format!(
+                    "rebuilds bootloader without {spec} · avoids 30s wait if card removed"
+                ))
+                .value("● on")
+        } else {
+            Row::new("Enable hibernate (resume=LABEL=hayato_swap)")
+                .glyph(Glyph::Moon)
+                .detail("adds resume=LABEL=hayato_swap via install-boot.sh · reboot to activate")
+                .value("○ off")
+        };
+
         let mut list = ListState::new();
         list.set_rows(vec![
             Row::new("Auxiliary swap status")
@@ -519,6 +560,7 @@ impl SwapScreen {
                 } else {
                     "○ inactive"
                 }),
+            hib_row,
             Row::new("Turn off auxiliary swap")
                 .glyph(Glyph::Undo)
                 .detail("swapoff & remove /etc/fstab entry · card files untouched"),
@@ -529,6 +571,7 @@ impl SwapScreen {
                 .subtitle(crate::tools::name(crate::tools::ToolId::Swap))
                 .status(status.line()),
             status,
+            resume_cmdline,
             mem_used_pct,
             mem_summary,
             swaps_lines,
@@ -536,7 +579,7 @@ impl SwapScreen {
             mode: SwapMode::Overview,
             keybar: vec![KeyHint::new("Enter", "act"), KeyHint::new("Esc", "close")],
             rows_height: Cell::new(12),
-            turn_off_confirmed: false,
+            chosen: SwapChoice::None,
         }
     }
 
@@ -588,14 +631,28 @@ impl SwapScreen {
                 inner.width,
                 dim,
             );
+            y += 1;
         } else {
             for line in &self.swaps_lines {
-                if y >= inner.bottom().saturating_sub(3) {
+                if y >= inner.bottom().saturating_sub(5) {
                     break;
                 }
                 put_trunc(buf, inner.x, y, line, inner.width, body);
                 y += 1;
             }
+        }
+        if y + 3 <= inner.bottom().saturating_sub(1) {
+            y += 1;
+            put_trunc(buf, inner.x, y, "HIBERNATE RESUME", inner.width, accent);
+            y += 1;
+            let (hib_line, hib_style) = match &self.resume_cmdline {
+                Some(spec) => (
+                    format!("● {spec}"),
+                    Style::default().fg(design.color(ColorRole::Ok)),
+                ),
+                None => ("○ not set on kernel cmdline".to_string(), dim),
+            };
+            put_trunc(buf, inner.x, y, &hib_line, inner.width, hib_style);
         }
         put_trunc(
             buf,
@@ -608,15 +665,55 @@ impl SwapScreen {
     }
 
     fn activate(&mut self) -> Outcome {
-        if self.list.selected_index() == Some(1) {
-            let part = self.status.part.as_deref().unwrap_or("auxiliary swap");
-            let confirm = Confirm::new(
-                "Turn off auxiliary swap?",
-                format!("Disable swap on {part} and remove its boot entry?"),
-            )
-            .with_detail("Files on the card are not erased.")
-            .with_options(&["Cancel", "Turn it off"]);
-            self.mode = SwapMode::ConfirmOff(confirm);
+        match self.list.selected_index() {
+            Some(1) => {
+                if let Some(ref spec) = self.resume_cmdline {
+                    let confirm = Confirm::new(
+                        "Disable hibernate?",
+                        format!("Rebuild bootloader without {spec}?"),
+                    )
+                    .with_detail(
+                        "Your swap partition stays active for memory overflow; takes effect next boot.",
+                    )
+                    .with_options(&["Cancel", "Disable hibernate"]);
+                    self.mode = SwapMode::Confirm {
+                        confirm,
+                        pending: SwapChoice::SetHibernate(false),
+                    };
+                } else {
+                    let confirm = Confirm::new(
+                        "Enable hibernate?",
+                        "Add resume=LABEL=hayato_swap to the bootloader?",
+                    )
+                    .with_detail(
+                        "Requires your swap partition labelled hayato_swap. Reboot once to activate.",
+                    )
+                    .with_options(&["Cancel", "Enable hibernate"]);
+                    self.mode = SwapMode::Confirm {
+                        confirm,
+                        pending: SwapChoice::SetHibernate(true),
+                    };
+                }
+            }
+            Some(2) => {
+                let part = self.status.part.as_deref().unwrap_or("auxiliary swap");
+                let detail = if self.resume_cmdline.is_some() {
+                    "Files on the card are not erased; also removes resume= from the bootloader."
+                } else {
+                    "Files on the card are not erased."
+                };
+                let confirm = Confirm::new(
+                    "Turn off auxiliary swap?",
+                    format!("Disable swap on {part} and remove its boot entry?"),
+                )
+                .with_detail(detail)
+                .with_options(&["Cancel", "Turn it off"]);
+                self.mode = SwapMode::Confirm {
+                    confirm,
+                    pending: SwapChoice::TurnOff,
+                };
+            }
+            _ => {}
         }
         Outcome::Consumed
     }
@@ -624,7 +721,7 @@ impl SwapScreen {
 
 impl Screen for SwapScreen {
     fn draw(&mut self, ctx: &mut BodyCtx) {
-        if let SwapMode::ConfirmOff(confirm) = &self.mode {
+        if let SwapMode::Confirm { confirm, .. } = &self.mode {
             confirm.render(ctx.area, ctx.buf, ctx.design);
             return;
         }
@@ -666,10 +763,11 @@ impl Screen for SwapScreen {
         {
             return Outcome::Continue;
         }
-        if let SwapMode::ConfirmOff(confirm) = &mut self.mode {
+        if let SwapMode::Confirm { confirm, pending } = &mut self.mode {
+            let act = *pending;
             match confirm.handle(key) {
                 ConfirmAction::Chosen(1) => {
-                    self.turn_off_confirmed = true;
+                    self.chosen = act;
                     return Outcome::Done(hayato_ui::app::exit::OK);
                 }
                 ConfirmAction::Chosen(_) | ConfirmAction::Cancelled => {
@@ -691,7 +789,7 @@ impl Screen for SwapScreen {
     }
 
     fn hit(&self, area: Rect, x: u16, y: u16, design: &Design) -> Option<usize> {
-        if let SwapMode::ConfirmOff(confirm) = &self.mode {
+        if let SwapMode::Confirm { confirm, .. } = &self.mode {
             return confirm.hit(area, design, x, y);
         }
         let (left, _) = Self::split_panes(area);
@@ -705,11 +803,12 @@ impl Screen for SwapScreen {
     }
 
     fn click(&mut self, row: Option<usize>) -> Outcome {
-        if let SwapMode::ConfirmOff(confirm) = &mut self.mode {
+        if let SwapMode::Confirm { confirm, pending } = &mut self.mode {
+            let act = *pending;
             if let Some(idx) = row {
                 match confirm.click(idx) {
                     ConfirmAction::Chosen(1) => {
-                        self.turn_off_confirmed = true;
+                        self.chosen = act;
                         return Outcome::Done(hayato_ui::app::exit::OK);
                     }
                     ConfirmAction::Chosen(_) | ConfirmAction::Cancelled => {
@@ -738,7 +837,11 @@ impl Screen for SwapScreen {
     fn phase(&self) -> Option<&'static str> {
         Some(match self.mode {
             SwapMode::Overview => "swap.overview",
-            SwapMode::ConfirmOff(_) => "swap.confirm_off",
+            SwapMode::Confirm {
+                pending: SwapChoice::SetHibernate(_),
+                ..
+            } => "swap.confirm_hibernate",
+            SwapMode::Confirm { .. } => "swap.confirm_off",
         })
     }
 }
@@ -766,21 +869,73 @@ pub fn menu(
 
     if status.configured || status.active {
         let mut screen = SwapScreen::new(status.clone());
+        let had_resume = screen.resume_cmdline.is_some();
         let code = crate::run_screen(terminal, design, "Auxiliary swap", &mut screen)?;
-        if code != 0 || !screen.turn_off_confirmed {
+        if code != 0 || screen.chosen == SwapChoice::None {
             return Ok(code);
         }
 
+        if let SwapChoice::SetHibernate(enable) = screen.chosen {
+            let boot_helper = Path::new("/usr/libexec/hayato/install-boot.sh");
+            if !boot_helper.is_file() {
+                return Err(crate::Failure::new(
+                    "Hibernate configuration",
+                    "/usr/libexec/hayato/install-boot.sh is missing",
+                ));
+            }
+            let resume_env = if enable { "RESUME=yes" } else { "RESUME=no" };
+            let title = if enable {
+                "Enable hibernate"
+            } else {
+                "Disable hibernate"
+            };
+            let req = PrivRequest::new(
+                "Auxiliary swap",
+                title,
+                "Updating the bootloader kernel command line requires root.",
+            )
+            .runs(vec![format!(
+                "CONFIRM=yes {resume_env} /usr/libexec/hayato/install-boot.sh"
+            )]);
+            if !privileged::ensure_flow(&req)? {
+                return Ok(1);
+            }
+            let step_label = if enable {
+                "Rebuild bootloader with resume=LABEL=hayato_swap (reboot to activate)".to_string()
+            } else {
+                "Rebuild bootloader without resume= (reboot to apply)".to_string()
+            };
+            let commands = vec![vec![
+                "sudo".to_string(),
+                "-n".to_string(),
+                "env".to_string(),
+                "CONFIRM=yes".to_string(),
+                resume_env.to_string(),
+                boot_helper.to_string_lossy().into_owned(),
+            ]];
+            let tag = format!("swap-hibernate-{}", std::process::id());
+            let task = Task::start_steps(&tag, title, vec![step_label], false, commands)
+                .map_err(|e| crate::Failure::new("Auxiliary swap", e.to_string()))?;
+            let mut view = TaskView::new(task);
+            return crate::run_screen(terminal, design, "Auxiliary swap", &mut view);
+        }
+
+        let mut runs = vec![
+            "rewrite /etc/fstab without the swap line".to_string(),
+            "swapoff".to_string(),
+            "systemctl daemon-reload".to_string(),
+        ];
+        let boot_helper = Path::new("/usr/libexec/hayato/install-boot.sh");
+        let strip_resume = had_resume && boot_helper.is_file();
+        if strip_resume {
+            runs.push("CONFIRM=yes RESUME=no /usr/libexec/hayato/install-boot.sh".to_string());
+        }
         let req = PrivRequest::new(
             "Auxiliary swap",
             "Turn off auxiliary swap",
             "Swap and /etc/fstab are system settings.",
         )
-        .runs(vec![
-            "rewrite /etc/fstab without the swap line".to_string(),
-            "swapoff".to_string(),
-            "systemctl daemon-reload".to_string(),
-        ]);
+        .runs(runs);
         if !privileged::ensure_flow(&req)? {
             return Ok(1);
         }
@@ -810,6 +965,17 @@ pub fn menu(
             "systemctl".to_string(),
             "daemon-reload".to_string(),
         ]);
+        if strip_resume {
+            steps_meta.push("Remove resume= from bootloader (install-boot.sh)".to_string());
+            commands.push(vec![
+                "sudo".to_string(),
+                "-n".to_string(),
+                "env".to_string(),
+                "CONFIRM=yes".to_string(),
+                "RESUME=no".to_string(),
+                boot_helper.to_string_lossy().into_owned(),
+            ]);
+        }
 
         let tag = format!("swap-off-{}", std::process::id());
         let task = Task::start_steps(&tag, "Turn off auxiliary swap", steps_meta, false, commands)
@@ -1284,5 +1450,66 @@ mod tests {
     #[test]
     fn a_node_that_exists_is_not_waited_for() {
         assert!(wait_for_in("/dev/null", Duration::from_millis(0)));
+    }
+
+    #[test]
+    fn detect_resume_cmdline_extracts_resume_token() {
+        assert_eq!(
+            detect_resume_cmdline("quiet root=UUID=123 resume=LABEL=hayato_swap rw"),
+            Some("resume=LABEL=hayato_swap".to_string())
+        );
+        assert_eq!(detect_resume_cmdline("quiet root=UUID=123 rw"), None);
+        assert_eq!(detect_resume_cmdline("resume= quiet"), None);
+    }
+
+    #[test]
+    fn swap_screen_offers_and_confirms_hibernate_toggle() {
+        let design = Design::solarized();
+        let status = Status {
+            part: Some("/dev/mmcblk1p1".to_string()),
+            label: Some("hayato_swap".to_string()),
+            size: Some("8G".to_string()),
+            priority: Some(10),
+            configured: true,
+            active: true,
+        };
+
+        // Without resume= on cmdline -> offers Enable hibernate (row 1).
+        let mut screen = SwapScreen::new_with_resume(status.clone(), None);
+        screen.key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), &design);
+        screen.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), &design);
+        assert!(matches!(
+            screen.mode,
+            SwapMode::Confirm {
+                pending: SwapChoice::SetHibernate(true),
+                ..
+            }
+        ));
+        // Confirm defaults to Cancel (0); Right selects option 1 ("Enable hibernate").
+        screen.key(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE), &design);
+        assert_eq!(
+            screen.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), &design),
+            Outcome::Done(hayato_ui::app::exit::OK)
+        );
+        assert_eq!(screen.chosen, SwapChoice::SetHibernate(true));
+
+        // With resume= already on cmdline -> offers Disable hibernate (row 1).
+        let mut screen_on =
+            SwapScreen::new_with_resume(status, Some("resume=LABEL=hayato_swap".to_string()));
+        screen_on.key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), &design);
+        screen_on.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), &design);
+        assert!(matches!(
+            screen_on.mode,
+            SwapMode::Confirm {
+                pending: SwapChoice::SetHibernate(false),
+                ..
+            }
+        ));
+        screen_on.key(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE), &design);
+        assert_eq!(
+            screen_on.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), &design),
+            Outcome::Done(hayato_ui::app::exit::OK)
+        );
+        assert_eq!(screen_on.chosen, SwapChoice::SetHibernate(false));
     }
 }

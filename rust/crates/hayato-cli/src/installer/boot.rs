@@ -36,23 +36,49 @@ pub fn running_kernel_release() -> Result<String, String> {
     }
 }
 
-/// Build canonical single-space kernel command line from base config + `root=UUID=...`.
-pub fn build_cmdline(base_cmdline: &str, root_uuid: &str) -> String {
-    let base = base_cmdline
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    if base.is_empty() {
-        format!("root=UUID={root_uuid} rootwait rw")
-    } else {
-        format!("{base} root=UUID={root_uuid} rootwait rw")
+/// Default hibernation resume kernel parameter matching Hayato's Auxiliary Swap label.
+pub const DEFAULT_HIBERNATE_RESUME: &str = "resume=LABEL=hayato_swap";
+
+/// Resolve the `resume=...` (and optional `resume_offset=...`) kernel argument(s)
+/// to append when hibernation is requested. Preserves any custom `resume=` already
+/// carried on `running_cmdline`, otherwise uses `resume=LABEL=hayato_swap`.
+pub fn resolve_resume_arg(enable_hibernate: bool, running_cmdline: &str) -> Option<String> {
+    if !enable_hibernate {
+        return None;
     }
+    let existing: Vec<&str> = running_cmdline
+        .split_whitespace()
+        .filter(|tok| tok.starts_with("resume=") || tok.starts_with("resume_offset="))
+        .collect();
+    if !existing.is_empty() {
+        Some(existing.join(" "))
+    } else {
+        Some(DEFAULT_HIBERNATE_RESUME.to_string())
+    }
+}
+
+/// Build canonical single-space kernel command line from base config, `root=UUID=...`,
+/// and optional hibernation `resume=...` parameter(s).
+pub fn build_cmdline(base_cmdline: &str, root_uuid: &str, resume_arg: Option<&str>) -> String {
+    let mut parts: Vec<&str> = base_cmdline
+        .split_whitespace()
+        .filter(|tok| !tok.starts_with("resume=") && !tok.starts_with("resume_offset="))
+        .collect();
+    let root_tok = format!("root=UUID={root_uuid}");
+    parts.push(&root_tok);
+    parts.push("rootwait");
+    parts.push("rw");
+    if let Some(resume) = resume_arg {
+        parts.extend(resume.split_whitespace());
+    }
+    parts.join(" ")
 }
 
 /// Pre-build & `futility`-verify signed ChromeOS FIT image on `Depthcharge` before destructive GPT writes.
 pub fn prebuild_depthcharge_kpart(
     info: &DeviceInfo,
     root_uuid: &str,
+    resume_arg: Option<&str>,
     work_dir: &Path,
 ) -> Result<PrebuiltKpart, String> {
     let rel = running_kernel_release()?;
@@ -92,7 +118,7 @@ pub fn prebuild_depthcharge_kpart(
 
     let kpart_out = priv_dir.join("kpart.img");
     let base_cmdline = load_cmdline_fragments(Path::new("/"));
-    let full_cmdline = build_cmdline(&base_cmdline, root_uuid);
+    let full_cmdline = build_cmdline(&base_cmdline, root_uuid, resume_arg);
     let board = info.depthcharge_board.as_deref().unwrap_or("mt8192");
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -149,10 +175,11 @@ pub fn install_boot_target(
     mnt: &Path,
     info: &DeviceInfo,
     layout: &DiskLayout,
+    resume_arg: Option<&str>,
     prebuilt_kpart: Option<&PrebuiltKpart>,
 ) -> Result<(), String> {
     let base_cmdline = load_cmdline_fragments(mnt);
-    let cmdline = build_cmdline(&base_cmdline, &layout.root_uuid);
+    let cmdline = build_cmdline(&base_cmdline, &layout.root_uuid, resume_arg);
 
     match info.boot_type {
         BootType::Depthcharge => {
@@ -509,8 +536,41 @@ mod tests {
     #[test]
     fn cmdline_builder_never_glues_words() {
         assert_eq!(
-            build_cmdline("quiet\nloglevel=2\n", "1234-5678"),
+            build_cmdline("quiet\nloglevel=2\n", "1234-5678", None),
             "quiet loglevel=2 root=UUID=1234-5678 rootwait rw"
+        );
+        assert_eq!(
+            build_cmdline(
+                "quiet\nloglevel=2\n",
+                "1234-5678",
+                Some("resume=LABEL=hayato_swap")
+            ),
+            "quiet loglevel=2 root=UUID=1234-5678 rootwait rw resume=LABEL=hayato_swap"
+        );
+        // Existing resume= in base fragments is replaced cleanly without duplication.
+        assert_eq!(
+            build_cmdline(
+                "quiet resume=LABEL=old loglevel=2",
+                "1234-5678",
+                Some("resume=UUID=abcd")
+            ),
+            "quiet loglevel=2 root=UUID=1234-5678 rootwait rw resume=UUID=abcd"
+        );
+    }
+
+    #[test]
+    fn resolve_resume_arg_preserves_running_or_uses_hayato_swap_label() {
+        assert_eq!(
+            resolve_resume_arg(false, "quiet resume=LABEL=hayato_swap"),
+            None
+        );
+        assert_eq!(
+            resolve_resume_arg(true, "quiet root=UUID=1234"),
+            Some("resume=LABEL=hayato_swap".to_string())
+        );
+        assert_eq!(
+            resolve_resume_arg(true, "quiet resume=UUID=9999 resume_offset=4096"),
+            Some("resume=UUID=9999 resume_offset=4096".to_string())
         );
     }
 

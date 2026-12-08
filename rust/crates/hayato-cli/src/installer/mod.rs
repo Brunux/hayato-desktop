@@ -61,7 +61,7 @@ pub fn apply(args: &[String]) -> i32 {
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
             "usage: hayato installer apply --stdin [--state-dir DIR]\n\
-             \x20      hayato installer apply --clone --confirm [--target DEV] [--state-dir DIR]\n\
+             \x20      hayato installer apply --clone --confirm [--target DEV] [--hibernate|--no-hibernate] [--state-dir DIR]\n\
              \x20      hayato installer apply <config.json>"
         );
         return hayato_ui::app::exit::OK;
@@ -107,8 +107,17 @@ pub fn apply(args: &[String]) -> i32 {
             return hayato_ui::app::exit::FAILED;
         }
 
+        let enable_hibernate = if args.iter().any(|a| a == "--hibernate") {
+            true
+        } else if args.iter().any(|a| a == "--no-hibernate") {
+            false
+        } else {
+            preflight.hibernate_swap_detected
+        };
+
         let config = InstallConfig {
             mode: InstallMode::Clone,
+            enable_hibernate,
             target_disk,
             dry_run: args.iter().any(|a| a == "--dry-run"),
             state_dir,

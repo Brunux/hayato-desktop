@@ -77,6 +77,7 @@ struct InstallerHits {
     user_back: Option<Rect>,
     user_next: Option<Rect>,
     disk_target: Option<Rect>,
+    disk_hibernate: Option<Rect>,
     disk_confirm: Option<Rect>,
     disk_cancel: Option<Rect>,
     disk_erase: Option<Rect>,
@@ -179,6 +180,7 @@ impl UserFocus {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiskFocus {
     Cancel,
+    Hibernate,
     Confirm,
     Erase,
     Target,
@@ -187,7 +189,8 @@ pub enum DiskFocus {
 impl DiskFocus {
     fn next(self, multi: bool) -> Self {
         match self {
-            Self::Cancel => Self::Confirm,
+            Self::Cancel => Self::Hibernate,
+            Self::Hibernate => Self::Confirm,
             Self::Confirm => Self::Erase,
             Self::Erase if multi => Self::Target,
             Self::Erase => Self::Cancel,
@@ -199,7 +202,8 @@ impl DiskFocus {
         match self {
             Self::Cancel if multi => Self::Target,
             Self::Cancel => Self::Erase,
-            Self::Confirm => Self::Cancel,
+            Self::Hibernate => Self::Cancel,
+            Self::Confirm => Self::Hibernate,
             Self::Erase => Self::Confirm,
             Self::Target => Self::Erase,
         }
@@ -363,6 +367,7 @@ impl InstallerScreen {
             timezone: live_tz.clone(),
             locale: LOCALES[locale_idx].to_string(),
             keymap: KEYMAPS[keymap_idx].to_string(),
+            enable_hibernate: preflight.hibernate_swap_detected,
             target_disk: preflight.target_disk.clone(),
             dry_run,
             state_dir,
@@ -871,6 +876,9 @@ impl Screen for InstallerScreen {
                 if contains(hits.disk_target) {
                     return Some(30);
                 }
+                if contains(hits.disk_hibernate) {
+                    return Some(34);
+                }
                 if contains(hits.disk_confirm) {
                     return Some(31);
                 }
@@ -982,6 +990,11 @@ impl Screen for InstallerScreen {
             30 => {
                 self.disk_focus = DiskFocus::Target;
                 self.cycle_target(1);
+                Outcome::Consumed
+            }
+            34 => {
+                self.disk_focus = DiskFocus::Hibernate;
+                self.config.enable_hibernate = !self.config.enable_hibernate;
                 Outcome::Consumed
             }
             31 => {
@@ -1488,10 +1501,21 @@ impl InstallerScreen {
                 }
                 Outcome::Consumed
             }
+            DiskFocus::Hibernate => {
+                match key.code {
+                    KeyCode::Up if multi => self.disk_focus = DiskFocus::Target,
+                    KeyCode::Down => self.disk_focus = DiskFocus::Confirm,
+                    KeyCode::Char(' ') | KeyCode::Enter => {
+                        self.config.enable_hibernate = !self.config.enable_hibernate;
+                    }
+                    _ => {}
+                }
+                Outcome::Consumed
+            }
             DiskFocus::Confirm => {
                 match key.code {
-                    KeyCode::Up if multi => {
-                        self.disk_focus = DiskFocus::Target;
+                    KeyCode::Up => {
+                        self.disk_focus = DiskFocus::Hibernate;
                         return Outcome::Consumed;
                     }
                     KeyCode::Down => {
@@ -1532,7 +1556,7 @@ impl InstallerScreen {
                 match key.code {
                     KeyCode::Left => self.cycle_target(-1),
                     KeyCode::Right | KeyCode::Enter => self.cycle_target(1),
-                    KeyCode::Down => self.disk_focus = DiskFocus::Confirm,
+                    KeyCode::Down => self.disk_focus = DiskFocus::Hibernate,
                     _ => {}
                 }
                 Outcome::Consumed
@@ -2298,7 +2322,42 @@ impl InstallerScreen {
         y += if compact { 1 } else { 2 };
 
         y = self.draw_partition_diagram(card.x, y, card.width, compact, buf, design);
-        y += if compact { 0 } else { 1 };
+
+        // Hibernate resume toggle (leaves swap storage to the user's Auxiliary Swap card/partition).
+        let hib_focused = self.disk_focus == DiskFocus::Hibernate;
+        let hib_mark = if self.config.enable_hibernate {
+            "x"
+        } else {
+            " "
+        };
+        let hib_hint = if self.preflight.hibernate_swap_detected {
+            "hayato_swap detected"
+        } else {
+            "uses user swap labelled hayato_swap"
+        };
+        let hib_label = if compact {
+            format!("[{hib_mark}] Enable hibernate (resume=LABEL=hayato_swap)")
+        } else {
+            format!("[{hib_mark}] Enable hibernate (resume=LABEL=hayato_swap)  · {hib_hint}")
+        };
+        let hib_style = if hib_focused {
+            design.style(TextStyle::Key).add_modifier(Modifier::BOLD)
+        } else if self.config.enable_hibernate {
+            Style::default().fg(design.color(ColorRole::Ok))
+        } else {
+            design.style(TextStyle::Dim)
+        };
+        let hib_rect = Rect::new(card.x + 2, y, card.width.saturating_sub(4), 1);
+        put_trunc(
+            buf,
+            hib_rect.x,
+            hib_rect.y,
+            &hib_label,
+            hib_rect.width,
+            hib_style,
+        );
+        hits.disk_hibernate = Some(hib_rect);
+        y += if compact { 1 } else { 2 };
 
         let danger_h = if compact { 2 } else { 4 };
         let danger_box = Rect {
@@ -2983,6 +3042,7 @@ mod tests {
             is_safe: true,
             refusal_reason: None,
             installed_notice: None,
+            hibernate_swap_detected: false,
             tools: Vec::new(),
         }
     }
@@ -3279,6 +3339,49 @@ mod tests {
         assert_eq!(
             crate::menu::session_attempts(crate::menu::SessionAction::Reboot),
             vec![vec!["systemctl", "reboot"]]
+        );
+    }
+
+    #[test]
+    fn disk_review_hibernate_toggle_tracks_detection_and_flips_on_key_and_click() {
+        let design = Design::solarized();
+
+        let mut pf_off = mock_preflight(BootType::Depthcharge);
+        pf_off.hibernate_swap_detected = false;
+        let mut scr_off = InstallerScreen::from_preflight_isolated(pf_off, true);
+        assert!(!scr_off.config.enable_hibernate);
+
+        let mut pf_on = mock_preflight(BootType::Depthcharge);
+        pf_on.hibernate_swap_detected = true;
+        let mut scr_on = InstallerScreen::from_preflight_isolated(pf_on, true);
+        assert!(scr_on.config.enable_hibernate);
+
+        let frame = render_step(&mut scr_on, WizardStep::DiskReview, 100, 32);
+        assert!(
+            frame.contains("[x] Enable hibernate (resume=LABEL=hayato_swap)"),
+            "expected checked hibernate toggle:\n{frame}"
+        );
+
+        // Toggle via Space on DiskFocus::Hibernate.
+        scr_on.step = WizardStep::DiskReview;
+        scr_on.disk_focus = DiskFocus::Hibernate;
+        scr_on.key(
+            KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE),
+            &design,
+        );
+        assert!(!scr_on.config.enable_hibernate);
+
+        // Toggle via Enter on DiskFocus::Hibernate.
+        scr_on.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), &design);
+        assert!(scr_on.config.enable_hibernate);
+
+        // Toggle via click hit id 34.
+        scr_on.click(Some(34));
+        assert!(!scr_on.config.enable_hibernate);
+        let frame_off = render_step(&mut scr_on, WizardStep::DiskReview, 100, 32);
+        assert!(
+            frame_off.contains("[ ] Enable hibernate (resume=LABEL=hayato_swap)"),
+            "expected unchecked hibernate toggle:\n{frame_off}"
         );
     }
 }

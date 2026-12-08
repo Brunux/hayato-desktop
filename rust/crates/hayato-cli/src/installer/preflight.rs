@@ -39,6 +39,9 @@ pub struct Preflight {
     pub is_safe: bool,
     pub refusal_reason: Option<String>,
     pub installed_notice: Option<String>,
+    /// True when the running system already has a `hayato_swap` partition or a
+    /// `resume=` parameter on `/proc/cmdline`, so hibernate can default ON safely.
+    pub hibernate_swap_detected: bool,
     pub tools: Vec<ToolStatus>,
 }
 
@@ -114,6 +117,7 @@ impl Preflight {
         };
 
         let installed_notice = detect_installed_marker(Path::new("/"));
+        let hibernate_swap_detected = detect_hibernate_swap_ready();
 
         let tools = required_tools_for(device_info.boot_type)
             .into_iter()
@@ -136,6 +140,7 @@ impl Preflight {
             is_safe,
             refusal_reason,
             installed_notice,
+            hibernate_swap_detected,
             tools,
         }
     }
@@ -906,6 +911,24 @@ fn detect_target_size(target: &str) -> String {
     "Unknown capacity".to_string()
 }
 
+/// True when the running system already has a `hayato_swap` partition or carries
+/// a `resume=` parameter on `/proc/cmdline`, meaning enabling hibernation in the
+/// installed bootloader will not introduce a 30s initramfs boot wait.
+fn detect_hibernate_swap_ready() -> bool {
+    if let Ok(cmdline) = fs::read_to_string("/proc/cmdline")
+        && cmdline.split_whitespace().any(|t| t.starts_with("resume="))
+    {
+        return true;
+    }
+    if let Ok(out) = Command::new("blkid").args(["-L", "hayato_swap"]).output()
+        && out.status.success()
+        && !String::from_utf8_lossy(&out.stdout).trim().is_empty()
+    {
+        return true;
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1254,6 +1277,7 @@ zram0 disk 1.9G   0
             is_safe: false,
             refusal_reason: Some("already running from /dev/mmcblk0".into()),
             installed_notice: None,
+            hibernate_swap_detected: false,
             tools: Vec::new(),
         };
 

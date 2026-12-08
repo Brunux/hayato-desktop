@@ -820,6 +820,16 @@ Add a probe when a new state is introduced.
   (rsync filters are first-match): the image builds the font cache once, and dropping it made the
   first window walk every font directory on the installed disk. `install-emmc.sh` carries the same
   pair.
+- **Hibernate wiring (`installer/` + `system/swap.rs`, user-managed swap)**: The installer never
+  creates an internal swap partition; swap storage stays user-managed (e.g. `hayato_swap` via
+  Auxiliary Swap). Instead, `InstallConfig.enable_hibernate` (Step 4 toggle + `--hibernate` /
+  `--no-hibernate` on `apply --clone`, defaulting to `preflight.hibernate_swap_detected`) wires
+  `boot::resolve_resume_arg` (`resume=LABEL=hayato_swap`, or preserves the live session's `resume=`
+  / `resume_offset=`) into all three boot backends (`Depthcharge`, `Uefi`, `Extlinux`). After
+  installation, `system/swap.rs` (`SwapScreen`) surfaces live `HIBERNATE RESUME` status and a
+  Cancel-first confirmed `Enable hibernate` / `Disable hibernate` action calling
+  `sudo -n env CONFIRM=yes RESUME=yes|no /usr/libexec/hayato/install-boot.sh`, and strips `resume=`
+  when turning off auxiliary swap so boot never stalls waiting for a removed swap card.
 - **The browser is one indirection.** `~/.config/bin/hayato-browser` is the only reader of
   `xdg-settings get default-web-browser` (what Settings writes); the `$mod+Shift+Return` key, the
   `/usr/local/bin/xdg-open` shim, `system::portal` and Files' browser fallback all go through it.

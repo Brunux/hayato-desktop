@@ -443,29 +443,38 @@ lock instead of a flat colour.
   **label** is enough: a swap partition labelled `hayato_swap` plus
   `resume=LABEL=hayato_swap` on the command line.
 
-The **Auxiliary swap** row in Places (and in the root menu) writes that partition
+The **Auxiliary swap** row in Places (and in the root menu / `hayato menu swap`) writes that partition
 and the `/etc/fstab` line that activates it on every boot, with priority 10 so
 zram keeps being used first. If the card already carries a swap area - whatever
 its label, including one written by an older release - the row offers to **adopt
 it**: the partition is relabelled `hayato_swap`, the `/etc/fstab` line is written
 and it is activated, with nothing erased. Erasing and repartitioning stays a
 separate choice, and when no swap area is found the row offers to create one from
-the whole card or a fixed 2/4/8 GiB slice. It does not add `resume=`: that is a
-kernel command line change and needs the kernel partition rebuilt. The image
-ships the checkout it was built from, so this is done once, on the machine:
+the whole card or a fixed 2/4/8 GiB slice. Once auxiliary swap is configured, the
+same screen displays the live `HIBERNATE RESUME` kernel status and provides a
+one-click **Enable hibernate** / **Disable hibernate** action (running
+`/usr/libexec/hayato/install-boot.sh` with `RESUME=yes` or `RESUME=no`), and
+turning auxiliary swap off automatically removes `resume=` if it was enabled.
+The GUI installer (`hayato installer`, Step 4) also includes an **Enable hibernate
+(`resume=LABEL=hayato_swap`)** checkbox — auto-checked when a `hayato_swap`
+partition or `resume=` argument is already present on the live session, and
+overridable with `--hibernate` / `--no-hibernate` in headless `--clone` mode —
+wiring `resume=` into Depthcharge, UEFI (`systemd-boot`), and `extlinux` while
+leaving swap storage under your control. You can also run the boot helper
+directly on the machine:
 
 ```sh
-CONFIRM=yes RESUME=yes /usr/libexec/hayato/install-kpart.sh
+CONFIRM=yes RESUME=yes /usr/libexec/hayato/install-boot.sh
 ```
 
-`install-kpart.sh` asks for `CONFIRM=yes` because it rewrites the partition this
-system booted from, and it keeps a copy of what it replaced. It also **carries a
+`install-boot.sh` (and `install-kpart.sh` on Chromebooks) asks for `CONFIRM=yes` because it rewrites the boot entry or kernel partition this
+system booted from, and keeps a backup on Depthcharge. It also **carries a
 `resume=` the machine already has across a kernel update**, because dropping it is
 silent: the machine keeps hibernating and then boots cold with the session gone.
 `RESUME=yes` is how it gets added the first time, and `RESUME=no` is how a machine
-whose swap card is gone gets rid of it. Nothing is in the image's own command
-line: a card with no `hayato_swap` partition boots exactly as it did before,
-because only a machine that asked for `resume=` waits for one.
+whose swap card is gone gets rid of it. Nothing is in the stock image's own command
+line: a system with no `hayato_swap` partition boots without waiting,
+because only a system that opted into `resume=` waits for one.
 
 `sway-hibernate` (in the root menu, and as a launcher entry) checks both and says
 which one is missing. It never hibernates into a swap the machine cannot resume
@@ -531,7 +540,10 @@ keeping all key bindings, root/all-tools search (*Install Hayato*, `Alt+Space` /
 4. **Target Storage & Partition Review (Gated Confirmation)**:
    Displays the boot-specific GPT layout (`pmOS_kernel`/`pmOS_boot`/`pmOS_root` for `depthcharge`,
    `hayato_efi`/`hayato_root` for `uefi`, `hayato_boot`/`hayato_root` for `extlinux`), switches
-   candidates when multiple non-active disks exist, starts cursor focus safely on `[ Cancel / Back ]`,
+   candidates when multiple non-active disks exist, provides an **Enable hibernate
+   (`resume=LABEL=hayato_swap`)** toggle (pre-checked when `hayato_swap` or `resume=` is detected;
+   `--hibernate` / `--no-hibernate` in headless `--clone` mode; swap storage itself remains
+   user-managed via Auxiliary Swap), starts cursor focus safely on `[ Cancel / Back ]`,
    and locks `[ Erase Disk & Install ]` until the target short name (e.g., `mmcblk0`, `nvme0n1`)
    or `DESTROY` is entered.
 5. **TaskView Installation Progress**:

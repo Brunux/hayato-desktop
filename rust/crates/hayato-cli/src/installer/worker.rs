@@ -330,16 +330,29 @@ fn run_real_install(
         Err(e) => return fail_state(state_path, &mut state, &mut log_file, &e),
     };
     let root_uuid_str = root_uuid.clone();
+    let running_cmdline = fs::read_to_string("/proc/cmdline").unwrap_or_default();
+    let resume_arg = boot::resolve_resume_arg(config.enable_hibernate, &running_cmdline);
 
     // Pre-build depthcharge kpart before first target write so verification failures abort safely.
     let prebuilt_kpart = if info.boot_type == BootType::Depthcharge {
+        let resume_note = resume_arg
+            .as_deref()
+            .map(|r| format!(" ({r})"))
+            .unwrap_or_default();
         log_line(
             state_path,
             &mut state,
             &mut log_file,
-            &format!("Pre-building signed depthcharge FIT for root=UUID={root_uuid_str}"),
+            &format!(
+                "Pre-building signed depthcharge FIT for root=UUID={root_uuid_str}{resume_note}"
+            ),
         );
-        match boot::prebuild_depthcharge_kpart(info, &root_uuid_str, state_dir) {
+        match boot::prebuild_depthcharge_kpart(
+            info,
+            &root_uuid_str,
+            resume_arg.as_deref(),
+            state_dir,
+        ) {
             Ok(k) => {
                 log_line(
                     state_path,
@@ -454,7 +467,13 @@ fn run_real_install(
                 info.boot_type.as_str()
             ),
         );
-        boot::install_boot_target(&mounted.root, info, &layout, prebuilt_kpart.as_ref())?;
+        boot::install_boot_target(
+            &mounted.root,
+            info,
+            &layout,
+            resume_arg.as_deref(),
+            prebuilt_kpart.as_ref(),
+        )?;
 
         state.phase_index = 5;
         state.phase_name = phase_label(5, info.boot_type).to_string();
