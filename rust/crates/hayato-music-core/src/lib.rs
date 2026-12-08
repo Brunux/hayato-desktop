@@ -12,6 +12,7 @@ pub mod library;
 pub mod lyrics;
 pub mod mpris;
 pub mod providers;
+pub mod setup;
 #[cfg(feature = "spotify")]
 pub mod spotify;
 

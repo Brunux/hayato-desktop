@@ -45,7 +45,11 @@ Rootfs assembly, bootloaders, image creation, and eMMC installers belong in `hay
     person picks This Device or librespot credentials already exist, and drops it on log out
     (`connect::discovery_after`, unit-tested). `Esc` hides to the scratchpad and the process lives
     until `q`, so the key bar, the in-window status line and the `custom/cassette` tooltip all say
-    `q` quits.
+    `q` quits. Setup is driven by the modular `hayato_music_core::setup::SetupBackend` trait
+    (`builtin_backends()`, currently `Spotify` and `Local Music`) rendered generically inside
+    `CassettePhase::SetupWizard` (`hayato-cassette/src/wizard.rs`, `--setup [service]`); canceling
+    an in-flight browser OAuth wait flips a shared `AtomicBool` (`ProviderCmd::CancelAuth`) to
+    release `127.0.0.1:8898` within `120 ms`.
   - `spike-sixel`: Sixel image preview probe.
 
 ## Enforced Architecture & Design-System Invariants

@@ -64,7 +64,7 @@ pub enum ConnectEvent {
 
 #[derive(Debug)]
 enum ConnectCmd {
-    PairOAuth,
+    PairOAuth(Arc<AtomicBool>),
     ClearAndDisconnect,
     Play,
     Pause,
@@ -109,7 +109,11 @@ impl LocalConnect {
     }
 
     pub fn pair_oauth(&self) {
-        let _ = self.tx.send(ConnectCmd::PairOAuth);
+        self.pair_oauth_cancelable(Arc::new(AtomicBool::new(false)));
+    }
+
+    pub fn pair_oauth_cancelable(&self, cancel: Arc<AtomicBool>) {
+        let _ = self.tx.send(ConnectCmd::PairOAuth(cancel));
     }
 
     pub fn clear_and_disconnect(&self) {
@@ -463,7 +467,7 @@ fn advertise_on_launch(has_credentials: bool) -> bool {
 /// out) stops it. Nothing else changes it.
 fn discovery_after(cmd: Option<&ConnectCmd>, running: bool) -> DiscoveryChange {
     match cmd {
-        Some(ConnectCmd::PairOAuth) if !running => DiscoveryChange::Start,
+        Some(ConnectCmd::PairOAuth(_)) if !running => DiscoveryChange::Start,
         Some(ConnectCmd::ClearAndDisconnect) if running => DiscoveryChange::Stop,
         _ => DiscoveryChange::Keep,
     }
@@ -552,12 +556,14 @@ async fn handle_cmd(
                 }
             }
         }
-        Some(ConnectCmd::PairOAuth) => {
+        Some(ConnectCmd::PairOAuth(cancel)) => {
             let _ = ev_tx.send(ConnectEvent::Status(
                 "Opening browser to enable This Device audio…".into(),
             ));
             let cid = client_id.to_string();
-            let res = tokio::task::spawn_blocking(move || run_streaming_pkce(&cid)).await;
+            let cancel_bg = Arc::clone(&cancel);
+            let res =
+                tokio::task::spawn_blocking(move || run_streaming_pkce(&cid, &cancel_bg)).await;
             match res {
                 Ok(Ok(access_token)) => {
                     if let Some(old) = active.take() {
@@ -589,7 +595,13 @@ async fn handle_cmd(
                     }
                 }
                 Ok(Err(e)) => {
-                    let _ = ev_tx.send(ConnectEvent::Error(e));
+                    if cancel.load(Ordering::Relaxed) {
+                        let _ = ev_tx.send(ConnectEvent::Status(
+                            "Cancelled This Device audio pairing".into(),
+                        ));
+                    } else {
+                        let _ = ev_tx.send(ConnectEvent::Error(e));
+                    }
                 }
                 Err(e) => {
                     let _ = ev_tx.send(ConnectEvent::Error(format!("OAuth task failed: {e}")));
@@ -602,7 +614,7 @@ async fn handle_cmd(
 
 /// Silent browser PKCE flow requesting the `streaming` scope using librespot's
 /// built-in Keymaster client ID (never writes to stdout, safe inside Ratatui TUI).
-fn run_streaming_pkce(client_id: &str) -> Result<String, String> {
+fn run_streaming_pkce(client_id: &str, cancel: &AtomicBool) -> Result<String, String> {
     let listener = TcpListener::bind("127.0.0.1:8898")
         .map_err(|e| format!("bind 127.0.0.1:8898 for local audio login: {e}"))?;
     let _ = listener.set_nonblocking(true);
@@ -631,6 +643,7 @@ fn run_streaming_pkce(client_id: &str) -> Result<String, String> {
         "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<html><body style='background:#111;color:#eee;font-family:monospace;padding:2rem'><h2>Hayato Cassette This Device Audio Enabled!</h2><p>You can close this tab and return to Hayato Cassette.</p></body></html>",
         "Timed out waiting for This Device audio login (120s)",
         "Spotify rejected streaming login",
+        cancel,
     )?;
 
     let form = format!(
@@ -670,7 +683,7 @@ mod tests {
 
     #[test]
     fn only_picking_this_device_starts_the_lan_advert() {
-        let pair = ConnectCmd::PairOAuth;
+        let pair = ConnectCmd::PairOAuth(Arc::new(AtomicBool::new(false)));
         let clear = ConnectCmd::ClearAndDisconnect;
         let play = ConnectCmd::Play;
         assert_eq!(discovery_after(Some(&pair), false), DiscoveryChange::Start);

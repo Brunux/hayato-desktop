@@ -205,6 +205,7 @@ pub enum ProviderCmd {
     SpotifyLogin {
         client_id: String,
     },
+    CancelAuth,
     SpotifyReloadAuth,
     SpotifyLogout,
     SetFocused(bool),
@@ -328,6 +329,8 @@ fn worker_loop(
     let mut local_device_id: Option<String> = None;
     #[cfg(feature = "spotify")]
     let mut using_local_device = true;
+    #[cfg(feature = "spotify")]
+    let mut active_auth_cancel: Option<Arc<AtomicBool>> = None;
 
     let mut focused = true;
     let mut last_poll = Instant::now() - Duration::from_secs(10);
@@ -596,7 +599,19 @@ fn worker_loop(
             Ok(ProviderCmd::EnableLocalConnect) => {
                 #[cfg(feature = "spotify")]
                 {
-                    local_connect.pair_oauth();
+                    if let Some(prev) = active_auth_cancel.take() {
+                        prev.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    let cancel = Arc::new(AtomicBool::new(false));
+                    active_auth_cancel = Some(Arc::clone(&cancel));
+                    local_connect.pair_oauth_cancelable(cancel);
+                }
+            }
+            Ok(ProviderCmd::CancelAuth) =>
+            {
+                #[cfg(feature = "spotify")]
+                if let Some(prev) = active_auth_cancel.take() {
+                    prev.store(true, std::sync::atomic::Ordering::Relaxed);
                 }
             }
             Ok(ProviderCmd::RefreshDevices) => {
@@ -617,13 +632,18 @@ fn worker_loop(
             Ok(ProviderCmd::SpotifyLogin { client_id }) => {
                 #[cfg(feature = "spotify")]
                 {
+                    if let Some(prev) = active_auth_cancel.take() {
+                        prev.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    let cancel = Arc::new(AtomicBool::new(false));
+                    active_auth_cancel = Some(Arc::clone(&cancel));
                     let ev_tx_pkce = ev_tx.clone();
                     let cmd_tx_pkce = cmd_tx.clone();
                     let _ = thread::Builder::new()
                         .name("cassette-spotify-pkce".into())
                         .spawn(move || {
                             let mut temp = spotify::SpotifyProvider::from_saved();
-                            match temp.login_pkce(&client_id) {
+                            match temp.login_pkce_cancelable(&client_id, &cancel) {
                                 Ok((name, prem)) => {
                                     let _ = ev_tx_pkce.send(ProviderEvent::SpotifyAuthChanged {
                                         authenticated: true,
@@ -636,7 +656,13 @@ fn worker_loop(
                                     let _ = cmd_tx_pkce.send(ProviderCmd::SpotifyReloadAuth);
                                 }
                                 Err(e) => {
-                                    let _ = ev_tx_pkce.send(ProviderEvent::Error(e));
+                                    if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                                        let _ = ev_tx_pkce.send(ProviderEvent::Status(
+                                            "Cancelled Spotify browser login".into(),
+                                        ));
+                                    } else {
+                                        let _ = ev_tx_pkce.send(ProviderEvent::Error(e));
+                                    }
                                 }
                             }
                         });

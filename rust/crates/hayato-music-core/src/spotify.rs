@@ -22,6 +22,7 @@ use std::net::TcpListener;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -176,16 +177,20 @@ fn ct_eq(a: &str, b: &str) -> bool {
     a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-/// Accept requests on the callback listener until one carries `state`.
+/// Accept requests on the callback listener until one carries `state` or `cancel` flips.
 pub(crate) fn wait_for_oauth_code(
     listener: &TcpListener,
     state: &str,
     ok_html: &str,
     timeout_msg: &str,
     reject_prefix: &str,
+    cancel: &AtomicBool,
 ) -> Result<String, String> {
     let deadline = SystemTime::now() + Duration::from_secs(120);
     loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err("Login cancelled".to_string());
+        }
         if SystemTime::now() >= deadline {
             return Err(timeout_msg.to_string());
         }
@@ -281,6 +286,13 @@ pub fn authorize_url(client_id: &str, challenge: &str, state: &str) -> String {
 /// Run the interactive PKCE login: opens the default browser to Spotify's auth page and
 /// listens on `127.0.0.1:8898/callback` for up to 120 seconds.
 pub fn login_pkce(client_id: &str) -> Result<SpotifyToken, String> {
+    let never = AtomicBool::new(false);
+    login_pkce_cancelable(client_id, &never)
+}
+
+/// Cancelable interactive PKCE login: flipping `cancel` stops waiting and releases
+/// `127.0.0.1:8898` within 120 ms so the user can cancel or retry cleanly.
+pub fn login_pkce_cancelable(client_id: &str, cancel: &AtomicBool) -> Result<SpotifyToken, String> {
     let cid = client_id.trim();
     if cid.is_empty() {
         return Err("Enter your Spotify Developer Client ID in Settings first".to_string());
@@ -307,6 +319,7 @@ pub fn login_pkce(client_id: &str) -> Result<SpotifyToken, String> {
         "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<html><body style='background:#111;color:#eee;font-family:monospace;padding:2rem'><h2>Hayato Cassette connected!</h2><p>You can close this tab and return to Hayato Cassette.</p></body></html>",
         "Timed out waiting for Spotify browser login (120s)",
         "Spotify rejected login",
+        cancel,
     )?;
 
     exchange_code(cid, &code, &verifier)
@@ -778,5 +791,14 @@ mod tests {
         assert!(u.contains("client_id=my_cid"));
         assert!(u.contains("code_challenge_method=S256"));
         assert!(u.contains("code_challenge=chal123"));
+    }
+
+    #[test]
+    fn wait_for_oauth_code_cancels_promptly() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let cancel = AtomicBool::new(true);
+        let res = wait_for_oauth_code(&listener, "state123", "ok", "timeout", "rejected", &cancel);
+        assert_eq!(res.unwrap_err(), "Login cancelled");
     }
 }

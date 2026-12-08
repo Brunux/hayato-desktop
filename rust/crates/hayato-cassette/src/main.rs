@@ -4,6 +4,7 @@
 mod art;
 mod screen;
 mod sway_ipc;
+mod wizard;
 
 use std::io::{self, IsTerminal};
 use std::os::unix::io::AsRawFd;
@@ -78,7 +79,9 @@ fn main() {
             VERSION.trim()
         );
         println!();
-        println!("usage: hayato-cassette [--toggle | --bar | --mini | --play FILE]");
+        println!(
+            "usage: hayato-cassette [--toggle | --bar | --mini | --play FILE | --setup [SERVICE]]"
+        );
         return;
     }
     if args.iter().any(|a| a == "--bar") {
@@ -92,20 +95,19 @@ fn main() {
 
     if let Some(bad) = unknown_flag(&args) {
         eprintln!("hayato-cassette: unknown option: {bad}");
-        eprintln!("usage: hayato-cassette [--toggle | --bar | --mini | --play FILE]");
+        eprintln!(
+            "usage: hayato-cassette [--toggle | --bar | --mini | --play FILE | --setup [SERVICE]]"
+        );
         std::process::exit(2);
     }
 
-    let start_mini = args.iter().any(|a| a == "--mini");
-    let play_file = args
-        .windows(2)
-        .find(|w| w[0] == "--play")
-        .map(|w| PathBuf::from(&w[1]))
-        .or_else(|| args.iter().find(|a| !a.starts_with('-')).map(PathBuf::from));
+    let start_setup = parse_setup_flag(&args);
+    let start_mini = start_setup.is_none() && args.iter().any(|a| a == "--mini");
+    let play_file = parse_play_file(&args);
 
     // If invoked without a TTY (e.g. from root menu or keybinding), spawn foot
     if !io::stdout().is_terminal() && std::env::var_os("WAYLAND_DISPLAY").is_some() {
-        spawn_in_foot(start_mini, play_file.as_deref());
+        spawn_in_foot(start_mini, play_file.as_deref(), start_setup.as_ref());
         return;
     }
 
@@ -118,12 +120,56 @@ fn main() {
     let _ = std::fs::create_dir_all(runtime_dir());
     let _ = std::fs::write(&pid_file, std::process::id().to_string());
 
-    let code = run_tui(play_file, start_mini);
+    let code = run_tui(play_file, start_mini, start_setup);
 
     clear_now_playing();
     let _ = std::fs::remove_file(runtime_dir().join("mode"));
     let _ = std::fs::remove_file(&pid_file);
     std::process::exit(code);
+}
+
+fn parse_setup_flag(args: &[String]) -> Option<Option<String>> {
+    for (i, arg) in args.iter().enumerate() {
+        if arg == "--" {
+            break;
+        }
+        if arg == "--setup" {
+            let service = args
+                .get(i + 1)
+                .filter(|next| !next.starts_with('-'))
+                .cloned();
+            return Some(service);
+        }
+        if let Some(rest) = arg.strip_prefix("--setup=") {
+            let service = (!rest.is_empty()).then(|| rest.to_string());
+            return Some(service);
+        }
+    }
+    None
+}
+
+fn parse_play_file(args: &[String]) -> Option<PathBuf> {
+    if let Some(w) = args.windows(2).find(|w| w[0] == "--play") {
+        return Some(PathBuf::from(&w[1]));
+    }
+    let mut skip_next = false;
+    for arg in args {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        if arg == "--play" || arg == "--setup" {
+            skip_next = true;
+            continue;
+        }
+        if arg == "--" {
+            continue;
+        }
+        if !arg.starts_with('-') {
+            return Some(PathBuf::from(arg));
+        }
+    }
+    None
 }
 
 fn unknown_flag(args: &[String]) -> Option<&str> {
@@ -140,6 +186,9 @@ fn unknown_flag(args: &[String]) -> Option<&str> {
             skip_next = true;
             continue;
         }
+        if arg == "--setup" || arg.starts_with("--setup=") {
+            continue;
+        }
         if arg.starts_with('-')
             && !matches!(
                 arg.as_str(),
@@ -152,7 +201,11 @@ fn unknown_flag(args: &[String]) -> Option<&str> {
     None
 }
 
-fn run_tui(play_file: Option<PathBuf>, start_mini: bool) -> i32 {
+fn run_tui(
+    play_file: Option<PathBuf>,
+    start_mini: bool,
+    start_setup: Option<Option<String>>,
+) -> i32 {
     if enable_raw_mode().is_err() {
         return 3;
     }
@@ -187,6 +240,9 @@ fn run_tui(play_file: Option<PathBuf>, start_mini: bool) -> i32 {
 
     let design = Design::for_session(std::env::var("XDG_RUNTIME_DIR").ok().as_deref());
     let mut screen = CassetteScreen::new(play_file, start_mini, &design);
+    if let Some(service) = start_setup {
+        screen.open_setup_wizard(service.as_deref());
+    }
     let code = App::new(Header::new("Hayato").subtitle("Cassette"))
         .design(design)
         .screen(&mut screen)
@@ -223,27 +279,37 @@ fn toggle_window() {
             let _ = sway_ipc::show_from_scratchpad(mini);
         }
         sway_ipc::WindowState::Absent => {
-            spawn_in_foot(mini, None);
+            spawn_in_foot(mini, None, None);
         }
     }
 }
 
-fn spawn_in_foot(mini: bool, play_file: Option<&std::path::Path>) {
+fn spawn_in_foot(mini: bool, play_file: Option<&std::path::Path>, setup: Option<&Option<String>>) {
     let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("hayato-cassette"));
     let mut cmd = Command::new("foot");
     cmd.args([
         "--app-id",
         sway_ipc::APP_ID,
         "--window-size-pixels",
-        if mini { "560x300" } else { "1120x680" },
+        if mini && setup.is_none() {
+            "560x300"
+        } else {
+            "1120x680"
+        },
         "--",
     ])
     .arg(exe);
-    if mini {
+    if mini && setup.is_none() {
         cmd.arg("--mini");
     }
     if let Some(p) = play_file {
         cmd.arg("--play").arg(p);
+    }
+    if let Some(service) = setup {
+        cmd.arg("--setup");
+        if let Some(slug) = service {
+            cmd.arg(slug);
+        }
     }
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -365,10 +431,23 @@ mod tests {
     fn unknown_flag_rejects_unrecognized_flags_without_launching() {
         let s = |v: &[&str]| v.iter().map(|x| (*x).to_string()).collect::<Vec<_>>();
         assert_eq!(unknown_flag(&s(&["--bar"])), None);
+        assert_eq!(unknown_flag(&s(&["--setup"])), None);
+        assert_eq!(unknown_flag(&s(&["--setup", "spotify"])), None);
+        assert_eq!(unknown_flag(&s(&["--setup=local"])), None);
         assert_eq!(
             unknown_flag(&s(&["--mini", "--play", "-odd-name.flac"])),
             None
         );
         assert_eq!(unknown_flag(&s(&["--unknown"])), Some("--unknown"));
+        assert_eq!(parse_setup_flag(&s(&["--setup"])), Some(None));
+        assert_eq!(
+            parse_setup_flag(&s(&["--setup", "spotify"])),
+            Some(Some("spotify".to_string()))
+        );
+        assert_eq!(
+            parse_setup_flag(&s(&["--setup=local"])),
+            Some(Some("local".to_string()))
+        );
+        assert_eq!(parse_play_file(&s(&["--setup", "spotify"])), None);
     }
 }

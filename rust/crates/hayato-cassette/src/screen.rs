@@ -29,6 +29,7 @@ use hayato_music_core::providers::{
     Collection, CollectionItems, CollectionKind, PlaybackDevice, ProviderCmd, ProviderEvent,
     ProviderHub, ProviderId, SearchResults,
 };
+use hayato_music_core::setup::{SetupEffect, SetupSnapshot};
 use hayato_music_core::{
     CassetteConfig, NowPlayingFile, PlayState, Queue, RepeatMode, SourceKind, Track, TrackId,
     VisualizerMode, cache_dir, format_time, load_config, runtime_dir, save_config,
@@ -50,6 +51,7 @@ use tui_big_text::{BigText, PixelSize};
 
 use crate::art::AlbumArt;
 use crate::sway_ipc;
+use crate::wizard::{HIT_WIZARD_BASE, SetupWizardState, WizardOutcome};
 
 /// Global flag set by `SIGUSR1` when `hayato theme set` reloads palettes live.
 pub static THEME_RELOAD_FLAG: AtomicBool = AtomicBool::new(false);
@@ -159,6 +161,7 @@ enum CassettePhase {
     ConfirmClearQueue(Confirm),
     ConfirmLogoutSpotify(Confirm),
     EditClientId(Input),
+    SetupWizard(Box<SetupWizardState>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1130,6 +1133,18 @@ impl CassetteScreen {
             }
             s_rows.push(row);
         }
+        if self.filtered_collections.is_empty()
+            && self.source_filter == SourceFilter::Spotify
+            && !self.spotify_authed
+        {
+            s_rows.push(
+                Row::new("Set up Spotify")
+                    .detail("Open guided Setup Wizard")
+                    .value("Enter")
+                    .glyph(Glyph::Star)
+                    .tone(ColorRole::Accent),
+            );
+        }
         self.sidebar_list.update_rows(s_rows);
     }
 
@@ -1295,6 +1310,11 @@ impl CassetteScreen {
             "Play Spotify directly on this Chromebook (1-click browser pairing or LAN Connect)"
         };
         let rows = vec![
+            Row::new("Setup Wizard — Configure music services")
+                .detail("Guided setup for Spotify, This Device audio & local music folders")
+                .value("open")
+                .glyph(Glyph::Star)
+                .tone(ColorRole::Accent),
             Row::new(if self.spotify_authed {
                 "Spotify Account (Enter to Sign Out)"
             } else {
@@ -1335,6 +1355,152 @@ impl CassetteScreen {
         self.settings_list.update_rows(rows);
     }
 
+    pub fn setup_snapshot(&self) -> SetupSnapshot {
+        let spotify_playlist_count = self
+            .collections
+            .iter()
+            .filter(|c| c.provider == ProviderId::Spotify)
+            .count();
+        SetupSnapshot {
+            config: self.config.clone(),
+            local_track_count: self.local_tracks.len(),
+            spotify_authed: self.spotify_authed,
+            spotify_user: self.spotify_user.clone(),
+            spotify_premium: self.spotify_premium,
+            local_connect_ready: self.local_connect_ready,
+            spotify_device_count: self.devices.len(),
+            spotify_playlist_count,
+        }
+    }
+
+    pub fn open_setup_wizard(&mut self, direct_slug: Option<&str>) {
+        if self.mini {
+            self.set_mini_mode(false);
+        }
+        let snap = self.setup_snapshot();
+        let wiz = SetupWizardState::open(&snap, direct_slug);
+        self.phase = CassettePhase::SetupWizard(Box::new(wiz));
+        self.sync_chrome();
+    }
+
+    #[allow(dead_code)]
+    pub fn wizard_mut(&mut self) -> Option<&mut SetupWizardState> {
+        match &mut self.phase {
+            CassettePhase::SetupWizard(wiz) => Some(wiz.as_mut()),
+            _ => None,
+        }
+    }
+
+    fn sync_wizard_snapshot(&mut self) {
+        if matches!(self.phase, CassettePhase::SetupWizard(_)) {
+            let snap = self.setup_snapshot();
+            if let CassettePhase::SetupWizard(wiz) = &mut self.phase {
+                wiz.on_snapshot_changed(&snap);
+            }
+            self.sync_chrome();
+        }
+    }
+
+    fn handle_wizard_outcome(&mut self, outcome: WizardOutcome) {
+        match outcome {
+            WizardOutcome::None => {
+                self.sync_chrome();
+            }
+            WizardOutcome::Close => {
+                self.phase = CassettePhase::Normal;
+                self.sync_chrome();
+            }
+            WizardOutcome::FinishAndRefresh => {
+                self.hub.send(ProviderCmd::RefreshAll {
+                    music_dirs: self.config.music_dirs.clone(),
+                });
+                self.phase = CassettePhase::Normal;
+                self.set_notice(StatusTone::Ok, "Setup saved — refreshing library…", Some(3));
+                self.sync_chrome();
+            }
+            WizardOutcome::CancelAuth => {
+                self.hub.send(ProviderCmd::CancelAuth);
+                self.sync_chrome();
+            }
+            WizardOutcome::CopyText { text, label } => {
+                if !self.headless_test {
+                    let mut cmd = Command::new("wl-copy");
+                    cmd.arg("--")
+                        .arg(&text)
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null());
+                    let _ = hayato_ui::reap::spawn_reaped(&mut cmd);
+                }
+                if let CassettePhase::SetupWizard(wiz) = &mut self.phase {
+                    wiz.set_feedback(ColorRole::Ok, format!("✓ Copied {label}"));
+                }
+                self.sync_chrome();
+            }
+            WizardOutcome::OpenUrl(url) => {
+                if !self.headless_test {
+                    let mut cmd = Command::new("xdg-open");
+                    cmd.arg(&url)
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null());
+                    let _ = hayato_ui::reap::spawn_reaped(&mut cmd);
+                }
+                if let CassettePhase::SetupWizard(wiz) = &mut self.phase {
+                    wiz.set_feedback(
+                        ColorRole::AccentAlt,
+                        "Opened browser — finish there and return to Cassette",
+                    );
+                }
+                self.sync_chrome();
+            }
+            WizardOutcome::Effect(effect) => {
+                match effect {
+                    SetupEffect::SaveSpotifyClientId(cid) => {
+                        self.config.spotify_client_id = cid;
+                        if !self.headless_test {
+                            let _ = save_config(&self.config);
+                        }
+                        self.rebuild_settings_rows();
+                    }
+                    SetupEffect::SpotifyLogin { client_id } => {
+                        self.hub.send(ProviderCmd::SpotifyLogin { client_id });
+                    }
+                    SetupEffect::SpotifyLogout => {
+                        self.hub.send(ProviderCmd::SpotifyLogout);
+                    }
+                    SetupEffect::EnableLocalConnect => {
+                        self.hub.send(ProviderCmd::EnableLocalConnect);
+                    }
+                    SetupEffect::AddMusicDir(path) => {
+                        if !self.config.music_dirs.contains(&path) {
+                            self.config.music_dirs.push(path);
+                            if !self.headless_test {
+                                let _ = save_config(&self.config);
+                            }
+                            self.rebuild_settings_rows();
+                        }
+                    }
+                    SetupEffect::RemoveMusicDir(idx) => {
+                        if idx < self.config.music_dirs.len() {
+                            self.config.music_dirs.remove(idx);
+                            if !self.headless_test {
+                                let _ = save_config(&self.config);
+                            }
+                            self.rebuild_settings_rows();
+                        }
+                    }
+                    SetupEffect::RefreshAll => {
+                        self.hub.send(ProviderCmd::RefreshAll {
+                            music_dirs: self.config.music_dirs.clone(),
+                        });
+                    }
+                }
+                self.sync_wizard_snapshot();
+            }
+        }
+    }
+
     fn rebuild_device_pill(&mut self) {
         if !self.spotify_authed {
             self.device_pill_buf = "Local Audio".to_string();
@@ -1356,10 +1522,7 @@ impl CassetteScreen {
     /// is one request on the provider thread, never I/O on the UI thread.
     fn open_device_picker(&mut self) {
         if !self.spotify_authed {
-            self.prev_stage = self.stage.clone();
-            self.stage = MainStage::Settings;
-            self.focus = Focus::Main;
-            self.sync_chrome();
+            self.open_setup_wizard(Some("spotify"));
             return;
         }
         self.hub.send(ProviderCmd::RefreshDevices);
@@ -1453,6 +1616,9 @@ impl CassetteScreen {
     fn open_palette(&mut self) {
         let mut list = ListState::new().ranked();
         list.set_rows(vec![
+            Row::new("Setup Wizard — Configure music services")
+                .value("setup")
+                .glyph(Glyph::Star),
             Row::new("Play / Pause").value("Space").glyph(Glyph::Play),
             Row::new("Spotify Connect Devices")
                 .value("D")
@@ -1495,6 +1661,11 @@ impl CassetteScreen {
     }
 
     fn sync_chrome(&mut self) {
+        if let CassettePhase::SetupWizard(wiz) = &self.phase {
+            self.header = wiz.header();
+            self.keybar = wiz.keybar();
+            return;
+        }
         let sub = if self.mini {
             "Cassette [MINI]"
         } else {
@@ -1532,6 +1703,7 @@ impl CassetteScreen {
                 KeyHint::new("Enter", "confirm"),
                 KeyHint::new("Esc", "cancel"),
             ],
+            CassettePhase::SetupWizard(wiz) => wiz.keybar(),
             CassettePhase::Normal => match self.focus {
                 Focus::SearchBar => vec![
                     KeyHint::new("Enter", "play"),
@@ -1593,6 +1765,13 @@ impl CassetteScreen {
                         && let Some(first) = self.filtered_collections.first().cloned()
                     {
                         self.open_collection(first);
+                    }
+                    if matches!(self.phase, CassettePhase::SetupWizard(_)) {
+                        let snap = self.setup_snapshot();
+                        if let CassettePhase::SetupWizard(wiz) = &mut self.phase {
+                            wiz.on_library_refreshed(&snap);
+                        }
+                        self.sync_chrome();
                     }
                     if self.stage == MainStage::Search {
                         self.rebuild_search_rows();
@@ -1677,6 +1856,7 @@ impl CassetteScreen {
                     if matches!(self.phase, CassettePhase::DevicePicker(_)) {
                         self.rebuild_device_picker();
                     }
+                    self.sync_wizard_snapshot();
                     self.sync_chrome();
                 }
                 ProviderEvent::RemotePlayback(snap) => {
@@ -1746,6 +1926,7 @@ impl CassetteScreen {
                     self.spotify_premium = is_premium;
                     self.rebuild_sidebar_and_home();
                     self.rebuild_settings_rows();
+                    self.sync_wizard_snapshot();
                     self.sync_chrome();
                 }
                 ProviderEvent::LyricsLoaded { track_id, lyrics } => {
@@ -1767,6 +1948,10 @@ impl CassetteScreen {
                     }
                     self.search_in_flight = false;
                     self.lyrics_loading = false;
+                    if let CassettePhase::SetupWizard(wiz) = &mut self.phase {
+                        wiz.on_provider_error(&msg);
+                        self.sync_chrome();
+                    }
                     self.set_notice(StatusTone::Danger, msg, Some(6));
                 }
             }
@@ -1828,6 +2013,10 @@ impl CassetteScreen {
     fn activate_settings_row(&mut self, idx: usize) {
         match idx {
             0 => {
+                self.open_setup_wizard(None);
+                return;
+            }
+            1 => {
                 if self.spotify_authed {
                     let confirm = Confirm::new(
                         "Sign Out of Spotify",
@@ -1843,7 +2032,7 @@ impl CassetteScreen {
                     self.set_notice(StatusTone::Info, "Waiting for Spotify browser login…", None);
                 }
             }
-            1 => {
+            2 => {
                 if self.local_connect_ready {
                     self.preferred_device_id = None;
                     if let Some(id) = self.active_device_id() {
@@ -1866,12 +2055,12 @@ impl CassetteScreen {
                     );
                 }
             }
-            2 => {
+            3 => {
                 let mut inp = Input::new();
                 inp.set(&self.config.spotify_client_id);
                 self.phase = CassettePhase::EditClientId(inp);
             }
-            3 => {
+            4 => {
                 self.config.visualizer = self.config.visualizer.cycle();
                 let _ = save_config(&self.config);
                 self.set_notice(
@@ -1880,7 +2069,7 @@ impl CassetteScreen {
                     Some(3),
                 );
             }
-            4 => {
+            5 => {
                 self.hub.send(ProviderCmd::RefreshAll {
                     music_dirs: self.config.music_dirs.clone(),
                 });
@@ -1930,41 +2119,45 @@ impl CassetteScreen {
     fn activate_palette_row(&mut self, idx: usize) {
         self.phase = CassettePhase::Normal;
         match idx {
-            0 => self.toggle_play_pause(),
-            1 => self.open_device_picker(),
-            2 => {
+            0 => {
+                self.open_setup_wizard(None);
+                return;
+            }
+            1 => self.toggle_play_pause(),
+            2 => self.open_device_picker(),
+            3 => {
                 self.prev_stage = self.stage.clone();
                 self.stage = MainStage::Search;
                 self.focus = Focus::SearchBar;
             }
-            3 => {
+            4 => {
                 self.stage = MainStage::Visualizer;
                 self.focus = Focus::Main;
             }
-            4 => self.set_mini_mode(!self.mini),
-            5 => self.sidebar_open = !self.sidebar_open,
-            6 => {
+            5 => self.set_mini_mode(!self.mini),
+            6 => self.sidebar_open = !self.sidebar_open,
+            7 => {
                 self.drawer = if self.drawer == RightDrawer::Queue {
                     RightDrawer::Hidden
                 } else {
                     RightDrawer::Queue
                 };
             }
-            7 => {
+            8 => {
                 self.drawer = if self.drawer == RightDrawer::Lyrics {
                     RightDrawer::Hidden
                 } else {
                     RightDrawer::Lyrics
                 };
             }
-            8 => self.share_current(),
-            9 => {
+            9 => self.share_current(),
+            10 => {
                 self.hub.send(ProviderCmd::RefreshAll {
                     music_dirs: self.config.music_dirs.clone(),
                 });
                 self.set_notice(StatusTone::Info, "Refreshing library…", Some(4));
             }
-            10 => {
+            11 => {
                 if !self.queue.is_empty() {
                     match save_m3u8_playlist(
                         &self.config.music_dirs,
@@ -1980,8 +2173,8 @@ impl CassetteScreen {
                     }
                 }
             }
-            11 => self.phase = CassettePhase::Help,
-            12 => {
+            12 => self.phase = CassettePhase::Help,
+            13 => {
                 let _ = sway_ipc::hide_to_scratchpad();
             }
             _ => {}
@@ -3158,6 +3351,7 @@ impl Screen for CassetteScreen {
             CassettePhase::ConfirmClearQueue(_) => "cassette.confirm_clear",
             CassettePhase::ConfirmLogoutSpotify(_) => "cassette.confirm_logout",
             CassettePhase::EditClientId(_) => "cassette.edit_client_id",
+            CassettePhase::SetupWizard(_) => "cassette.setup",
         })
     }
 
@@ -3166,6 +3360,11 @@ impl Screen for CassetteScreen {
     }
 
     fn needs_tick(&self) -> Option<Duration> {
+        if let CassettePhase::SetupWizard(wiz) = &self.phase
+            && let Some(d) = wiz.needs_tick(false)
+        {
+            return Some(d);
+        }
         if self.fx.is_some() || self.pending_search_at.is_some() {
             return Some(Duration::from_millis(33));
         }
@@ -3201,6 +3400,15 @@ impl Screen for CassetteScreen {
         }
 
         self.drain_provider_events();
+
+        if let CassettePhase::SetupWizard(wiz) = &mut self.phase {
+            let was_running = wiz.is_job_running();
+            wiz.tick();
+            if was_running || wiz.is_job_running() {
+                self.header = wiz.header();
+                self.keybar = wiz.keybar();
+            }
+        }
 
         let spinner_active = self.loading_collection
             || self.lyrics_loading
@@ -3343,6 +3551,9 @@ impl Screen for CassetteScreen {
                                 | CassettePhase::Palette(list) => {
                                     let _ = list.handle(synth, hits.modal_list.height, design);
                                 }
+                                CassettePhase::SetupWizard(wiz) => {
+                                    wiz.handle_scroll(m.kind == MouseEventKind::ScrollUp, design);
+                                }
                                 _ => {}
                             }
                             return Outcome::Consumed;
@@ -3396,7 +3607,7 @@ impl Screen for CassetteScreen {
         }
     }
 
-    fn hit(&self, _area: Rect, x: u16, y: u16, design: &Design) -> Option<usize> {
+    fn hit(&self, area: Rect, x: u16, y: u16, design: &Design) -> Option<usize> {
         let h = self.hits.get();
         let inside = |r: Rect| {
             r.width > 0 && r.height > 0 && x >= r.x && x < r.right() && y >= r.y && y < r.bottom()
@@ -3405,6 +3616,9 @@ impl Screen for CassetteScreen {
         // Modal phases own the entire screen: never leak hits to background controls.
         match &self.phase {
             CassettePhase::Normal => {}
+            CassettePhase::SetupWizard(wiz) => {
+                return wiz.hit(area, x, y, design);
+            }
             CassettePhase::DevicePicker(list) | CassettePhase::Palette(list) => {
                 if inside(h.modal_list) {
                     return list
@@ -3502,6 +3716,17 @@ impl Screen for CassetteScreen {
         let Some(code) = row else {
             return Outcome::Continue;
         };
+        if code >= HIT_WIZARD_BASE {
+            if matches!(self.phase, CassettePhase::SetupWizard(_)) {
+                let snap = self.setup_snapshot();
+                let outcome = match &mut self.phase {
+                    CassettePhase::SetupWizard(wiz) => wiz.click(code, &snap),
+                    _ => WizardOutcome::None,
+                };
+                self.handle_wizard_outcome(outcome);
+            }
+            return Outcome::Consumed;
+        }
         if code >= HIT_MODAL_BASE {
             let idx = code - HIT_MODAL_BASE;
             match &self.phase {
@@ -3621,6 +3846,11 @@ impl Screen for CassetteScreen {
                 self.sidebar_list.set_cursor(idx);
                 if let Some(col) = self.filtered_collections.get(idx).cloned() {
                     self.open_collection(col);
+                } else if self.filtered_collections.is_empty()
+                    && self.source_filter == SourceFilter::Spotify
+                    && !self.spotify_authed
+                {
+                    self.open_setup_wizard(Some("spotify"));
                 }
             }
             c if (HIT_MAIN_BASE..HIT_DRAWER_BASE).contains(&c) => {
@@ -3665,6 +3895,14 @@ impl Screen for CassetteScreen {
 
         // Body-replacing modals (AGENTS.md Rule 11) — always update `self.hits` so
         // stale background hit rects never leak through modals.
+        if matches!(self.phase, CassettePhase::SetupWizard(_)) {
+            let snap = self.setup_snapshot();
+            if let CassettePhase::SetupWizard(wiz) = &mut self.phase {
+                wiz.draw(ctx.area, ctx.buf, ctx.design, &snap);
+            }
+            self.hits.set(hits);
+            return;
+        }
         if let CassettePhase::ConfirmClearQueue(c) = &mut self.phase {
             c.render(ctx.area, ctx.buf, ctx.design);
             self.hits.set(hits);
@@ -4026,6 +4264,23 @@ impl Screen for CassetteScreen {
         {
             return Outcome::Continue;
         }
+        if matches!(self.phase, CassettePhase::SetupWizard(_)) {
+            if key.modifiers.contains(KeyModifiers::CONTROL)
+                && matches!(key.code, KeyCode::Char('q' | 'Q'))
+            {
+                self.hub.send(ProviderCmd::CancelAuth);
+                self.engine.stop();
+                clear_now_playing();
+                return Outcome::Done(hayato_ui::app::exit::OK);
+            }
+            let snap = self.setup_snapshot();
+            let outcome = match &mut self.phase {
+                CassettePhase::SetupWizard(wiz) => wiz.handle_key(key, design, &snap),
+                _ => WizardOutcome::None,
+            };
+            self.handle_wizard_outcome(outcome);
+            return Outcome::Consumed;
+        }
         if let CassettePhase::ConfirmClearQueue(c) = &mut self.phase {
             match c.handle(key) {
                 ConfirmAction::Chosen(1) => {
@@ -4127,7 +4382,7 @@ impl Screen for CassetteScreen {
                 return Outcome::Consumed;
             }
             if let ListAction::Activated(idx) = list.handle(key, self.rows_height.get(), design) {
-                if idx == 13 {
+                if idx == 14 {
                     self.engine.stop();
                     clear_now_playing();
                     return Outcome::Done(hayato_ui::app::exit::OK);
@@ -4539,6 +4794,11 @@ impl Screen for CassetteScreen {
                         ListAction::Activated(i) => {
                             if let Some(c) = self.filtered_collections.get(i).cloned() {
                                 self.open_collection(c);
+                            } else if self.filtered_collections.is_empty()
+                                && self.source_filter == SourceFilter::Spotify
+                                && !self.spotify_authed
+                            {
+                                self.open_setup_wizard(Some("spotify"));
                             }
                             Outcome::Consumed
                         }

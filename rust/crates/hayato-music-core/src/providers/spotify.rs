@@ -67,6 +67,17 @@ impl SpotifyProvider {
         Ok(summary)
     }
 
+    pub fn login_pkce_cancelable(
+        &mut self,
+        client_id: &str,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<(String, bool), String> {
+        let tok = spotify::login_pkce_cancelable(client_id, cancel)?;
+        let summary = (tok.display_name.clone(), tok.is_premium);
+        self.token = Some(tok);
+        Ok(summary)
+    }
+
     pub fn logout(&mut self) {
         spotify::clear_token();
         self.token = None;

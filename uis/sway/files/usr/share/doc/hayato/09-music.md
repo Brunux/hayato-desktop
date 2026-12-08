@@ -53,27 +53,19 @@ appears on Waybar with a `2 px` bottom progress hairline and micro-HUD tooltip (
 Cassette exposes a standard MPRIS2 service (`org.mpris.MediaPlayer2.hayato_cassette`), so
 hardware media keys (`XF86AudioPlay`, `Next`, `Prev`) and `playerctl` control it natively.
 
-## Spotify Setup & This Device Audio
+## Setup Wizard (Spotify & Local Music)
 
-1. Press **`4`** (Settings) and choose **Spotify Developer Client ID** to paste your Client ID
-   (set redirect URI to `http://127.0.0.1:8898/callback`).
-2. Press **`Enter`** on **Sign in with Spotify (Browser PKCE)** — your browser opens to authorize
-   and returns automatically.
-3. To play Spotify audio directly on **this Chromebook** (instead of remote speakers like Echo
-   or your phone), press **`Enter`** on **This Device Audio (Spotify Connect)** (or press
-   **`D`** → **`E`** in the Device Picker) for 1-click pairing — or tap **`Hayato Cassette`**
-   in Spotify on your phone on the same Wi-Fi. Once paired, Cassette defaults Spotify playback
-   to **This Device** (`● This Device ▾`) on every launch and shuts down cleanly when closed.
-   **Nothing is advertised on the network until you do this**: Cassette announces
-   `Hayato Cassette` on the LAN (mDNS plus a listening port) only after you choose This Device
-   Audio, or on later launches once it holds This Device credentials. Signing out of Spotify
-   removes those credentials and stops the announcement. Opening Cassette just to play local
-   music never opens a LAN port.
-4. Credentials are stored strictly at `~/.config/hayato/cassette/` (`0600`, written to a
-   private temporary file and renamed into place). Tokens are passed to `curl` on its
-   standard input, never on its command line, so other accounts cannot read them from `ps`.
-   The sign-in page on `127.0.0.1:8898` only accepts the answer that carries the random
-   `state` Cassette sent; any other request to that port is ignored.
+Cassette includes a **modular, backend-driven Setup Wizard** (`hayato-cassette --setup [spotify|local]`, or **Options (`o`) → Setup Wizard**, Command Palette **`:`**, or pressing **`d`** before signing in to Spotify). Every music backend plugs into the same resumable stepper so future services integrate without changing the UI:
+
+1. **Music services hub**: Choose **Spotify** or **Local Music** and inspect live readiness progress.
+2. **Spotify (4 steps, auto-resumes where you left off)**:
+   - **Step 1 — Developer app & Client ID**: Press **`o`** to open Spotify's Developer Dashboard, **`y`** (or **`Ctrl+y`** while typing) to copy the Redirect URI (`http://127.0.0.1:8898/callback`), and paste your 32-character Client ID with live inline validation.
+   - **Step 2 — Sign in (Browser PKCE)**: Press **`Enter`** to authorize in your browser with a live spinner and elapsed timer. Press **`Esc`** at any time to cancel waiting and release port `8898` immediately.
+   - **Step 3 — This Device audio (optional, recommended for Premium)**: Enable the embedded `librespot` Spotify Connect receiver (**1-click browser pairing** or tapping **`Hayato Cassette`** in Spotify on your phone on the same Wi-Fi) so Spotify plays directly on this Chromebook with live 32-band FFT spectrum and defaults to **This Device** (`● This Device ▾`) on every launch, or press **`s`** to skip and use external speakers/phone Connect.
+     **Nothing is advertised on the network until you opt in**: Cassette announces `Hayato Cassette` on the LAN (mDNS plus a listening port) only after you enable This Device audio, or on later launches once it holds This Device credentials. Signing out of Spotify removes those credentials and stops the announcement. Opening Cassette just to play local music never opens a LAN port.
+   - **Step 4 — Verify & ready**: Live checklist of Client ID, account tier, This Device audio, and synced playlists/devices. Press **`Enter`** to refresh and start listening, or **`b`** to configure another backend.
+3. **Local Music (3 steps)**: Add or remove music folders (`~` expansion with live existence checks), trigger a background library scan, and verify indexed tracks.
+4. **Credential security**: Credentials are stored strictly at `~/.config/hayato/cassette/` (`0600`, written to a private temporary file and renamed into place). Tokens are passed to `curl` on its standard input, never on its command line, so other accounts cannot read them from `ps`. The sign-in callback on `127.0.0.1:8898` only accepts the answer carrying the random `state` Cassette sent; any other request is ignored.
 
 ## Audio Output / Device Picker
 
