@@ -106,7 +106,7 @@ DESTDIR="$COMPOSITOR_ROOT" meson install -C "$COMPOSITOR_SRC/build" --strip
 # Upstream installs its default /etc/sway/config. This port owns that path
 # (uis/sway/files/etc/sway), and install-swayfx.sh can run after the rootfs
 # overlay, so a packaged copy would replace the tested configuration.
-rm -rf "$COMPOSITOR_ROOT/etc"
+rm -rf "${COMPOSITOR_ROOT:?}/etc"
 
 # deb_depends and build_deb live in scripts/lib.sh: the workstyle build packages
 # its binary the same way, and the Depends list must come from one place.

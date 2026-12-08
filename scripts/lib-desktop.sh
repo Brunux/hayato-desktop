@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2034
 # Standalone fallback helpers when hayato-desktop scripts run outside hayato-core.
 
 [ -n "${_LIB_DESKTOP_LOADED:-}" ] && return 0

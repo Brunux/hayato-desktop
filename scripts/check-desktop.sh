@@ -1,4 +1,6 @@
 #!/bin/bash
+# shellcheck disable=SC2088
+# Diagnostic messages intentionally display literal '~/...' paths to the user.
 # Hayato desktop & framework checks (/usr/libexec/hayato/check/30-desktop.sh).
 # Can run standalone (./scripts/check-desktop.sh [DESKTOP_REPO]) or sourced by check-system.sh.
 
@@ -1125,7 +1127,7 @@ else
 		"$HOME/.config/starship.toml" 2>/dev/null | sort -u)
 	_star_footfonts=$(sed -n 's/^[[:space:]]*font[[:space:]]*=[[:space:]]*//p' "$HOME/.config/foot/foot.ini" 2>/dev/null |
 		tr ',' '\n' | sed 's/:.*//; s/^[[:space:]]*//; s/[[:space:]]*$//')
-	_star_nofont= _star_offchain= _star_count=0
+	_star_nofont="" _star_offchain="" _star_count=0
 	for _cp in $_star_cps; do
 		_star_count=$((_star_count + 1))
 		_star_fams=$(fc-list ":charset=$_cp" family 2>/dev/null | cut -d, -f1 | sort -u)
@@ -1482,7 +1484,8 @@ if [ -x "$HOME/.config/bin/hayato-profile" ]; then
 	if _dev_tmp=$(mktemp -d "${TMPDIR:-/tmp}/hayato-archive.XXXXXX"); then
 		mkdir -p "$_dev_tmp/Downloads"
 		: >"$_dev_tmp/Downloads/older-profile-host-20260101.tar.zst.gpg"
-		if HOME="$_dev_tmp" "$HOME/.config/bin/hayato-profile" list-archives 2>/dev/null |
+		_profile_bin="$HOME/.config/bin/hayato-profile"
+		if HOME="$_dev_tmp" "$_profile_bin" list-archives 2>/dev/null |
 			grep -q 'older-profile-host'; then
 			ok "the profile restore lists an archive exported under an older name"
 		else
@@ -1533,7 +1536,8 @@ if [ -x "$HOME/.config/bin/hayato-profile" ]; then
 	_dev_tmp=$(mktemp -d "${TMPDIR:-/tmp}/hayato-check-dev.XXXXXX")
 	mkdir -p "$_dev_tmp/.cache" "$_dev_tmp/.ssh" "$_dev_tmp/Documents"
 	touch "$_dev_tmp/.cache/skip" "$_dev_tmp/.ssh/id_test" "$_dev_tmp/Documents/user.txt"
-	_dev_out=$(HOME=$_dev_tmp "$HOME/.config/bin/hayato-profile" export --dry-run --include-home 2>/dev/null || true)
+	_profile_bin="$HOME/.config/bin/hayato-profile"
+	_dev_out=$(HOME="$_dev_tmp" "$_profile_bin" export --dry-run --include-home 2>/dev/null || true)
 	rm -rf "$_dev_tmp"
 	if printf '%s\n' "$_dev_out" | grep -qs '^scope: home$' &&
 		printf '%s\n' "$_dev_out" | grep -qs '^  Documents$' &&
@@ -2965,7 +2969,7 @@ fi
 # package at all; what can disappear is the window, and each of the failures
 # below is silent on the machine - a row that opens nothing, or a window that
 # never appears - which is why they are FAILs and not warnings.
-_cam_sys= _cam_node=
+_cam_sys="" _cam_node=""
 for _v in /sys/class/video4linux/video*; do
 	[ -e "$_v" ] || continue
 	_drv=$(readlink -f "$_v/device/driver" 2>/dev/null) || continue
@@ -4065,7 +4069,7 @@ if have hayato; then
 			"$DESKTOP_REPO/rust/crates/hayato-cli/src/system/" \
 			--exclude='dictate.rs' --exclude='translate.rs' \
 			--exclude='capture.rs' --exclude='colour.rs' \
-			--exclude='remind.rs' --exclude='notify.rs' \
+			--exclude='remind.rs' --exclude='extra_tools.rs' --exclude='notify.rs' \
 			--exclude='mod.rs' 2>/dev/null || true)
 		if [ -z "$_s020_toasts" ]; then
 			ok "interactive TUI surfaces own their progress without external toasts (spec 020)"

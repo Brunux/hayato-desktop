@@ -34,7 +34,7 @@ jobs:
       - name: Install script test dependencies
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zstd
       - name: ShellCheck (errors)
-        run: shellcheck -S error scripts/*.sh
+        run: shellcheck -S warning scripts/*.sh uis/sway/files/usr/share/hayato/software/installers/*.sh
       - name: Syntax check desktop scripts
         run: |
           for f in scripts/*.sh; do

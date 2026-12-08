@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Environment for the CLI tools in packages/tools.list.
 #
 # This is the one copy of these settings: /etc/profile.d runs it for login
