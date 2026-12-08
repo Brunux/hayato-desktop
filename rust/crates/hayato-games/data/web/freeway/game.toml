@@ -1,0 +1,6 @@
+id = "freeway"
+title = "Freeway"
+author = "Hayato"
+description = "10-lane Cyberdeck ASCII highway dash with headlight beams, 4 vehicle classes, near-miss sparks, and dynamic rush-hour escalation."
+entry = "index.html"
+art = "art.svg"

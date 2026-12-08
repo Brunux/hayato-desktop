@@ -453,6 +453,49 @@
           });
         }
       },
+      freewayStep(parity = 0) {
+        const base = parity ? 245 : 210;
+        tone({ wave: "triangle", freq: base, freqEnd: base * 1.22, duration: 0.022, gain: 0.18 });
+      },
+      freewayHorn(vehicleClass = "sedan") {
+        if (vehicleClass === "semi") {
+          tone({ wave: "sawtooth", freq: 155, duration: 0.16, gain: 0.24 });
+          tone({ wave: "sawtooth", freq: 195, duration: 0.16, gain: 0.22 });
+        } else if (vehicleClass === "racer") {
+          tone({ wave: "sawtooth", freq: 520, freqEnd: 460, duration: 0.09, gain: 0.24 });
+          tone({ wave: "sawtooth", freq: 655, freqEnd: 580, duration: 0.09, gain: 0.2 });
+        } else {
+          tone({ wave: "sawtooth", freq: 340, duration: 0.11, gain: 0.22 });
+          tone({ wave: "sawtooth", freq: 428, duration: 0.11, gain: 0.2 });
+        }
+      },
+      freewayCrash() {
+        tone({ wave: "sawtooth", freq: 760, freqEnd: 240, duration: 0.12, gain: 0.42 });
+        tone({ wave: "square", freq: 150, freqEnd: 56, duration: 0.22, gain: 0.62, delay: 0.03 });
+      },
+      freewayCross(streak = 1) {
+        const semi = Math.min(5, Math.max(0, streak - 1));
+        const scale = Math.pow(2, semi / 12);
+        const notes = [523.25, 659.25, 783.99];
+        notes.forEach((f, idx) => {
+          tone({ wave: "triangle", freq: f * scale, duration: 0.075, gain: 0.65, delay: idx * 0.055 });
+        });
+      },
+      freewayCountdown(secLeft = 10) {
+        const freq = secLeft <= 3 ? 880 : 660;
+        tone({ wave: "square", freq, duration: 0.04, gain: 0.34 });
+      },
+      freewayFinish(isNewBest = false) {
+        if (isNewBest) {
+          const notes = [523.25, 659.25, 783.99, 1046.5];
+          notes.forEach((f, idx) => {
+            tone({ wave: "triangle", freq: f, duration: 0.12, gain: 0.72, delay: idx * 0.08 });
+          });
+        } else {
+          tone({ wave: "square", freq: 440, duration: 0.12, gain: 0.46 });
+          tone({ wave: "square", freq: 330, duration: 0.2, gain: 0.48, delay: 0.13 });
+        }
+      },
     };
   }
 

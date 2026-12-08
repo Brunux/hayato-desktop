@@ -8,7 +8,7 @@ and navigates the same in its window and fullscreen. It lists two kinds of game:
   core per platform;
 - **Hayato games**: folders of HTML, CSS and JavaScript, played fullscreen in a
   **GTK + WebKitGTK** host. Ships built-in Cyberdeck ASCII Phaser 3 arcade games
-  (**Breakout**, **Pong**, plus **Snake**).
+  (**Breakout**, **Pong**, **Freeway**, plus **Snake**).
 
 It is a **shelf**: a rail of platforms at the top, a card per game down the left
 (the cartridge, the title, the core and the size, the path) and a **hero** on the
@@ -293,6 +293,14 @@ ASCII renderer served from `hayato-game://<id>/_shared/` (`/usr/share/hayato/gam
   (and **`↑`/`↓`** in 1P mode), **`↑`/`↓`** for P2 in 2P mode, **`Space`/`Enter`**
   to serve, **`P`** to pause, **`R`** to restart, **`T`** for match setup, **`M`**
   to mute, and **`Esc`** to pause / return to the library.
+- **Freeway** (`web:freeway`): 10-lane divided Cyberdeck ASCII highway dash with
+  4 distinct vehicle classes (Racers, Coupes, Sedans, Semi-Trucks), glowing
+  headlight beams and ruby taillights, safe center median, near-miss alerts,
+  and escalating traffic speed/density with guaranteed passable gaps. Supports
+  `60s` / `90s` / `120s` timers and **Normal** / **Rush** traffic modes.
+  Controls: **`↑`/`W`** forward, **`↓`/`S`** backward, **`P`** to pause, **`R`**
+  to restart, **`T`** for run setup, **`M`** to mute, and **`Esc`** to pause /
+  return to the library.
 
 ## How the pieces fit
 
