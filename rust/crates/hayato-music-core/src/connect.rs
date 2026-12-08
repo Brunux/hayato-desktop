@@ -20,7 +20,7 @@
 use std::fs;
 use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -47,7 +47,10 @@ use crate::dsp::PcmTapWriter;
 use crate::spotify::{
     curl_post_form_public, generate_pkce, random_state, url_encode_public, wait_for_oauth_code,
 };
-use crate::{RepeatMode, cache_dir, config_dir, fnv1a_64};
+use crate::{
+    AudioCacheStats, RepeatMode, audio_cache_dir, clear_audio_cache_dir, config_dir, fnv1a_64,
+    format_bytes, format_cache_limit, scan_audio_cache,
+};
 
 /// Display name advertised to Spotify Connect for this Chromebook.
 pub const LOCAL_CONNECT_NAME: &str = "Hayato Cassette";
@@ -58,6 +61,7 @@ const STREAMING_REDIRECT_URI: &str = "http://127.0.0.1:8898/login";
 pub enum ConnectEvent {
     Ready { device_id: String },
     Unpaired,
+    CacheStats(AudioCacheStats),
     Status(String),
     Error(String),
 }
@@ -66,6 +70,8 @@ pub enum ConnectEvent {
 enum ConnectCmd {
     PairOAuth(Arc<AtomicBool>),
     ClearAndDisconnect,
+    SetAudioCacheMb(u32),
+    ClearAudioCache,
     Play,
     Pause,
     Next,
@@ -85,6 +91,7 @@ pub struct LocalConnect {
 impl LocalConnect {
     pub fn spawn(
         initial_volume_pct: u8,
+        audio_cache_mb: u32,
         tap: Arc<Mutex<PcmTapWriter>>,
         pcm_active: Arc<AtomicBool>,
         ev_tx: Sender<ConnectEvent>,
@@ -103,7 +110,14 @@ impl LocalConnect {
                     ));
                     return;
                 };
-                rt.block_on(connect_loop(initial_volume_pct, tap, pcm_active, rx, ev_tx));
+                rt.block_on(connect_loop(
+                    initial_volume_pct,
+                    audio_cache_mb,
+                    tap,
+                    pcm_active,
+                    rx,
+                    ev_tx,
+                ));
             });
         Self { tx }
     }
@@ -118,6 +132,14 @@ impl LocalConnect {
 
     pub fn clear_and_disconnect(&self) {
         let _ = self.tx.send(ConnectCmd::ClearAndDisconnect);
+    }
+
+    pub fn set_audio_cache_mb(&self, mb: u32) {
+        let _ = self.tx.send(ConnectCmd::SetAudioCacheMb(mb));
+    }
+
+    pub fn clear_audio_cache(&self) {
+        let _ = self.tx.send(ConnectCmd::ClearAudioCache);
     }
 
     pub fn play(&self) {
@@ -298,8 +320,26 @@ fn tighten_credentials_perms() {
     }
 }
 
+fn build_librespot_cache(
+    cred_dir: &Path,
+    audio_dir: &Path,
+    audio_cache_mb: u32,
+) -> Result<Cache, String> {
+    let (audio_loc, size_limit) = if audio_cache_mb == 0 {
+        (None, None)
+    } else {
+        (
+            Some(audio_dir.to_path_buf()),
+            Some(u64::from(audio_cache_mb) * 1024 * 1024),
+        )
+    };
+    Cache::new(Some(cred_dir.to_path_buf()), None, audio_loc, size_limit)
+        .map_err(|e| format!("Failed to open local Spotify Connect cache: {e}"))
+}
+
 async fn connect_loop(
     initial_volume_pct: u8,
+    mut audio_cache_mb: u32,
     tap: Arc<Mutex<PcmTapWriter>>,
     pcm_active: Arc<AtomicBool>,
     mut cmd_rx: tokio_mpsc::UnboundedReceiver<ConnectCmd>,
@@ -308,19 +348,16 @@ async fn connect_loop(
     let cred_dir = credentials_dir();
     let _ = fs::create_dir_all(&cred_dir);
     let _ = fs::set_permissions(&cred_dir, fs::Permissions::from_mode(0o700));
-    let audio_dir = cache_dir().join("librespot-audio");
+    let audio_dir = audio_cache_dir();
 
-    let Ok(cache) = Cache::new(
-        Some(cred_dir.clone()),
-        None,
-        Some(audio_dir),
-        Some(128 * 1024 * 1024),
-    ) else {
-        let _ = ev_tx.send(ConnectEvent::Error(
-            "Failed to open local Spotify Connect cache".into(),
-        ));
-        return;
+    let mut cache = match build_librespot_cache(&cred_dir, &audio_dir, audio_cache_mb) {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = ev_tx.send(ConnectEvent::Error(e));
+            return;
+        }
     };
+    let _ = ev_tx.send(ConnectEvent::CacheStats(scan_audio_cache(&audio_dir)));
 
     let device_id = stable_device_id();
     let client_id = SessionConfig::default().client_id;
@@ -427,7 +464,10 @@ async fn connect_loop(
             &device_id,
             &client_id,
             initial_volume_pct,
-            &cache,
+            &cred_dir,
+            &audio_dir,
+            &mut audio_cache_mb,
+            &mut cache,
             &tap,
             &pcm_active,
             &ev_tx,
@@ -488,7 +528,10 @@ async fn handle_cmd(
     device_id: &str,
     client_id: &str,
     initial_volume_pct: u8,
-    cache: &Cache,
+    cred_dir: &Path,
+    audio_dir: &Path,
+    audio_cache_mb: &mut u32,
+    cache: &mut Cache,
     tap: &Arc<Mutex<PcmTapWriter>>,
     pcm_active: &Arc<AtomicBool>,
     ev_tx: &Sender<ConnectEvent>,
@@ -501,6 +544,88 @@ async fn handle_cmd(
             }
             let _ = fs::remove_file(credentials_dir().join("credentials.json"));
             let _ = ev_tx.send(ConnectEvent::Unpaired);
+        }
+        Some(ConnectCmd::SetAudioCacheMb(mb)) => {
+            *audio_cache_mb = mb;
+            match build_librespot_cache(cred_dir, audio_dir, mb) {
+                Ok(new_cache) => {
+                    *cache = new_cache;
+                    if active.is_some()
+                        && let Some(creds) = cache.credentials()
+                    {
+                        if let Some(old) = active.take() {
+                            old.stop();
+                        }
+                        match start_spirc(
+                            device_id,
+                            initial_volume_pct,
+                            cache,
+                            creds,
+                            Arc::clone(tap),
+                            Arc::clone(pcm_active),
+                        )
+                        .await
+                        {
+                            Ok(sp) => {
+                                *active = Some(sp);
+                                let _ = ev_tx.send(ConnectEvent::Ready {
+                                    device_id: device_id.to_string(),
+                                });
+                            }
+                            Err(e) => {
+                                let _ = ev_tx.send(ConnectEvent::Error(e));
+                            }
+                        }
+                    }
+                    let _ = ev_tx.send(ConnectEvent::CacheStats(scan_audio_cache(audio_dir)));
+                    let _ = ev_tx.send(ConnectEvent::Status(format!(
+                        "Song cache limit: {}",
+                        format_cache_limit(mb)
+                    )));
+                }
+                Err(e) => {
+                    let _ = ev_tx.send(ConnectEvent::Error(e));
+                }
+            }
+        }
+        Some(ConnectCmd::ClearAudioCache) => {
+            let freed = clear_audio_cache_dir(audio_dir);
+            if let Ok(new_cache) = build_librespot_cache(cred_dir, audio_dir, *audio_cache_mb) {
+                *cache = new_cache;
+                if active.is_some()
+                    && let Some(creds) = cache.credentials()
+                {
+                    if let Some(old) = active.take() {
+                        old.stop();
+                    }
+                    match start_spirc(
+                        device_id,
+                        initial_volume_pct,
+                        cache,
+                        creds,
+                        Arc::clone(tap),
+                        Arc::clone(pcm_active),
+                    )
+                    .await
+                    {
+                        Ok(sp) => {
+                            *active = Some(sp);
+                            let _ = ev_tx.send(ConnectEvent::Ready {
+                                device_id: device_id.to_string(),
+                            });
+                        }
+                        Err(e) => {
+                            let _ = ev_tx.send(ConnectEvent::Error(e));
+                        }
+                    }
+                }
+            }
+            let _ = ev_tx.send(ConnectEvent::CacheStats(scan_audio_cache(audio_dir)));
+            let _ = ev_tx.send(ConnectEvent::Status(format!(
+                "Cleared song cache ({} tracks, {} freed)",
+                freed.tracks,
+                format_bytes(freed.bytes)
+            )));
         }
         Some(ConnectCmd::Play) => {
             if let Some(sp) = active.as_ref() {
@@ -692,5 +817,28 @@ mod tests {
         assert_eq!(discovery_after(Some(&clear), false), DiscoveryChange::Keep);
         assert_eq!(discovery_after(Some(&play), false), DiscoveryChange::Keep);
         assert_eq!(discovery_after(None, true), DiscoveryChange::Keep);
+    }
+
+    #[test]
+    fn build_librespot_cache_respects_disabled_and_size_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let cred = dir.path().join("cred");
+        let audio = dir.path().join("audio");
+
+        // Disabled (0 MB) does not create audio cache directory.
+        let off = build_librespot_cache(&cred, &audio, 0).unwrap();
+        assert!(
+            off.file_path(librespot_core::FileId::from([1u8; 20].as_slice()))
+                .is_none()
+        );
+        assert!(!audio.exists());
+
+        // Enabled (>0 MB) creates audio directory and enables file lookups.
+        let on = build_librespot_cache(&cred, &audio, 512).unwrap();
+        assert!(
+            on.file_path(librespot_core::FileId::from([1u8; 20].as_slice()))
+                .is_some()
+        );
+        assert!(audio.is_dir());
     }
 }

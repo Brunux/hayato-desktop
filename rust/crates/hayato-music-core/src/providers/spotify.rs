@@ -11,10 +11,14 @@
 //! - Full remote transport (`play`, `context_uri` + `offset`, `pause`, `resume`, `next`, `prev`,
 //!   `seek`, `volume`, `shuffle`, `repeat`, `devices`, `transfer`).
 
+use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{SystemTime, UNIX_EPOCH};
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::providers::{
@@ -22,7 +26,112 @@ use crate::providers::{
     ProviderCaps, ProviderId, SearchResults,
 };
 use crate::spotify::{self, SpotifyToken};
-use crate::{PlayState, RepeatMode, SourceKind, Track, TrackId, cache_dir, fnv1a_64};
+use crate::{
+    PlayState, RepeatMode, SourceKind, Track, TrackId, cache_dir, fnv1a_64, spotify_cache_path,
+};
+
+/// TTL for cached Spotify playlist & track listings (15 minutes).
+const SPOTIFY_CACHE_TTL_SECS: u64 = 15 * 60;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+enum CachedItemsKind {
+    Tracks(Vec<Track>),
+    Restricted { context_uri: String, reason: String },
+}
+
+impl From<&CollectionItems> for CachedItemsKind {
+    fn from(v: &CollectionItems) -> Self {
+        match v {
+            CollectionItems::Tracks(t) => Self::Tracks(t.clone()),
+            CollectionItems::Restricted {
+                context_uri,
+                reason,
+            } => Self::Restricted {
+                context_uri: context_uri.clone(),
+                reason: reason.clone(),
+            },
+        }
+    }
+}
+
+impl From<&CachedItemsKind> for CollectionItems {
+    fn from(v: &CachedItemsKind) -> Self {
+        match v {
+            CachedItemsKind::Tracks(t) => Self::Tracks(t.clone()),
+            CachedItemsKind::Restricted {
+                context_uri,
+                reason,
+            } => Self::Restricted {
+                context_uri: context_uri.clone(),
+                reason: reason.clone(),
+            },
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct CachedCollectionEntry {
+    saved_at: u64,
+    items: CachedItemsKind,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct SpotifyMetadataCache {
+    collections: Vec<Collection>,
+    collections_saved_at: u64,
+    items: HashMap<String, CachedCollectionEntry>,
+}
+
+impl SpotifyMetadataCache {
+    fn load_from(path: &Path) -> Self {
+        fs::read_to_string(path)
+            .ok()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default()
+    }
+
+    fn save_to(&self, path: &Path) {
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let Ok(json) = serde_json::to_string(self) else {
+            return;
+        };
+        let tmp = path.with_extension("json.tmp");
+        if fs::write(&tmp, json).is_ok() {
+            let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
+            let _ = fs::rename(&tmp, path);
+        } else {
+            let _ = fs::remove_file(&tmp);
+        }
+    }
+
+    fn fresh_collections(&self, now: u64) -> Option<Vec<Collection>> {
+        if !self.collections.is_empty()
+            && now.saturating_sub(self.collections_saved_at) < SPOTIFY_CACHE_TTL_SECS
+        {
+            Some(self.collections.clone())
+        } else {
+            None
+        }
+    }
+
+    fn fresh_items(&self, id: &str, now: u64) -> Option<CollectionItems> {
+        let entry = self.items.get(id)?;
+        if now.saturating_sub(entry.saved_at) < SPOTIFY_CACHE_TTL_SECS {
+            Some(CollectionItems::from(&entry.items))
+        } else {
+            None
+        }
+    }
+}
+
+fn now_epoch_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
 
 #[derive(Debug)]
 enum ApiError {
@@ -43,14 +152,20 @@ pub struct SpotifyProvider {
     token: Option<SpotifyToken>,
     user_id: Option<String>,
     liked_total: Option<u32>,
+    meta_cache: SpotifyMetadataCache,
+    meta_cache_path: PathBuf,
 }
 
 impl SpotifyProvider {
     pub fn from_saved() -> Self {
+        let meta_cache_path = spotify_cache_path();
+        let meta_cache = SpotifyMetadataCache::load_from(&meta_cache_path);
         Self {
             token: spotify::load_token(),
             user_id: None,
             liked_total: None,
+            meta_cache,
+            meta_cache_path,
         }
     }
 
@@ -83,6 +198,168 @@ impl SpotifyProvider {
         self.token = None;
         self.user_id = None;
         self.liked_total = None;
+        self.clear_metadata_cache();
+    }
+
+    /// Clear cached Spotify playlists and collection track lists from memory and disk.
+    pub fn clear_metadata_cache(&mut self) {
+        self.meta_cache = SpotifyMetadataCache::default();
+        let _ = fs::remove_file(&self.meta_cache_path);
+    }
+
+    /// List Spotify playlists & Liked Songs, serving fresh cached metadata unless
+    /// `force_refresh` is set (and falling back to stale cache if offline).
+    pub fn list_collections_cached(
+        &mut self,
+        force_refresh: bool,
+    ) -> Result<Vec<Collection>, String> {
+        if !self.is_authenticated() {
+            return Ok(Vec::new());
+        }
+        let now = now_epoch_secs();
+        if !force_refresh && let Some(cached) = self.meta_cache.fresh_collections(now) {
+            return Ok(cached);
+        }
+        match self.fetch_collections_live() {
+            Ok(cols) => {
+                if force_refresh {
+                    self.meta_cache.items.clear();
+                }
+                self.meta_cache.collections = cols.clone();
+                self.meta_cache.collections_saved_at = now;
+                self.meta_cache.save_to(&self.meta_cache_path);
+                Ok(cols)
+            }
+            Err(err) => {
+                if !self.meta_cache.collections.is_empty() {
+                    Ok(self.meta_cache.collections.clone())
+                } else {
+                    Err(err)
+                }
+            }
+        }
+    }
+
+    /// Fetch tracks for a Spotify collection, serving fresh cached items unless
+    /// `force_refresh` is set (and falling back to stale cache if offline).
+    pub fn collection_items_cached(
+        &mut self,
+        collection: &Collection,
+        force_refresh: bool,
+    ) -> Result<CollectionItems, String> {
+        let now = now_epoch_secs();
+        if !force_refresh && let Some(cached) = self.meta_cache.fresh_items(&collection.id, now) {
+            return Ok(cached);
+        }
+        match self.fetch_collection_items_live(collection) {
+            Ok(items) => {
+                self.meta_cache.items.insert(
+                    collection.id.clone(),
+                    CachedCollectionEntry {
+                        saved_at: now,
+                        items: CachedItemsKind::from(&items),
+                    },
+                );
+                self.meta_cache.save_to(&self.meta_cache_path);
+                Ok(items)
+            }
+            Err(err) => {
+                if let Some(stale) = self.meta_cache.items.get(&collection.id) {
+                    Ok(CollectionItems::from(&stale.items))
+                } else {
+                    Err(err)
+                }
+            }
+        }
+    }
+
+    fn fetch_collections_live(&mut self) -> Result<Vec<Collection>, String> {
+        let mut out = Vec::new();
+
+        // 0. Resolve user_id once so Liked Songs gets its real `spotify:user:<id>:collection`
+        //    context URI (required for Connect playback where raw `uris` returns 403).
+        if self.user_id.is_none()
+            && let Ok(Some(me)) = self.get_json("https://api.spotify.com/v1/me")
+        {
+            self.user_id = me["id"].as_str().map(String::from);
+        }
+
+        // 1. Pinned Liked Songs total (lightweight limit=1 probe)
+        if let Ok(Some(liked)) = self.get_json("https://api.spotify.com/v1/me/tracks?limit=1") {
+            self.liked_total = liked["total"].as_u64().map(|n| n as u32);
+        }
+        out.push(Collection {
+            id: "spotify:liked".to_string(),
+            provider: ProviderId::Spotify,
+            kind: CollectionKind::LikedSongs,
+            name: "Liked Songs".to_string(),
+            owner: self.token.as_ref().map(|t| t.display_name.clone()),
+            track_count: self.liked_total,
+            context_uri: self
+                .user_id
+                .as_ref()
+                .map(|uid| format!("spotify:user:{uid}:collection")),
+            tracks_restricted: false,
+        });
+
+        // 2. User playlists (Spotify 2026: reads `items.total` with `tracks.total` fallback)
+        if let Some(v) = self
+            .get_json("https://api.spotify.com/v1/me/playlists?limit=50")
+            .map_err(ApiError::into_string)?
+        {
+            out.extend(parse_playlist_collections(&v));
+        }
+
+        Ok(out)
+    }
+
+    fn fetch_collection_items_live(
+        &mut self,
+        collection: &Collection,
+    ) -> Result<CollectionItems, String> {
+        if collection.kind == CollectionKind::LikedSongs {
+            let v = self
+                .get_json("https://api.spotify.com/v1/me/tracks?limit=50")
+                .map_err(ApiError::into_string)?;
+            let tracks = v.as_ref().map(parse_items_array).unwrap_or_default();
+            return Ok(CollectionItems::Tracks(tracks));
+        }
+
+        let raw_id = collection
+            .id
+            .strip_prefix("spotify:playlist:")
+            .or_else(|| collection.id.strip_prefix("spotify:"))
+            .unwrap_or(&collection.id);
+        let ctx_uri = collection
+            .context_uri
+            .clone()
+            .unwrap_or_else(|| format!("spotify:playlist:{raw_id}"));
+
+        // Spotify 2026 primary endpoint: `/v1/playlists/{id}/items`
+        let url_2026 = format!("https://api.spotify.com/v1/playlists/{raw_id}/items?limit=50");
+        match self.get_json(&url_2026) {
+            Ok(Some(v)) => Ok(CollectionItems::Tracks(parse_items_array(&v))),
+            Ok(None) => Ok(CollectionItems::Tracks(Vec::new())),
+            Err(ApiError::Http { status: 403, .. }) => Ok(CollectionItems::Restricted {
+                context_uri: ctx_uri,
+                reason: "Spotify restricts track listing for this editorial/followed playlist — press [P] or [Enter] to play it directly on your active Connect device.".into(),
+            }),
+            Err(ApiError::Http { status: 404 | 405, .. }) => {
+                // Legacy fallback `/v1/playlists/{id}/tracks`
+                let legacy =
+                    format!("https://api.spotify.com/v1/playlists/{raw_id}/tracks?limit=50");
+                match self.get_json(&legacy) {
+                    Ok(Some(v)) => Ok(CollectionItems::Tracks(parse_items_array(&v))),
+                    Ok(None) => Ok(CollectionItems::Tracks(Vec::new())),
+                    Err(ApiError::Http { status: 403, .. }) => Ok(CollectionItems::Restricted {
+                        context_uri: ctx_uri,
+                        reason: "Spotify restricts track listing for this playlist — press [P] or [Enter] to play directly on Connect.".into(),
+                    }),
+                    Err(e) => Err(e.into_string()),
+                }
+            }
+            Err(e) => Err(e.into_string()),
+        }
     }
 
     fn token_mut(&mut self) -> Result<&mut SpotifyToken, String> {
@@ -155,92 +432,11 @@ impl MusicProvider for SpotifyProvider {
     }
 
     fn list_collections(&mut self) -> Result<Vec<Collection>, String> {
-        if !self.is_authenticated() {
-            return Ok(Vec::new());
-        }
-        let mut out = Vec::new();
-
-        // 0. Resolve user_id once so Liked Songs gets its real `spotify:user:<id>:collection`
-        //    context URI (required for Connect playback where raw `uris` returns 403).
-        if self.user_id.is_none()
-            && let Ok(Some(me)) = self.get_json("https://api.spotify.com/v1/me")
-        {
-            self.user_id = me["id"].as_str().map(String::from);
-        }
-
-        // 1. Pinned Liked Songs total (lightweight limit=1 probe)
-        if let Ok(Some(liked)) = self.get_json("https://api.spotify.com/v1/me/tracks?limit=1") {
-            self.liked_total = liked["total"].as_u64().map(|n| n as u32);
-        }
-        out.push(Collection {
-            id: "spotify:liked".to_string(),
-            provider: ProviderId::Spotify,
-            kind: CollectionKind::LikedSongs,
-            name: "Liked Songs".to_string(),
-            owner: self.token.as_ref().map(|t| t.display_name.clone()),
-            track_count: self.liked_total,
-            context_uri: self
-                .user_id
-                .as_ref()
-                .map(|uid| format!("spotify:user:{uid}:collection")),
-            tracks_restricted: false,
-        });
-
-        // 2. User playlists (Spotify 2026: reads `items.total` with `tracks.total` fallback)
-        if let Some(v) = self
-            .get_json("https://api.spotify.com/v1/me/playlists?limit=50")
-            .map_err(ApiError::into_string)?
-        {
-            out.extend(parse_playlist_collections(&v));
-        }
-
-        Ok(out)
+        self.list_collections_cached(false)
     }
 
     fn collection_items(&mut self, collection: &Collection) -> Result<CollectionItems, String> {
-        if collection.kind == CollectionKind::LikedSongs {
-            let v = self
-                .get_json("https://api.spotify.com/v1/me/tracks?limit=50")
-                .map_err(ApiError::into_string)?;
-            let tracks = v.as_ref().map(parse_items_array).unwrap_or_default();
-            return Ok(CollectionItems::Tracks(tracks));
-        }
-
-        let raw_id = collection
-            .id
-            .strip_prefix("spotify:playlist:")
-            .or_else(|| collection.id.strip_prefix("spotify:"))
-            .unwrap_or(&collection.id);
-        let ctx_uri = collection
-            .context_uri
-            .clone()
-            .unwrap_or_else(|| format!("spotify:playlist:{raw_id}"));
-
-        // Spotify 2026 primary endpoint: `/v1/playlists/{id}/items`
-        let url_2026 = format!("https://api.spotify.com/v1/playlists/{raw_id}/items?limit=50");
-        match self.get_json(&url_2026) {
-            Ok(Some(v)) => Ok(CollectionItems::Tracks(parse_items_array(&v))),
-            Ok(None) => Ok(CollectionItems::Tracks(Vec::new())),
-            Err(ApiError::Http { status: 403, .. }) => Ok(CollectionItems::Restricted {
-                context_uri: ctx_uri,
-                reason: "Spotify restricts track listing for this editorial/followed playlist — press [P] or [Enter] to play it directly on your active Connect device.".into(),
-            }),
-            Err(ApiError::Http { status: 404 | 405, .. }) => {
-                // Legacy fallback `/v1/playlists/{id}/tracks`
-                let legacy =
-                    format!("https://api.spotify.com/v1/playlists/{raw_id}/tracks?limit=50");
-                match self.get_json(&legacy) {
-                    Ok(Some(v)) => Ok(CollectionItems::Tracks(parse_items_array(&v))),
-                    Ok(None) => Ok(CollectionItems::Tracks(Vec::new())),
-                    Err(ApiError::Http { status: 403, .. }) => Ok(CollectionItems::Restricted {
-                        context_uri: ctx_uri,
-                        reason: "Spotify restricts track listing for this playlist — press [P] or [Enter] to play directly on Connect.".into(),
-                    }),
-                    Err(e) => Err(e.into_string()),
-                }
-            }
-            Err(e) => Err(e.into_string()),
-        }
+        self.collection_items_cached(collection, false)
     }
 
     fn search(&mut self, query: &str, limit: usize) -> Result<SearchResults, String> {
@@ -758,5 +954,55 @@ mod tests {
         assert_eq!(tracks.len(), 2);
         assert_eq!(tracks[0].title, "Nightcall");
         assert_eq!(tracks[1].title, "Resonance");
+    }
+
+    #[test]
+    fn metadata_cache_persists_with_ttl_and_0600_perms() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("spotify-cache.json");
+        let now = 10_000u64;
+        let col = Collection {
+            id: "spotify:playlist:abc".into(),
+            provider: ProviderId::Spotify,
+            kind: CollectionKind::Playlist,
+            name: "Synthwave".into(),
+            owner: Some("Bruno".into()),
+            track_count: Some(12),
+            context_uri: Some("spotify:playlist:abc".into()),
+            tracks_restricted: false,
+        };
+        let mut cache = SpotifyMetadataCache {
+            collections: vec![col.clone()],
+            collections_saved_at: now,
+            items: HashMap::new(),
+        };
+        cache.items.insert(
+            col.id.clone(),
+            CachedCollectionEntry {
+                saved_at: now,
+                items: CachedItemsKind::Restricted {
+                    context_uri: "spotify:playlist:abc".into(),
+                    reason: "editorial".into(),
+                },
+            },
+        );
+        cache.save_to(&path);
+
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+
+        let loaded = SpotifyMetadataCache::load_from(&path);
+        assert!(loaded.fresh_collections(now + 60).is_some());
+        assert!(
+            loaded
+                .fresh_collections(now + SPOTIFY_CACHE_TTL_SECS + 1)
+                .is_none()
+        );
+        assert!(loaded.fresh_items(&col.id, now + 60).is_some());
+        assert!(
+            loaded
+                .fresh_items(&col.id, now + SPOTIFY_CACHE_TTL_SECS + 1)
+                .is_none()
+        );
     }
 }

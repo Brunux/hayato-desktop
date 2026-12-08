@@ -154,6 +154,16 @@ pub enum PlayState {
     Paused,
 }
 
+/// Default on-disk Spotify audio cache cap (1 GiB ≈ 90–110 songs at 320 kbps).
+pub const DEFAULT_AUDIO_CACHE_MB: u32 = 1024;
+
+/// Supported presets cycled in Cassette Options (`0` = disabled).
+pub const AUDIO_CACHE_PRESETS_MB: &[u32] = &[0, 256, 512, 1024, 2048];
+
+fn default_audio_cache_mb() -> u32 {
+    DEFAULT_AUDIO_CACHE_MB
+}
+
 /// Persistent user preferences for Hayato Cassette (`~/.config/hayato/cassette/config.json`).
 ///
 /// Every field has a default (`#[serde(default)]` on the struct), and an
@@ -172,6 +182,9 @@ pub struct CassetteConfig {
     #[serde(default)]
     pub mini_mode: bool,
     pub spotify_client_id: String,
+    /// Max disk budget (MiB) for cached Spotify audio (`0` disables audio caching).
+    #[serde(default = "default_audio_cache_mb")]
+    pub audio_cache_mb: u32,
 }
 
 /// A visualizer name this release does not know is the default, not an error
@@ -231,6 +244,7 @@ impl Default for CassetteConfig {
             notify_when_unfocused: false,
             mini_mode: false,
             spotify_client_id: String::new(),
+            audio_cache_mb: DEFAULT_AUDIO_CACHE_MB,
         }
     }
 }
@@ -260,6 +274,126 @@ pub fn cache_dir() -> PathBuf {
         .unwrap_or_else(|| dirs::home_dir().unwrap_or_default().join(".cache"))
         .join("hayato")
         .join("cassette")
+}
+
+/// Directory where embedded `librespot` caches encrypted Spotify audio files.
+pub fn audio_cache_dir() -> PathBuf {
+    cache_dir().join("librespot-audio")
+}
+
+/// File where Spotify playlists and collection track lists are cached on disk.
+pub fn spotify_cache_path() -> PathBuf {
+    cache_dir().join("spotify-cache.json")
+}
+
+/// Disk footprint of cached streamed songs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AudioCacheStats {
+    pub tracks: usize,
+    pub bytes: u64,
+}
+
+/// Cycle the audio cache size cap through `AUDIO_CACHE_PRESETS_MB`.
+pub fn next_audio_cache_mb(current: u32) -> u32 {
+    AUDIO_CACHE_PRESETS_MB
+        .iter()
+        .copied()
+        .find(|&preset| preset > current)
+        .unwrap_or(0)
+}
+
+/// Human-readable label for a cache cap in MiB (`0` -> `"Off"`, `1024` -> `"1 GB"`).
+pub fn format_cache_limit(mb: u32) -> String {
+    if mb == 0 {
+        "Off".to_string()
+    } else if mb >= 1024 && mb.is_multiple_of(1024) {
+        format!("{} GB", mb / 1024)
+    } else {
+        format!("{mb} MB")
+    }
+}
+
+/// Human-readable byte count for cache telemetry (`"0 B"`, `"119 MB"`, `"1.2 GB"`).
+pub fn format_bytes(bytes: u64) -> String {
+    const KIB: f64 = 1024.0;
+    const MIB: f64 = 1024.0 * 1024.0;
+    const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
+    let b = bytes as f64;
+    if b >= GIB {
+        format!("{:.1} GB", b / GIB)
+    } else if b >= MIB {
+        format!("{:.0} MB", b / MIB)
+    } else if b >= KIB {
+        format!("{:.0} KB", b / KIB)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+/// Count cached audio files and bytes under `dir` without following symlinks.
+pub fn scan_audio_cache(dir: &Path) -> AudioCacheStats {
+    fn walk(dir: &Path, stats: &mut AudioCacheStats, depth: usize) {
+        if depth > 4 {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if ft.is_symlink() {
+                continue;
+            }
+            if ft.is_dir() {
+                walk(&entry.path(), stats, depth + 1);
+            } else if ft.is_file()
+                && let Ok(meta) = entry.metadata()
+            {
+                stats.tracks += 1;
+                stats.bytes = stats.bytes.saturating_add(meta.len());
+            }
+        }
+    }
+    let mut stats = AudioCacheStats::default();
+    walk(dir, &mut stats, 0);
+    stats
+}
+
+/// Remove cached audio files under `dir` (never following symlinks) and return
+/// the number of tracks and bytes freed.
+pub fn clear_audio_cache_dir(dir: &Path) -> AudioCacheStats {
+    fn remove_tree(dir: &Path, freed: &mut AudioCacheStats, depth: usize) {
+        if depth > 4 {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if ft.is_symlink() {
+                continue;
+            }
+            let path = entry.path();
+            if ft.is_dir() {
+                remove_tree(&path, freed, depth + 1);
+                let _ = std::fs::remove_dir(&path);
+            } else if ft.is_file() {
+                let len = entry.metadata().map(|m| m.len()).unwrap_or(0);
+                if std::fs::remove_file(&path).is_ok() {
+                    freed.tracks += 1;
+                    freed.bytes = freed.bytes.saturating_add(len);
+                }
+            }
+        }
+    }
+    let mut freed = AudioCacheStats::default();
+    remove_tree(dir, &mut freed, 0);
+    freed
 }
 
 pub fn runtime_dir() -> PathBuf {
@@ -608,6 +742,7 @@ mod tests {
         assert_eq!(cfg.visualizer, VisualizerMode::Spectrum);
         assert_eq!(cfg.volume_pct, 40);
         assert_eq!(cfg.spotify_client_id, "abc");
+        assert_eq!(cfg.audio_cache_mb, DEFAULT_AUDIO_CACHE_MB);
 
         std::fs::write(&path, "{ \"music_dirs\": [").unwrap();
         assert_eq!(load_config_from(&path), CassetteConfig::default());
@@ -663,5 +798,37 @@ mod tests {
         assert_eq!(c.short_label(), "FLAC · 48kHz · 24-bit");
         assert_eq!(format_time(134), "02:14");
         assert_eq!(format_time(3665), "1:01:05");
+    }
+
+    #[test]
+    fn audio_cache_presets_scan_and_clear() {
+        assert_eq!(next_audio_cache_mb(0), 256);
+        assert_eq!(next_audio_cache_mb(256), 512);
+        assert_eq!(next_audio_cache_mb(512), 1024);
+        assert_eq!(next_audio_cache_mb(1024), 2048);
+        assert_eq!(next_audio_cache_mb(2048), 0);
+        assert_eq!(next_audio_cache_mb(128), 256);
+
+        assert_eq!(format_cache_limit(0), "Off");
+        assert_eq!(format_cache_limit(512), "512 MB");
+        assert_eq!(format_cache_limit(1024), "1 GB");
+        assert_eq!(format_cache_limit(2048), "2 GB");
+        assert_eq!(format_bytes(0), "0 B");
+        assert_eq!(format_bytes(5 * 1024 * 1024), "5 MB");
+
+        let dir = tempfile::tempdir().unwrap();
+        let bucket = dir.path().join("ab");
+        std::fs::create_dir_all(&bucket).unwrap();
+        std::fs::write(bucket.join("deadbeef"), vec![0u8; 4096]).unwrap();
+        std::fs::write(bucket.join("cafebabe"), vec![0u8; 2048]).unwrap();
+
+        let stats = scan_audio_cache(dir.path());
+        assert_eq!(stats.tracks, 2);
+        assert_eq!(stats.bytes, 6144);
+
+        let freed = clear_audio_cache_dir(dir.path());
+        assert_eq!(freed, stats);
+        assert_eq!(scan_audio_cache(dir.path()), AudioCacheStats::default());
+        assert!(!bucket.exists());
     }
 }

@@ -104,6 +104,10 @@ pub fn build_copy_rootfs_args(
     let mut args = vec![
         "-aHAX".to_string(),
         "--delete".to_string(),
+        // Disable rsync's default incremental recursion so `--info=progress2`
+        // computes progress against the full file list up front instead of
+        // jumping backward (e.g. 70% -> 50%) as new subtrees are discovered.
+        "--no-inc-recursive".to_string(),
         "--info=progress2".to_string(),
         "--exclude=/boot/efi".to_string(),
         "--exclude=/proc".to_string(),
@@ -158,7 +162,7 @@ where
     if let Some(stdout) = child.stdout.take() {
         let mut reader = BufReader::new(stdout);
         let mut buf = Vec::with_capacity(256);
-        let mut last_pct: u8 = 0;
+        let mut last_pct: Option<u8> = None;
         loop {
             buf.clear();
             let n = read_until_cr_or_lf(&mut reader, &mut buf);
@@ -166,11 +170,11 @@ where
                 break;
             }
             let line = String::from_utf8_lossy(&buf);
-            if let Some((pct, detail)) = parse_rsync_progress2(&line) {
-                if pct != last_pct {
-                    last_pct = pct;
-                    on_progress(pct, &detail);
-                }
+            if let Some((pct, detail)) = parse_rsync_progress2(&line)
+                && last_pct.is_none_or(|prev| pct > prev)
+            {
+                last_pct = Some(pct);
+                on_progress(pct, &detail);
             }
         }
     }
@@ -820,5 +824,19 @@ mod tests {
             .position(|a| a == "--exclude=/var/cache/*")
             .expect("the rest of /var/cache is excluded");
         assert!(include < exclude, "rsync filters are first-match: {args:?}");
+    }
+
+    #[test]
+    fn copy_rootfs_args_disable_incremental_recursion_for_steady_progress() {
+        let args = build_copy_rootfs_args(
+            Path::new("/run/hayato-install/mnt"),
+            Path::new("/run/hayato-install"),
+            false,
+        );
+        assert!(
+            args.iter().any(|a| a == "--no-inc-recursive"),
+            "rsync needs --no-inc-recursive so --info=progress2 does not jump backward: {args:?}"
+        );
+        assert!(args.iter().any(|a| a == "--info=progress2"));
     }
 }

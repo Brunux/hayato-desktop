@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::dsp::PcmTapWriter;
-use crate::{PlayState, RepeatMode, Track};
+use crate::{AudioCacheStats, PlayState, RepeatMode, Track, audio_cache_dir, scan_audio_cache};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ProviderId {
@@ -208,6 +208,9 @@ pub enum ProviderCmd {
     CancelAuth,
     SpotifyReloadAuth,
     SpotifyLogout,
+    SetAudioCacheMb(u32),
+    ClearCache,
+    QueryCacheStats,
     SetFocused(bool),
     Shutdown,
 }
@@ -243,6 +246,7 @@ pub enum ProviderEvent {
         track_id: crate::TrackId,
         lyrics: Option<crate::lyrics::Lyrics>,
     },
+    CacheStatsUpdated(AudioCacheStats),
     Status(String),
     Error(String),
 }
@@ -256,6 +260,8 @@ pub struct ProviderHub {
 impl ProviderHub {
     pub fn spawn(
         music_dirs: Vec<PathBuf>,
+        initial_volume_pct: u8,
+        audio_cache_mb: u32,
         tap: Arc<Mutex<PcmTapWriter>>,
         local_spotify_pcm_active: Arc<AtomicBool>,
     ) -> Self {
@@ -268,6 +274,8 @@ impl ProviderHub {
             .spawn(move || {
                 worker_loop(
                     music_dirs,
+                    initial_volume_pct,
+                    audio_cache_mb,
                     tap,
                     local_spotify_pcm_active,
                     cmd_tx_worker,
@@ -307,8 +315,11 @@ impl Drop for ProviderHub {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn worker_loop(
     initial_dirs: Vec<PathBuf>,
+    #[allow(unused_variables)] initial_volume_pct: u8,
+    #[allow(unused_variables)] audio_cache_mb: u32,
     #[allow(unused_variables)] tap: Arc<Mutex<PcmTapWriter>>,
     #[allow(unused_variables)] local_spotify_pcm_active: Arc<AtomicBool>,
     #[allow(unused_variables)] cmd_tx: Sender<ProviderCmd>,
@@ -321,8 +332,13 @@ fn worker_loop(
     #[cfg(feature = "spotify")]
     let (connect_tx, connect_rx) = mpsc::channel::<crate::connect::ConnectEvent>();
     #[cfg(feature = "spotify")]
-    let local_connect =
-        crate::connect::LocalConnect::spawn(80, tap, local_spotify_pcm_active, connect_tx);
+    let local_connect = crate::connect::LocalConnect::spawn(
+        initial_volume_pct,
+        audio_cache_mb,
+        tap,
+        local_spotify_pcm_active,
+        connect_tx,
+    );
     #[cfg(feature = "spotify")]
     let mut pending_devices_refresh: Option<Instant> = None;
     #[cfg(feature = "spotify")]
@@ -331,6 +347,8 @@ fn worker_loop(
     let mut using_local_device = true;
     #[cfg(feature = "spotify")]
     let mut active_auth_cancel: Option<Arc<AtomicBool>> = None;
+    #[cfg(feature = "spotify")]
+    let mut last_polled_track_id: Option<crate::TrackId> = None;
 
     let mut focused = true;
     let mut last_poll = Instant::now() - Duration::from_secs(10);
@@ -349,6 +367,7 @@ fn worker_loop(
         &mut local_prov,
         #[cfg(feature = "spotify")]
         &mut spotify_prov,
+        false,
         &ev_tx,
     );
 
@@ -368,6 +387,7 @@ fn worker_loop(
                     &mut local_prov,
                     #[cfg(feature = "spotify")]
                     &mut spotify_prov,
+                    true,
                     &ev_tx,
                 );
                 last_poll = Instant::now();
@@ -672,7 +692,7 @@ fn worker_loop(
                 #[cfg(feature = "spotify")]
                 {
                     spotify_prov = spotify::SpotifyProvider::from_saved();
-                    refresh_everything(&mut local_prov, &mut spotify_prov, &ev_tx);
+                    refresh_everything(&mut local_prov, &mut spotify_prov, true, &ev_tx);
                     last_poll = Instant::now() - Duration::from_secs(10);
                 }
             }
@@ -691,8 +711,31 @@ fn worker_loop(
                         device_id: None,
                     });
                     let _ = ev_tx.send(ProviderEvent::DevicesUpdated(Vec::new()));
-                    refresh_everything(&mut local_prov, &mut spotify_prov, &ev_tx);
+                    refresh_everything(&mut local_prov, &mut spotify_prov, true, &ev_tx);
                 }
+            }
+            Ok(ProviderCmd::SetAudioCacheMb(mb)) => {
+                #[cfg(feature = "spotify")]
+                local_connect.set_audio_cache_mb(mb);
+                #[cfg(not(feature = "spotify"))]
+                let _ = mb;
+            }
+            Ok(ProviderCmd::ClearCache) => {
+                #[cfg(feature = "spotify")]
+                {
+                    spotify_prov.clear_metadata_cache();
+                    local_connect.clear_audio_cache();
+                }
+                #[cfg(not(feature = "spotify"))]
+                {
+                    let _ = crate::clear_audio_cache_dir(&audio_cache_dir());
+                    let _ =
+                        ev_tx.send(ProviderEvent::CacheStatsUpdated(AudioCacheStats::default()));
+                }
+            }
+            Ok(ProviderCmd::QueryCacheStats) => {
+                let stats = scan_audio_cache(&audio_cache_dir());
+                let _ = ev_tx.send(ProviderEvent::CacheStatsUpdated(stats));
             }
             Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
@@ -717,6 +760,9 @@ fn worker_loop(
                         ready: false,
                         device_id: None,
                     });
+                }
+                crate::connect::ConnectEvent::CacheStats(stats) => {
+                    let _ = ev_tx.send(ProviderEvent::CacheStatsUpdated(stats));
                 }
                 crate::connect::ConnectEvent::Status(msg) => {
                     let _ = ev_tx.send(ProviderEvent::Status(msg));
@@ -749,6 +795,13 @@ fn worker_loop(
         if spotify_prov.is_authenticated() && last_poll.elapsed() >= poll_interval {
             last_poll = Instant::now();
             if let Ok(Some(snap)) = spotify_prov.poll_playback() {
+                let cur_id = snap.track.as_ref().map(|t| t.id.clone());
+                if cur_id != last_polled_track_id {
+                    last_polled_track_id = cur_id;
+                    let _ = ev_tx.send(ProviderEvent::CacheStatsUpdated(scan_audio_cache(
+                        &audio_cache_dir(),
+                    )));
+                }
                 let _ = ev_tx.send(ProviderEvent::RemotePlayback(Box::new(snap)));
             }
         }
@@ -758,13 +811,14 @@ fn worker_loop(
 fn refresh_everything(
     local_prov: &mut local::LocalProvider,
     #[cfg(feature = "spotify")] spotify_prov: &mut spotify::SpotifyProvider,
+    #[allow(unused_variables)] force_refresh: bool,
     ev_tx: &Sender<ProviderEvent>,
 ) {
     let mut collections = Vec::new();
 
     #[cfg(feature = "spotify")]
     if spotify_prov.is_authenticated() {
-        if let Ok(mut sp_cols) = spotify_prov.list_collections() {
+        if let Ok(mut sp_cols) = spotify_prov.list_collections_cached(force_refresh) {
             collections.append(&mut sp_cols);
         }
         if let Ok(devs) = spotify_prov.list_devices() {

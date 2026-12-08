@@ -232,3 +232,66 @@ fn setup_wizard_renders_hub_and_spotify_steps_at_both_grids() {
         }
     }
 }
+
+#[test]
+fn options_stage_exposes_song_cache_limit_and_clear_confirmation() {
+    use hayato_ui::Screen;
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    let design = Design::solarized().with_reduced_motion(true);
+    let mut s = screen::CassetteScreen::for_test(sample_tracks(), false, &design);
+
+    // Open Options (`o`)
+    let _ = s.key(
+        KeyEvent::new(KeyCode::Char('o'), KeyModifiers::NONE),
+        &design,
+    );
+    assert_eq!(s.phase(), Some("cassette.settings"));
+
+    let mut term = Terminal::new(TestBackend::new(120, 36)).unwrap();
+    {
+        let mut app = App::new(Header::new("Hayato").subtitle("Cassette"))
+            .design(design.clone())
+            .screen(&mut s);
+        term.draw(|f| app.render(f)).unwrap();
+    }
+    let text = hayato_ui::screen(term.backend().buffer());
+    assert!(
+        text.contains("Song Cache Limit"),
+        "missing cache row:\n{text}"
+    );
+    assert!(
+        text.contains("1 GB"),
+        "default cache cap should be 1 GB:\n{text}"
+    );
+    assert!(
+        text.contains("Clear Song & Playlist Cache"),
+        "missing clear cache row:\n{text}"
+    );
+
+    // Move down 5 rows to "Song Cache Limit" and press Enter to cycle 1 GB -> 2 GB.
+    for _ in 0..5 {
+        let _ = s.key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), &design);
+    }
+    let _ = s.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), &design);
+    {
+        let mut app = App::new(Header::new("Hayato").subtitle("Cassette"))
+            .design(design.clone())
+            .screen(&mut s);
+        term.draw(|f| app.render(f)).unwrap();
+    }
+    let cycled = hayato_ui::screen(term.backend().buffer());
+    assert!(
+        cycled.contains("2 GB"),
+        "expected 2 GB after cycling:\n{cycled}"
+    );
+
+    // Move down 1 row to "Clear Song & Playlist Cache" and press Enter -> Cancel-first confirm modal.
+    let _ = s.key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), &design);
+    let _ = s.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), &design);
+    assert_eq!(s.phase(), Some("cassette.confirm_clear_cache"));
+
+    // Esc cancels cleanly back to settings.
+    let _ = s.key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE), &design);
+    assert_eq!(s.phase(), Some("cassette.settings"));
+}

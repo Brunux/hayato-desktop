@@ -80,3 +80,17 @@ list as soon as it opens, so a stale or empty list fixes itself without leaving 
 - **`Enter`** switches playback to the highlighted device; **`e`** enables This Device audio.
 - An empty card means Spotify genuinely lists no Connect devices: start playback somewhere, or
   press **`r`** once the network is back.
+
+## Song & Playlist Cache
+
+When playing Spotify on **This Device** (`Hayato Cassette`), played tracks are automatically
+cached on disk under `~/.cache/hayato/cassette/librespot-audio/` so replaying previously heard
+songs reads from local storage instead of re-streaming over the network, while Spotify playlist
+and Liked Songs listings are cached in `~/.cache/hayato/cassette/spotify-cache.json` (`0600`,
+15-minute TTL; press **`F5`** / **`Ctrl+r`** to force a live refresh).
+
+- Open **Options (`o`) → Song Cache Limit** to inspect current disk usage and cached song count,
+  and cycle the LRU cache budget (**`1 GB`** default ≈ 90–110 tracks at 320 kbps, **`2 GB`**,
+  **`Off`**, **`256 MB`**, or **`512 MB`**).
+- Choose **Options (`o`) → Clear Song & Playlist Cache** to free cached audio and playlist
+  metadata without signing out.

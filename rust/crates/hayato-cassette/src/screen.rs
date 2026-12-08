@@ -31,8 +31,9 @@ use hayato_music_core::providers::{
 };
 use hayato_music_core::setup::{SetupEffect, SetupSnapshot};
 use hayato_music_core::{
-    CassetteConfig, NowPlayingFile, PlayState, Queue, RepeatMode, SourceKind, Track, TrackId,
-    VisualizerMode, cache_dir, format_time, load_config, runtime_dir, save_config,
+    AudioCacheStats, CassetteConfig, NowPlayingFile, PlayState, Queue, RepeatMode, SourceKind,
+    Track, TrackId, VisualizerMode, cache_dir, format_bytes, format_cache_limit, format_time,
+    load_config, next_audio_cache_mb, runtime_dir, save_config,
 };
 use hayato_ui::widgets::{BRAILLE_SPINNER, put, put_trunc};
 use hayato_ui::{
@@ -160,6 +161,7 @@ enum CassettePhase {
     Palette(ListState),
     ConfirmClearQueue(Confirm),
     ConfirmLogoutSpotify(Confirm),
+    ConfirmClearCache(Confirm),
     EditClientId(Input),
     SetupWizard(Box<SetupWizardState>),
 }
@@ -254,6 +256,7 @@ pub struct CassetteScreen {
     local_device_id: Option<String>,
     preferred_device_id: Option<String>,
     local_spotify_pcm_active: Arc<AtomicBool>,
+    audio_cache_stats: AudioCacheStats,
     devices: Vec<PlaybackDevice>,
     active_provider: ProviderId,
     remote_state: PlayState,
@@ -316,6 +319,8 @@ impl CassetteScreen {
         let local_spotify_pcm_active = Arc::new(AtomicBool::new(false));
         let hub = ProviderHub::spawn(
             config.music_dirs.clone(),
+            config.volume_pct,
+            config.audio_cache_mb,
             engine.shared_tap(),
             Arc::clone(&local_spotify_pcm_active),
         );
@@ -365,6 +370,7 @@ impl CassetteScreen {
             local_device_id: None,
             preferred_device_id: None,
             local_spotify_pcm_active,
+            audio_cache_stats: AudioCacheStats::default(),
             devices: Vec::new(),
             active_provider: ProviderId::Local,
             remote_state: PlayState::Stopped,
@@ -507,6 +513,7 @@ impl CassetteScreen {
             local_device_id: None,
             preferred_device_id: None,
             local_spotify_pcm_active: Arc::new(AtomicBool::new(false)),
+            audio_cache_stats: AudioCacheStats::default(),
             devices: vec![PlaybackDevice {
                 id: "dev1".into(),
                 provider: ProviderId::Spotify,
@@ -1309,6 +1316,15 @@ impl CassetteScreen {
         } else {
             "Play Spotify directly on this Chromebook (1-click browser pairing or LAN Connect)"
         };
+        let cache_detail = if self.config.audio_cache_mb == 0 {
+            "Disabled · streams every play".to_string()
+        } else {
+            format!(
+                "{} · {} songs cached",
+                format_bytes(self.audio_cache_stats.bytes),
+                self.audio_cache_stats.tracks
+            )
+        };
         let rows = vec![
             Row::new("Setup Wizard — Configure music services")
                 .detail("Guided setup for Spotify, This Device audio & local music folders")
@@ -1347,6 +1363,14 @@ impl CassetteScreen {
                 .detail("Cycle Spectrum, Mirror EQ, Oscilloscope, VU Deck, Cyber Plasma, or Off")
                 .value(self.config.visualizer.label())
                 .glyph(Glyph::Music),
+            Row::new("Song Cache Limit")
+                .detail(cache_detail)
+                .value(format_cache_limit(self.config.audio_cache_mb))
+                .glyph(Glyph::Disk),
+            Row::new("Clear Song & Playlist Cache")
+                .detail("Free cached audio & playlists")
+                .value("clear")
+                .glyph(Glyph::Trash),
             Row::new("Refresh Spotify & Rescan Local Music")
                 .detail(dirs_str)
                 .value("R")
@@ -1698,7 +1722,9 @@ impl CassetteScreen {
             CassettePhase::EditClientId(_) => {
                 vec![KeyHint::new("Enter", "save"), KeyHint::new("Esc", "cancel")]
             }
-            CassettePhase::ConfirmClearQueue(_) | CassettePhase::ConfirmLogoutSpotify(_) => vec![
+            CassettePhase::ConfirmClearQueue(_)
+            | CassettePhase::ConfirmLogoutSpotify(_)
+            | CassettePhase::ConfirmClearCache(_) => vec![
                 KeyHint::new("←/→", "choose"),
                 KeyHint::new("Enter", "confirm"),
                 KeyHint::new("Esc", "cancel"),
@@ -1935,6 +1961,12 @@ impl CassetteScreen {
                         self.lyrics_loading = false;
                     }
                 }
+                ProviderEvent::CacheStatsUpdated(stats) => {
+                    if self.audio_cache_stats != stats {
+                        self.audio_cache_stats = stats;
+                        self.rebuild_settings_rows();
+                    }
+                }
                 ProviderEvent::Status(msg) => {
                     self.set_notice(StatusTone::Ok, msg, Some(3));
                 }
@@ -2070,6 +2102,34 @@ impl CassetteScreen {
                 );
             }
             5 => {
+                let next_mb = next_audio_cache_mb(self.config.audio_cache_mb);
+                self.config.audio_cache_mb = next_mb;
+                if !self.headless_test {
+                    let _ = save_config(&self.config);
+                }
+                self.hub.send(ProviderCmd::SetAudioCacheMb(next_mb));
+                self.set_notice(
+                    StatusTone::Ok,
+                    format!("Song cache limit: {}", format_cache_limit(next_mb)),
+                    Some(3),
+                );
+            }
+            6 => {
+                let detail = format!(
+                    "Currently {} across {} cached songs. Credentials stay intact.",
+                    format_bytes(self.audio_cache_stats.bytes),
+                    self.audio_cache_stats.tracks
+                );
+                let confirm = Confirm::new(
+                    "Clear Song & Playlist Cache?",
+                    "Remove cached Spotify audio and playlist listings?",
+                )
+                .with_detail(detail)
+                .with_options(&["Cancel", "Clear cache"])
+                .destructive(true);
+                self.phase = CassettePhase::ConfirmClearCache(confirm);
+            }
+            7 => {
                 self.hub.send(ProviderCmd::RefreshAll {
                     music_dirs: self.config.music_dirs.clone(),
                 });
@@ -3350,6 +3410,7 @@ impl Screen for CassetteScreen {
             CassettePhase::Palette(_) => "cassette.palette",
             CassettePhase::ConfirmClearQueue(_) => "cassette.confirm_clear",
             CassettePhase::ConfirmLogoutSpotify(_) => "cassette.confirm_logout",
+            CassettePhase::ConfirmClearCache(_) => "cassette.confirm_clear_cache",
             CassettePhase::EditClientId(_) => "cassette.edit_client_id",
             CassettePhase::SetupWizard(_) => "cassette.setup",
         })
@@ -3781,6 +3842,7 @@ impl Screen for CassetteScreen {
                 } else {
                     self.prev_stage = self.stage.clone();
                     self.stage = MainStage::Settings;
+                    self.hub.send(ProviderCmd::QueryCacheStats);
                 }
                 self.focus = Focus::Main;
                 self.sync_chrome();
@@ -3909,6 +3971,11 @@ impl Screen for CassetteScreen {
             return;
         }
         if let CassettePhase::ConfirmLogoutSpotify(c) = &mut self.phase {
+            c.render(ctx.area, ctx.buf, ctx.design);
+            self.hits.set(hits);
+            return;
+        }
+        if let CassettePhase::ConfirmClearCache(c) = &mut self.phase {
             c.render(ctx.area, ctx.buf, ctx.design);
             self.hits.set(hits);
             return;
@@ -4313,6 +4380,23 @@ impl Screen for CassetteScreen {
             }
             return Outcome::Consumed;
         }
+        if let CassettePhase::ConfirmClearCache(c) = &mut self.phase {
+            match c.handle(key) {
+                ConfirmAction::Chosen(1) => {
+                    self.hub.send(ProviderCmd::ClearCache);
+                    self.audio_cache_stats = AudioCacheStats::default();
+                    self.rebuild_settings_rows();
+                    self.phase = CassettePhase::Normal;
+                    self.sync_chrome();
+                }
+                ConfirmAction::Chosen(_) | ConfirmAction::Cancelled => {
+                    self.phase = CassettePhase::Normal;
+                    self.sync_chrome();
+                }
+                ConfirmAction::None => {}
+            }
+            return Outcome::Consumed;
+        }
         if let CassettePhase::Help = &self.phase {
             if matches!(key.code, KeyCode::Esc | KeyCode::Char('?') | KeyCode::Enter) {
                 self.phase = CassettePhase::Normal;
@@ -4691,6 +4775,7 @@ impl Screen for CassetteScreen {
                 } else {
                     self.prev_stage = self.stage.clone();
                     self.stage = MainStage::Settings;
+                    self.hub.send(ProviderCmd::QueryCacheStats);
                 }
                 self.focus = Focus::Main;
                 self.sync_chrome();

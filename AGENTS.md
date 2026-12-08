@@ -49,7 +49,9 @@ Rootfs assembly, bootloaders, image creation, and eMMC installers belong in `hay
     (`builtin_backends()`, currently `Spotify` and `Local Music`) rendered generically inside
     `CassettePhase::SetupWizard` (`hayato-cassette/src/wizard.rs`, `--setup [service]`); canceling
     an in-flight browser OAuth wait flips a shared `AtomicBool` (`ProviderCmd::CancelAuth`) to
-    release `127.0.0.1:8898` within `120 ms`.
+    release `127.0.0.1:8898` within `120 ms`. Played Spotify tracks cache locally under
+    `~/.cache/hayato/cassette/librespot-audio` with a configurable LRU cap (`CassetteConfig.audio_cache_mb`,
+    default `1024` MiB, cycled/cleared in Options) and playlist listings cache at `spotify-cache.json` (`0600`, 15 min TTL, bypassed on explicit refresh).
   - `spike-sixel`: Sixel image preview probe.
 
 ## Enforced Architecture & Design-System Invariants
@@ -819,7 +821,9 @@ Add a probe when a new state is introduced.
 - The installer's `rsync` excludes `/var/cache/*` but includes `/var/cache/fontconfig/**` first
   (rsync filters are first-match): the image builds the font cache once, and dropping it made the
   first window walk every font directory on the installed disk. `install-emmc.sh` carries the same
-  pair.
+  pair. `identity::build_copy_rootfs_args` also passes `--no-inc-recursive` alongside
+  `--info=progress2` and `worker::map_rsync_percent` clamps progress monotonically so the progress
+  bar never jumps backward as `rsync` discovers new subdirectories.
 - **Hibernate wiring (`installer/` + `system/swap.rs`, user-managed swap)**: The installer never
   creates an internal swap partition; swap storage stays user-managed (e.g. `hayato_swap` via
   Auxiliary Swap). Instead, `InstallConfig.enable_hibernate` (Step 4 toggle + `--hibernate` /

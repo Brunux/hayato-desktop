@@ -424,7 +424,10 @@ fn run_real_install(
             state_path,
             &mut state,
             &mut log_file,
-            &format!("Synchronizing live system to {}", mounted.root.display()),
+            &format!(
+                "Synchronizing live system to {} (building file list)",
+                mounted.root.display()
+            ),
         );
 
         identity::copy_rootfs_with_progress(
@@ -432,8 +435,7 @@ fn run_real_install(
             state_dir,
             config.regenerate_ssh_keys,
             |rsync_pct, detail| {
-                let mapped = 25 + ((u16::from(rsync_pct) * 47) / 100) as u8;
-                state.percent = mapped.min(72);
+                state.percent = map_rsync_percent(state.percent, rsync_pct);
                 log_line(
                     state_path,
                     &mut state,
@@ -513,6 +515,14 @@ fn run_real_install(
         }
         Err(err) => fail_state(state_path, &mut state, &mut log_file, &err),
     }
+}
+
+/// Map rsync's `0..=100%` transfer percentage into Phase 2's `25..=72%` window
+/// monotonically so the overall progress bar never moves backward.
+pub fn map_rsync_percent(current: u8, rsync_pct: u8) -> u8 {
+    let clamped = rsync_pct.min(100);
+    let mapped = 25 + ((u16::from(clamped) * 47) / 100) as u8;
+    current.max(mapped.min(72))
 }
 
 /// Config checks the root worker runs before its first write: every field the
@@ -766,5 +776,19 @@ mod tests {
         let resolved = resolve_state_dir(None);
         assert_ne!(resolved, PathBuf::from("/tmp/hayato-install"));
         assert!(resolved.ends_with("hayato-install"));
+    }
+
+    #[test]
+    fn map_rsync_percent_is_bounded_and_monotonic() {
+        assert_eq!(map_rsync_percent(25, 0), 25);
+        assert_eq!(map_rsync_percent(25, 50), 48);
+        assert_eq!(map_rsync_percent(25, 100), 72);
+        // Out-of-order / regressive rsync readings never pull the bar backward.
+        let at_95 = map_rsync_percent(25, 95);
+        assert_eq!(at_95, 69);
+        assert_eq!(map_rsync_percent(at_95, 53), at_95);
+        assert_eq!(map_rsync_percent(at_95, 0), at_95);
+        assert_eq!(map_rsync_percent(at_95, 100), 72);
+        assert_eq!(map_rsync_percent(72, 150), 72);
     }
 }
