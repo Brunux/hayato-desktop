@@ -346,10 +346,13 @@ pub fn spawn_batch(
                 if let Some(tr) = tracker.as_mut() {
                     tr.current_name = name.clone();
                     tr.emit_if_due(true);
-                } else {
-                    let _ = tx.send(OpProgress::Update {
+                } else if total == 1 {
+                    let _ = tx.send(OpProgress::Pulse {
                         label: format!("{verb} {name}…"),
-                        fraction: done as f64 / total as f64,
+                    });
+                } else {
+                    let _ = tx.send(OpProgress::Pulse {
+                        label: format!("{verb} {name} ({}/{total})…", done + 1),
                     });
                 }
 

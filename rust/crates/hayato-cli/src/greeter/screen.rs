@@ -432,6 +432,7 @@ pub struct GreeterScreen {
 
     backend: Option<Backend>,
     runner: ActionRunner<AuthAttemptResult>,
+    power_runner: ActionRunner<(PowerAction, Result<(), String>)>,
     status: Option<(StatusKind, String)>,
     preview: bool,
     density: Density,
@@ -578,6 +579,7 @@ impl GreeterScreen {
             strip,
             backend: Some(setup.backend),
             runner: ActionRunner::new(),
+            power_runner: ActionRunner::new(),
             status: None,
             preview: setup.preview,
             density: setup.density,
@@ -823,36 +825,33 @@ impl GreeterScreen {
             ));
             return Outcome::Consumed;
         }
+        if self.power_runner.is_running() {
+            return Outcome::Consumed;
+        }
         // Redirect stdio so systemd warnings/inhibitors never paint over the raw
         // Ratatui terminal, and pass `-i` so an idle lock or background TTY does
         // not block a deliberate console power button press.
-        match Command::new("systemctl")
-            .arg(action.systemd_verb())
-            .arg("-i")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .output()
-        {
-            Ok(out) if out.status.success() => {
-                self.status = Some((StatusKind::Info, format!("Executing {}…", action.label())));
-                Outcome::Consumed
-            }
-            Ok(out) => {
-                self.status = Some((
-                    StatusKind::Err,
-                    format_power_failure(action, out.status, &out.stderr),
-                ));
-                Outcome::Consumed
-            }
-            Err(e) => {
-                self.status = Some((
-                    StatusKind::Err,
-                    format!("cannot run systemctl {}: {e}", action.systemd_verb()),
-                ));
-                Outcome::Consumed
-            }
-        }
+        self.status = None;
+        self.power_runner
+            .spawn(format!("Executing {}\u{2026}", action.label()), move || {
+                let res = match Command::new("systemctl")
+                    .arg(action.systemd_verb())
+                    .arg("-i")
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .output()
+                {
+                    Ok(out) if out.status.success() => Ok(()),
+                    Ok(out) => Err(format_power_failure(action, out.status, &out.stderr)),
+                    Err(e) => Err(format!(
+                        "cannot run systemctl {}: {e}",
+                        action.systemd_verb()
+                    )),
+                };
+                (action, res)
+            });
+        Outcome::Consumed
     }
 
     fn record_login_state(&mut self, username: &str, session_name: &str) {
@@ -1037,7 +1036,7 @@ impl Screen for GreeterScreen {
         let blink_active = self.mode == Mode::Login
             && matches!(self.focus, Focus::Username | Focus::Password)
             && !reduced;
-        if self.runner.is_running() {
+        if self.runner.is_running() || self.power_runner.is_running() {
             Some(Duration::from_millis(100))
         } else if anim_active {
             Some(Duration::from_millis(ANIM_FRAME_MS))
@@ -1076,6 +1075,17 @@ impl Screen for GreeterScreen {
         {
             self.cursor_blink_on = !self.cursor_blink_on;
             self.last_blink = Instant::now();
+        }
+
+        if let Some((action, res)) = self.power_runner.poll() {
+            self.status = match res {
+                Ok(()) => Some((
+                    StatusKind::Info,
+                    format!("Executing {}\u{2026}", action.label()),
+                )),
+                Err(msg) => Some((StatusKind::Err, msg)),
+            };
+            return Outcome::Consumed;
         }
 
         if let Some(res) = self.runner.poll() {
@@ -1129,7 +1139,8 @@ impl Screen for GreeterScreen {
         let in_modal = !matches!(self.mode, Mode::Login);
         let use_pixel_hero = area.height >= 26 && area.width >= 44;
         let hero_h: u16 = if use_pixel_hero { 5 } else { 2 };
-        let has_status = self.runner.is_running() || self.status.is_some();
+        let has_status =
+            self.runner.is_running() || self.power_runner.is_running() || self.status.is_some();
 
         // Compute tight card geometry fitted to content (or expanded for pickers).
         let (card_w, card_h) = match self.mode {
@@ -1385,6 +1396,30 @@ impl Screen for GreeterScreen {
                     field_x + 3,
                     y,
                     "Authenticating\u{2026}",
+                    field_w.saturating_sub(3),
+                    ctx.design.style(TextStyle::Title).bg(bg_surface),
+                );
+            } else if self.power_runner.is_running() {
+                let spin = self.power_runner.spinner();
+                let label = self
+                    .power_runner
+                    .label()
+                    .unwrap_or("Executing power action\u{2026}");
+                put(
+                    ctx.buf,
+                    field_x,
+                    y,
+                    spin,
+                    2,
+                    Style::default()
+                        .fg(ctx.design.color(ColorRole::Accent))
+                        .bg(bg_surface),
+                );
+                put_trunc(
+                    ctx.buf,
+                    field_x + 3,
+                    y,
+                    label,
                     field_w.saturating_sub(3),
                     ctx.design.style(TextStyle::Title).bg(bg_surface),
                 );

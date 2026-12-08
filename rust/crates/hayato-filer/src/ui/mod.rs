@@ -2452,25 +2452,39 @@ impl FilerWindow {
     }
 
     fn mount_and_open(self: &Rc<Self>, dev_path: &str, label: &str) {
-        self.show_status_notice(&format!("Mounting {label}…"));
+        self.progress_box.set_visible(true);
+        self.progress_label.set_text(&format!("Mounting {label}…"));
+        self.progress_bar.pulse();
         let (tx, rx) = mpsc::channel();
         let dp = dev_path.to_string();
         let _ = std::thread::spawn(move || {
             let _ = tx.send(devices::mount_device(&dp));
         });
         let w = Rc::clone(self);
+        let mut ticks = 0u32;
         glib::timeout_add_local(Duration::from_millis(40), move || match rx.try_recv() {
             Ok(Ok(mp)) => {
+                w.progress_box.set_visible(false);
                 w.refresh_devices();
                 w.navigate_to(mp);
                 glib::ControlFlow::Break
             }
             Ok(Err(e)) => {
+                w.progress_box.set_visible(false);
                 w.notify_desktop(&e, "danger");
                 glib::ControlFlow::Break
             }
-            Err(mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
-            Err(mpsc::TryRecvError::Disconnected) => glib::ControlFlow::Break,
+            Err(mpsc::TryRecvError::Empty) => {
+                ticks = ticks.wrapping_add(1);
+                if ticks.is_multiple_of(2) {
+                    w.progress_bar.pulse();
+                }
+                glib::ControlFlow::Continue
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                w.progress_box.set_visible(false);
+                glib::ControlFlow::Break
+            }
         });
     }
 
@@ -2497,25 +2511,40 @@ impl FilerWindow {
                 self.render_tabs();
             }
         }
-        self.show_status_notice(&format!("Ejecting {}…", dev.label));
+        self.progress_box.set_visible(true);
+        self.progress_label
+            .set_text(&format!("Safely ejecting {}…", dev.label));
+        self.progress_bar.pulse();
         let (tx, rx) = mpsc::channel();
         let _ = std::thread::spawn(move || {
             let _ = tx.send(devices::eject_device(&dev));
         });
         let w = Rc::clone(self);
+        let mut ticks = 0u32;
         glib::timeout_add_local(Duration::from_millis(40), move || match rx.try_recv() {
             Ok(Ok(msg)) => {
+                w.progress_box.set_visible(false);
                 w.notify_desktop(&msg, "ok");
                 w.refresh_devices();
                 glib::ControlFlow::Break
             }
             Ok(Err(e)) => {
+                w.progress_box.set_visible(false);
                 w.notify_desktop(&e, "warn");
                 w.refresh_devices();
                 glib::ControlFlow::Break
             }
-            Err(mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
-            Err(mpsc::TryRecvError::Disconnected) => glib::ControlFlow::Break,
+            Err(mpsc::TryRecvError::Empty) => {
+                ticks = ticks.wrapping_add(1);
+                if ticks.is_multiple_of(2) {
+                    w.progress_bar.pulse();
+                }
+                glib::ControlFlow::Continue
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                w.progress_box.set_visible(false);
+                glib::ControlFlow::Break
+            }
         });
     }
 
@@ -2949,14 +2978,18 @@ impl FilerWindow {
         self.progress_label.set_text("Working…");
 
         let w = Rc::clone(self);
+        let mut pulsing = true;
+        let mut ticks = 0u32;
         glib::timeout_add_local(Duration::from_millis(30), move || {
             loop {
                 match rx.try_recv() {
                     Ok(OpProgress::Update { label, fraction }) => {
+                        pulsing = false;
                         w.progress_label.set_text(&label);
                         w.progress_bar.set_fraction(fraction);
                     }
                     Ok(OpProgress::Pulse { label }) => {
+                        pulsing = true;
                         w.progress_label.set_text(&label);
                         w.progress_bar.pulse();
                     }
@@ -2985,7 +3018,13 @@ impl FilerWindow {
                         w.render_shelf();
                         return glib::ControlFlow::Break;
                     }
-                    Err(mpsc::TryRecvError::Empty) => return glib::ControlFlow::Continue,
+                    Err(mpsc::TryRecvError::Empty) => {
+                        ticks = ticks.wrapping_add(1);
+                        if pulsing && ticks.is_multiple_of(3) {
+                            w.progress_bar.pulse();
+                        }
+                        return glib::ControlFlow::Continue;
+                    }
                     Err(mpsc::TryRecvError::Disconnected) => {
                         w.progress_box.set_visible(false);
                         return glib::ControlFlow::Break;
@@ -2996,26 +3035,53 @@ impl FilerWindow {
     }
 
     /// Ctrl+Z: reverse the most recent rename, move, trash, copy or folder
-    /// creation.
+    /// creation on a background thread with a live pulsing progress bar.
     fn undo_last(self: &Rc<Self>) {
         let Some(action) = self.state.borrow_mut().take_undo() else {
             self.show_status_notice("Nothing to undo");
             return;
         };
         let label = action.label();
-        match ops::undo(&action) {
-            Ok(msg) => {
-                self.show_status_notice(&msg);
-                self.reload_dir();
-                self.render_shelf();
+        self.progress_box.set_visible(true);
+        self.progress_label.set_text(&format!("Undoing {label}…"));
+        self.progress_bar.pulse();
+        let (tx, rx) = mpsc::channel();
+        let _ = std::thread::Builder::new()
+            .name("hayato-filer-undo".into())
+            .spawn(move || {
+                let res = ops::undo(&action);
+                let _ = tx.send((action, res));
+            });
+        let w = Rc::clone(self);
+        let mut ticks = 0u32;
+        glib::timeout_add_local(Duration::from_millis(30), move || match rx.try_recv() {
+            Ok((_, Ok(msg))) => {
+                w.progress_box.set_visible(false);
+                w.show_status_notice(&msg);
+                w.reload_dir();
+                w.render_shelf();
+                glib::ControlFlow::Break
             }
-            Err(e) => {
+            Ok((action, Err(e))) => {
+                w.progress_box.set_visible(false);
                 // Put it back so a second Ctrl+Z can retry after the person
                 // clears whatever blocked it.
-                self.state.borrow_mut().push_undo(action);
-                self.notify_desktop(&format!("Could not undo {label}: {e}"), "danger");
+                w.state.borrow_mut().push_undo(action);
+                w.notify_desktop(&format!("Could not undo {label}: {e}"), "danger");
+                glib::ControlFlow::Break
             }
-        }
+            Err(mpsc::TryRecvError::Empty) => {
+                ticks = ticks.wrapping_add(1);
+                if ticks.is_multiple_of(3) {
+                    w.progress_bar.pulse();
+                }
+                glib::ControlFlow::Continue
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                w.progress_box.set_visible(false);
+                glib::ControlFlow::Break
+            }
+        });
     }
 
     fn selected_entries(&self) -> Vec<FileEntry> {
@@ -3266,11 +3332,37 @@ impl FilerWindow {
                     None,
                     false,
                     Box::new(move || {
-                        for p in &ps {
-                            let _ = trash::restore_from_trash(p);
-                        }
-                        w.show_status_notice("Restored from Trash");
-                        w.reload_dir();
+                        let (tx, rx) = mpsc::channel();
+                        let items = ps.clone();
+                        let _ = std::thread::Builder::new()
+                            .name("hayato-filer-restore".into())
+                            .spawn(move || {
+                                let total = items.len().max(1);
+                                let mut restored = 0usize;
+                                let mut last_err: Option<String> = None;
+                                for (i, p) in items.iter().enumerate() {
+                                    let name =
+                                        p.file_name().and_then(|s| s.to_str()).unwrap_or("item");
+                                    let _ = tx.send(OpProgress::Pulse {
+                                        label: format!("Restoring {name} ({}/{total})…", i + 1),
+                                    });
+                                    match trash::restore_from_trash(p) {
+                                        Ok(_) => restored += 1,
+                                        Err(e) => last_err = Some(e),
+                                    }
+                                }
+                                if let Some(err) = last_err
+                                    && restored == 0
+                                {
+                                    let _ = tx.send(OpProgress::Error { message: err });
+                                } else {
+                                    let _ = tx.send(OpProgress::Done {
+                                        summary: format!("Restored {restored} item(s) from Trash"),
+                                        undo: None,
+                                    });
+                                }
+                            });
+                        w.pump_progress(rx);
                     }),
                 );
                 let w = Rc::clone(self);
@@ -3744,12 +3836,26 @@ impl FilerWindow {
         let p2 = pop.clone();
         empty.connect_clicked(move |_| {
             p2.popdown();
-            if let Err(e) = trash::empty_trash() {
-                w.notify_desktop(&e, "danger");
-            } else {
-                w.show_status_notice("Trash emptied");
-                w.reload_dir();
-            }
+            let (tx, rx) = mpsc::channel();
+            let _ = std::thread::Builder::new()
+                .name("hayato-filer-empty-trash".into())
+                .spawn(move || {
+                    let _ = tx.send(OpProgress::Pulse {
+                        label: "Emptying Trash…".to_string(),
+                    });
+                    match trash::empty_trash() {
+                        Ok(()) => {
+                            let _ = tx.send(OpProgress::Done {
+                                summary: "Trash emptied".to_string(),
+                                undo: None,
+                            });
+                        }
+                        Err(e) => {
+                            let _ = tx.send(OpProgress::Error { message: e });
+                        }
+                    }
+                });
+            w.pump_progress(rx);
         });
         btns.append(&cancel);
         btns.append(&empty);

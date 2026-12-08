@@ -24,8 +24,10 @@
 //! touches IPv6 DNS (`ipv6.dns`), which the same nmcli line could set.
 
 use std::cell::Cell;
+use std::sync::mpsc::{self, Receiver};
+use std::time::Duration;
 
-use hayato_ui::widgets::put_trunc;
+use hayato_ui::widgets::{BRAILLE_SPINNER, put_trunc};
 use hayato_ui::{
     BodyCtx, ColorRole, Design, Glyph, Header, KeyHint, ListAction, ListState, Outcome, Row,
     Screen, TextStyle, draw_card,
@@ -131,6 +133,12 @@ const RESOLVERS: &[(&str, &str, &str)] = &[
     ),
 ];
 
+struct DnsWorkResult {
+    current: String,
+    ignore_auto: bool,
+    banner: String,
+}
+
 /// DNS Resolver Studio screen.
 pub struct DnsScreen {
     con: String,
@@ -140,6 +148,8 @@ pub struct DnsScreen {
     keys: Vec<String>,
     list: ListState,
     banner: Option<String>,
+    work: Option<(String, Receiver<DnsWorkResult>)>,
+    spinner_idx: usize,
     header: Header,
     keybar: Vec<KeyHint>,
     rows_height: Cell<u16>,
@@ -154,19 +164,41 @@ impl DnsScreen {
         ignore_auto: bool,
         banner: Option<String>,
     ) -> Self {
+        let mut screen = Self {
+            header: Header::new("Hayato")
+                .subtitle(crate::tools::name(crate::tools::ToolId::Dns))
+                .status(format!("{con} ({dev})")),
+            con,
+            dev,
+            current,
+            ignore_auto,
+            keys: Vec::new(),
+            list: ListState::new(),
+            banner,
+            work: None,
+            spinner_idx: 0,
+            keybar: vec![KeyHint::new("Enter", "apply"), KeyHint::new("Esc", "close")],
+            rows_height: Cell::new(14),
+            chosen: None,
+        };
+        screen.rebuild_rows();
+        screen
+    }
+
+    fn rebuild_rows(&mut self) {
         let mut rows = Vec::new();
         let mut keys = Vec::new();
         for (name, servers, _) in RESOLVERS {
             let in_use = if servers.is_empty() {
-                !ignore_auto
+                !self.ignore_auto
             } else {
-                ignore_auto && current == servers.replace(',', " ")
+                self.ignore_auto && self.current == servers.replace(',', " ")
             };
             let detail = if servers.is_empty() {
-                if current.is_empty() {
+                if self.current.is_empty() {
                     "network DHCP default".to_string()
                 } else {
-                    current.clone()
+                    self.current.clone()
                 }
             } else {
                 (*servers).to_string()
@@ -188,25 +220,115 @@ impl DnsScreen {
                 .detail("comma or space separated IPv4 addresses"),
         );
         keys.push("custom".into());
+        self.keys = keys;
+        self.list.set_rows(rows);
+        self.sync_header();
+    }
 
-        let mut list = ListState::new();
-        list.set_rows(rows);
+    fn sync_header(&mut self) {
+        let status = if let Some((label, _)) = &self.work {
+            let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+            format!("{sp} {label}")
+        } else {
+            format!("{} ({})", self.con, self.dev)
+        };
+        self.header = Header::new("Hayato")
+            .subtitle(crate::tools::name(crate::tools::ToolId::Dns))
+            .status(status);
+    }
 
-        Self {
-            header: Header::new("Hayato")
-                .subtitle(crate::tools::name(crate::tools::ToolId::Dns))
-                .status(format!("{con} ({dev})")),
-            con,
-            dev,
-            current,
-            ignore_auto,
-            keys,
-            list,
-            banner,
-            keybar: vec![KeyHint::new("Enter", "apply"), KeyHint::new("Esc", "close")],
-            rows_height: Cell::new(14),
-            chosen: None,
+    fn start_apply(&mut self, servers: String) {
+        if self.work.is_some() {
+            return;
         }
+        let con = self.con.clone();
+        let dev = self.dev.clone();
+        let label = if servers.is_empty() {
+            format!("Restoring DHCP DNS on {con}\u{2026}")
+        } else {
+            format!("Applying DNS {servers} on {con}\u{2026}")
+        };
+        let (tx, rx) = mpsc::channel();
+        self.work = Some((label, rx));
+        self.spinner_idx = 0;
+        self.sync_header();
+        std::thread::spawn(move || {
+            let result = if servers.is_empty() {
+                run_cached(&[
+                    "nmcli",
+                    "connection",
+                    "modify",
+                    &con,
+                    "ipv4.ignore-auto-dns",
+                    "no",
+                    "ipv4.dns",
+                    "",
+                ])
+                .and_then(|_| run_cached(&["nmcli", "connection", "up", &con]))
+            } else {
+                run_cached(&[
+                    "nmcli",
+                    "connection",
+                    "modify",
+                    &con,
+                    "ipv4.dns",
+                    &servers,
+                    "ipv4.ignore-auto-dns",
+                    "yes",
+                ])
+                .and_then(|_| run_cached(&["nmcli", "connection", "up", &con]))
+            };
+
+            let (current, ignore_auto, banner) = match result {
+                Ok(_) => {
+                    std::thread::sleep(Duration::from_millis(800));
+                    let now = out(&["nmcli", "-g", "IP4.DNS", "device", "show", &dev])
+                        .unwrap_or_default();
+                    let now = now.lines().collect::<Vec<_>>().join(" ");
+                    let ignore = out(&[
+                        "nmcli",
+                        "-g",
+                        "ipv4.ignore-auto-dns",
+                        "connection",
+                        "show",
+                        &con,
+                    ])
+                    .unwrap_or_default()
+                    .trim()
+                        != "no";
+                    let msg = if now.is_empty() {
+                        "Back on the network's automatic DHCP servers".to_string()
+                    } else {
+                        format!("DNS is now {now}")
+                    };
+                    (now, ignore, msg)
+                }
+                Err(e) => {
+                    let now = out(&["nmcli", "-g", "IP4.DNS", "device", "show", &dev])
+                        .unwrap_or_default()
+                        .lines()
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    let ignore = out(&[
+                        "nmcli",
+                        "-g",
+                        "ipv4.ignore-auto-dns",
+                        "connection",
+                        "show",
+                        &con,
+                    ])
+                    .unwrap_or_default()
+                    .trim()
+                        != "no";
+                    (now, ignore, format!("Could not apply DNS: {e}"))
+                }
+            };
+            let _ = tx.send(DnsWorkResult {
+                current,
+                ignore_auto,
+                banner,
+            });
+        });
     }
 
     fn split_panes(area: Rect) -> (Rect, Option<Rect>) {
@@ -320,6 +442,9 @@ impl DnsScreen {
     }
 
     fn activate(&mut self) -> Outcome {
+        if self.work.is_some() {
+            return Outcome::Consumed;
+        }
         if let Some(idx) = self.list.selected_index()
             && let Some(k) = self.keys.get(idx)
         {
@@ -331,6 +456,43 @@ impl DnsScreen {
 }
 
 impl Screen for DnsScreen {
+    fn needs_tick(&self) -> Option<Duration> {
+        self.work.is_some().then(|| Duration::from_millis(80))
+    }
+
+    fn tick(&mut self) -> Outcome {
+        let mut finished = None;
+        if let Some((_, rx)) = &self.work {
+            match rx.try_recv() {
+                Ok(res) => finished = Some(Ok(res)),
+                Err(mpsc::TryRecvError::Disconnected) => finished = Some(Err(())),
+                Err(mpsc::TryRecvError::Empty) => {
+                    self.spinner_idx = (self.spinner_idx + 1) % BRAILLE_SPINNER.len();
+                    self.sync_header();
+                    return Outcome::Consumed;
+                }
+            }
+        }
+        if let Some(done) = finished {
+            self.work = None;
+            if let Ok(DnsWorkResult {
+                current,
+                ignore_auto,
+                banner,
+            }) = done
+            {
+                self.current = current;
+                self.ignore_auto = ignore_auto;
+                self.banner = Some(banner);
+                self.rebuild_rows();
+            } else {
+                self.sync_header();
+            }
+            return Outcome::Consumed;
+        }
+        Outcome::Continue
+    }
+
     fn draw(&mut self, ctx: &mut BodyCtx) {
         let (left, right) = Self::split_panes(ctx.area);
         draw_card(ctx.buf, left, ctx.design, Some("Resolvers"), true);
@@ -341,7 +503,14 @@ impl Screen for DnsScreen {
             left.height.saturating_sub(2),
         );
         let default_note = format!("On {} ({}) · Enter applies", self.con, self.dev);
-        let note = self.banner.as_deref().unwrap_or(&default_note);
+        let work_note = self.work.as_ref().map(|(label, _)| {
+            let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+            format!("{sp} {label}")
+        });
+        let note = work_note
+            .as_deref()
+            .or(self.banner.as_deref())
+            .unwrap_or(&default_note);
         put_trunc(
             ctx.buf,
             inner.x,
@@ -423,6 +592,7 @@ pub fn menu(
     }
 
     let mut status_note: Option<String> = None;
+    let mut pending_apply: Option<String> = None;
 
     loop {
         let dev = match active_device() {
@@ -465,6 +635,9 @@ pub fn menu(
             ignore_auto,
             status_note.take(),
         );
+        if let Some(servers) = pending_apply.take() {
+            screen.start_apply(servers);
+        }
         let code = crate::run_screen(terminal, design, "DNS", &mut screen)?;
         if code != 0 {
             return Ok(code);
@@ -521,48 +694,8 @@ pub fn menu(
             continue;
         }
 
-        let result = if servers.is_empty() {
-            run_cached(&[
-                "nmcli",
-                "connection",
-                "modify",
-                &con,
-                "ipv4.ignore-auto-dns",
-                "no",
-                "ipv4.dns",
-                "",
-            ])
-            .and_then(|_| run_cached(&["nmcli", "connection", "up", &con]))
-        } else {
-            run_cached(&[
-                "nmcli",
-                "connection",
-                "modify",
-                &con,
-                "ipv4.dns",
-                &servers,
-                "ipv4.ignore-auto-dns",
-                "yes",
-            ])
-            .and_then(|_| run_cached(&["nmcli", "connection", "up", &con]))
-        };
-
-        match result {
-            Ok(_) => {
-                std::thread::sleep(std::time::Duration::from_millis(800));
-                let now =
-                    out(&["nmcli", "-g", "IP4.DNS", "device", "show", &dev]).unwrap_or_default();
-                let now = now.lines().collect::<Vec<_>>().join(" ");
-                if now.is_empty() {
-                    status_note = Some("Back on the network's automatic DHCP servers".to_string());
-                } else {
-                    status_note = Some(format!("DNS is now {now}"));
-                }
-            }
-            Err(e) => {
-                status_note = Some(format!("Could not apply DNS: {e}"));
-            }
-        }
+        // Run nmcli modify + connection up + settle inside DnsScreen with a live spinner.
+        pending_apply = Some(servers);
     }
 }
 

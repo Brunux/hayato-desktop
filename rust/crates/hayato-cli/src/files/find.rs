@@ -21,6 +21,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
 use std::time::{Duration, Instant};
 
+use hayato_ui::widgets::BRAILLE_SPINNER;
 use hayato_ui::{BodyCtx, Design, Header, KeyHint, ListAction, ListState, Outcome, Row, Screen};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
@@ -138,6 +139,7 @@ pub struct FindScreen {
     /// The package that provides the walker, when it is missing: the one
     /// action this screen can offer instead of a dead end.
     install: Option<&'static str>,
+    spinner_idx: usize,
     pub chosen: Option<Chosen>,
 }
 
@@ -160,7 +162,10 @@ impl FindScreen {
                 (Stage::Done, "fd is missing".to_string())
             }
             Some(fd) => match Walk::start(fd, &root) {
-                Ok(walk) => (Stage::Walking(walk), "walking…".to_string()),
+                Ok(walk) => (
+                    Stage::Walking(walk),
+                    format!("{} walking…", BRAILLE_SPINNER[0]),
+                ),
                 Err(error) => {
                     list = ListState::new()
                         .with_empty(format!("fd did not start: {error}"))
@@ -197,6 +202,7 @@ impl FindScreen {
             started: Instant::now(),
             first: None,
             install,
+            spinner_idx: 0,
             chosen: None,
         }
     }
@@ -243,8 +249,12 @@ impl FindScreen {
             }
         }
         let count = self.paths.len();
+        if ended.is_none() {
+            self.spinner_idx = (self.spinner_idx + 1) % BRAILLE_SPINNER.len();
+        }
+        let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
         let status = match &ended {
-            None => format!("walking… {count} files"),
+            None => format!("{sp} walking… {count} files"),
             Some(None) => format!("{count} file{}", if count == 1 { "" } else { "s" }),
             Some(Some(error)) => format!("{count} files - fd: {error}"),
         };
@@ -255,7 +265,7 @@ impl FindScreen {
             }
             changed = true;
         }
-        if changed {
+        if changed || ended.is_none() {
             self.header = self.header.clone().status(status);
         }
         changed

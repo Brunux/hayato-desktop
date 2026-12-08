@@ -205,6 +205,7 @@ pub enum ProviderCmd {
     SpotifyLogin {
         client_id: String,
     },
+    SpotifyReloadAuth,
     SpotifyLogout,
     SetFocused(bool),
     Shutdown,
@@ -260,9 +261,19 @@ impl ProviderHub {
         let (cmd_tx, cmd_rx) = mpsc::channel();
         let (ev_tx, ev_rx) = mpsc::channel();
 
+        let cmd_tx_worker = cmd_tx.clone();
         let _ = thread::Builder::new()
             .name("cassette-providers".into())
-            .spawn(move || worker_loop(music_dirs, tap, local_spotify_pcm_active, cmd_rx, ev_tx));
+            .spawn(move || {
+                worker_loop(
+                    music_dirs,
+                    tap,
+                    local_spotify_pcm_active,
+                    cmd_tx_worker,
+                    cmd_rx,
+                    ev_tx,
+                )
+            });
 
         Self {
             tx: cmd_tx,
@@ -299,6 +310,7 @@ fn worker_loop(
     initial_dirs: Vec<PathBuf>,
     #[allow(unused_variables)] tap: Arc<Mutex<PcmTapWriter>>,
     #[allow(unused_variables)] local_spotify_pcm_active: Arc<AtomicBool>,
+    #[allow(unused_variables)] cmd_tx: Sender<ProviderCmd>,
     cmd_rx: Receiver<ProviderCmd>,
     ev_tx: Sender<ProviderEvent>,
 ) {
@@ -604,20 +616,38 @@ fn worker_loop(
             }
             Ok(ProviderCmd::SpotifyLogin { client_id }) => {
                 #[cfg(feature = "spotify")]
-                match spotify_prov.login_pkce(&client_id) {
-                    Ok((name, prem)) => {
-                        let _ = ev_tx.send(ProviderEvent::SpotifyAuthChanged {
-                            authenticated: true,
-                            display_name: name,
-                            is_premium: prem,
+                {
+                    let ev_tx_pkce = ev_tx.clone();
+                    let cmd_tx_pkce = cmd_tx.clone();
+                    let _ = thread::Builder::new()
+                        .name("cassette-spotify-pkce".into())
+                        .spawn(move || {
+                            let mut temp = spotify::SpotifyProvider::from_saved();
+                            match temp.login_pkce(&client_id) {
+                                Ok((name, prem)) => {
+                                    let _ = ev_tx_pkce.send(ProviderEvent::SpotifyAuthChanged {
+                                        authenticated: true,
+                                        display_name: name,
+                                        is_premium: prem,
+                                    });
+                                    let _ = ev_tx_pkce.send(ProviderEvent::Status(
+                                        "Connected to Spotify!".into(),
+                                    ));
+                                    let _ = cmd_tx_pkce.send(ProviderCmd::SpotifyReloadAuth);
+                                }
+                                Err(e) => {
+                                    let _ = ev_tx_pkce.send(ProviderEvent::Error(e));
+                                }
+                            }
                         });
-                        let _ = ev_tx.send(ProviderEvent::Status("Connected to Spotify!".into()));
-                        refresh_everything(&mut local_prov, &mut spotify_prov, &ev_tx);
-                        last_poll = Instant::now() - Duration::from_secs(10);
-                    }
-                    Err(e) => {
-                        let _ = ev_tx.send(ProviderEvent::Error(e));
-                    }
+                }
+            }
+            Ok(ProviderCmd::SpotifyReloadAuth) => {
+                #[cfg(feature = "spotify")]
+                {
+                    spotify_prov = spotify::SpotifyProvider::from_saved();
+                    refresh_everything(&mut local_prov, &mut spotify_prov, &ev_tx);
+                    last_poll = Instant::now() - Duration::from_secs(10);
                 }
             }
             Ok(ProviderCmd::SpotifyLogout) => {

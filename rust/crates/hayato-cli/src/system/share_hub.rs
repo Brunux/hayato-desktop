@@ -485,7 +485,16 @@ impl Screen for ShareHubScreen {
     }
 
     fn needs_tick(&self) -> Option<Duration> {
-        self.active_ref().and_then(Screen::needs_tick)
+        let active = self.active_ref().and_then(Screen::needs_tick);
+        let bg_phone = if self.active != ShareTab::Phone {
+            self.phone.as_ref().and_then(Screen::needs_tick)
+        } else {
+            None
+        };
+        match (active, bg_phone) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
     }
 
     fn desired_size(&self) -> Option<(u16, u16)> {
@@ -594,7 +603,14 @@ impl Screen for ShareHubScreen {
     }
 
     fn tick(&mut self) -> Outcome {
-        let outcome = self.active_mut().map_or(Outcome::Continue, Screen::tick);
+        let mut outcome = self.active_mut().map_or(Outcome::Continue, Screen::tick);
+        if self.active != ShareTab::Phone
+            && let Some(phone) = self.phone.as_mut()
+            && !matches!(phone.tick(), Outcome::Continue)
+            && matches!(outcome, Outcome::Continue)
+        {
+            outcome = Outcome::Consumed;
+        }
         self.sync_chrome();
         outcome
     }

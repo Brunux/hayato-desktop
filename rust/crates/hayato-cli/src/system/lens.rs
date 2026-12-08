@@ -10,8 +10,10 @@ use std::cell::Cell;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, Receiver};
+use std::time::Duration;
 
-use hayato_ui::widgets::{put, put_trunc};
+use hayato_ui::widgets::{BRAILLE_SPINNER, put, put_trunc};
 use hayato_ui::{
     BodyCtx, ColorRole, Design, Glyph, Header, KeyHint, ListAction, ListState, Outcome, QrCode,
     Row, Screen, TextStyle, draw_badge, draw_card, draw_qr,
@@ -185,6 +187,11 @@ fn copy_text(text: &str) -> bool {
         .unwrap_or(false)
 }
 
+struct LensTranslateResult {
+    target_name: String,
+    result: Option<(String, String)>,
+}
+
 pub struct LensScreen {
     text: String,
     source: &'static str,
@@ -193,6 +200,8 @@ pub struct LensScreen {
     translated: Option<String>,
     show_qr: Option<QrCode>,
     status: String,
+    work: Option<(String, Receiver<LensTranslateResult>)>,
+    spinner_idx: usize,
     list: ListState,
     keys: Vec<&'static str>,
     header: Header,
@@ -226,6 +235,8 @@ impl LensScreen {
             translated: None,
             show_qr: None,
             status: format!("Captured via {source} · Enter runs action"),
+            work: None,
+            spinner_idx: 0,
             list: ListState::new(),
             keys: Vec::new(),
             header: Header::new("Hayato").subtitle("Lens"),
@@ -349,22 +360,28 @@ impl LensScreen {
                 }
             }
             "translate" => {
-                let code = target_code();
-                let tname = name_of(&code);
-                let sample: String = self.text.chars().take(1500).collect();
-                let res =
-                    query_google(&sample, &code).or_else(|| query_local_translate(&sample, tname));
-                match res {
-                    Some((translated, src)) => {
-                        let _ = copy_text(&translated);
-                        self.translated = Some(translated);
-                        self.show_qr = None;
-                        self.status = format!("Translated ({src} → {tname}) and copied");
-                    }
-                    None => {
-                        self.status = "Translation unavailable (offline & no local model)".into();
-                    }
+                if self.work.is_some() {
+                    return Outcome::Consumed;
                 }
+                let code = target_code();
+                let tname = name_of(&code).to_string();
+                let sample: String = self.text.chars().take(1500).collect();
+                let (tx, rx) = mpsc::channel();
+                self.work = Some((format!("Translating to {tname}\u{2026}"), rx));
+                self.spinner_idx = 0;
+                self.sync_header();
+                std::thread::spawn(move || {
+                    let result = query_google(&sample, &code)
+                        .or_else(|| query_local_translate(&sample, &tname));
+                    if let Some((ref translated, _)) = result {
+                        let _ = copy_text(translated);
+                    }
+                    let _ = tx.send(LensTranslateResult {
+                        target_name: tname,
+                        result,
+                    });
+                });
+                return Outcome::Consumed;
             }
             "note" => {
                 let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
@@ -399,10 +416,18 @@ impl LensScreen {
             }
             _ => {}
         }
-        self.header = Header::new("Hayato")
-            .subtitle("Lens")
-            .status(self.status.clone());
+        self.sync_header();
         Outcome::Consumed
+    }
+
+    fn sync_header(&mut self) {
+        let status = if let Some((label, _)) = &self.work {
+            let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+            format!("{sp} {label}")
+        } else {
+            self.status.clone()
+        };
+        self.header = Header::new("Hayato").subtitle("Lens").status(status);
     }
 
     fn split_panes(area: Rect) -> (Rect, Option<Rect>) {
@@ -520,6 +545,47 @@ impl Screen for LensScreen {
             {
                 return self.run_action(act);
             }
+        }
+        Outcome::Continue
+    }
+
+    fn needs_tick(&self) -> Option<Duration> {
+        self.work.is_some().then(|| Duration::from_millis(80))
+    }
+
+    fn tick(&mut self) -> Outcome {
+        let mut finished = None;
+        if let Some((_, rx)) = &self.work {
+            match rx.try_recv() {
+                Ok(res) => finished = Some(Ok(res)),
+                Err(mpsc::TryRecvError::Disconnected) => finished = Some(Err(())),
+                Err(mpsc::TryRecvError::Empty) => {
+                    self.spinner_idx = (self.spinner_idx + 1) % BRAILLE_SPINNER.len();
+                    self.sync_header();
+                    return Outcome::Consumed;
+                }
+            }
+        }
+        if let Some(done) = finished {
+            self.work = None;
+            if let Ok(LensTranslateResult {
+                target_name,
+                result,
+            }) = done
+            {
+                match result {
+                    Some((translated, src)) => {
+                        self.translated = Some(translated);
+                        self.show_qr = None;
+                        self.status = format!("Translated ({src} → {target_name}) and copied");
+                    }
+                    None => {
+                        self.status = "Translation unavailable (offline & no local model)".into();
+                    }
+                }
+            }
+            self.sync_header();
+            return Outcome::Consumed;
         }
         Outcome::Continue
     }

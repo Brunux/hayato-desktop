@@ -33,7 +33,7 @@ use hayato_music_core::{
     CassetteConfig, NowPlayingFile, PlayState, Queue, RepeatMode, SourceKind, Track, TrackId,
     VisualizerMode, cache_dir, format_time, load_config, runtime_dir, save_config,
 };
-use hayato_ui::widgets::{put, put_trunc};
+use hayato_ui::widgets::{BRAILLE_SPINNER, put, put_trunc};
 use hayato_ui::{
     BodyCtx, ColorRole, Confirm, ConfirmAction, Design, Glyph, Header, Input, InputAction, KeyHint,
     ListAction, ListState, Outcome, Row, Screen, TextStyle, draw_card,
@@ -269,6 +269,8 @@ pub struct CassetteScreen {
     spotify_search_cache: SearchResults,
     search_gen: u64,
     pending_search_at: Option<Instant>,
+    search_in_flight: bool,
+    spinner_tick: usize,
 
     // Lists
     sidebar_list: ListState,
@@ -376,6 +378,8 @@ impl CassetteScreen {
             spotify_search_cache: SearchResults::default(),
             search_gen: 0,
             pending_search_at: None,
+            search_in_flight: false,
+            spinner_tick: 0,
             sidebar_list: ListState::new().with_empty("No playlists yet — press R to refresh"),
             collection_list: ListState::new()
                 .with_empty("Select a playlist on the left, or press / to search"),
@@ -523,6 +527,8 @@ impl CassetteScreen {
             spotify_search_cache: SearchResults::default(),
             search_gen: 0,
             pending_search_at: None,
+            search_in_flight: false,
+            spinner_tick: 0,
             sidebar_list: ListState::new(),
             collection_list: ListState::new(),
             queue_list: ListState::new(),
@@ -865,8 +871,10 @@ impl CassetteScreen {
             .map(|n| format!("{n} TRACKS"))
             .unwrap_or_else(|| "LOADING…".into());
         self.collection_title_buf = format!("{} · {count_txt}", col.name.to_uppercase());
-        self.collection_list
-            .set_rows(vec![Row::new("Loading tracks…").glyph(Glyph::Music)]);
+        let sp = BRAILLE_SPINNER[self.spinner_tick % BRAILLE_SPINNER.len()];
+        self.collection_list.set_rows(vec![
+            Row::new(format!("{sp} Loading tracks…")).glyph(Glyph::Music),
+        ]);
         self.hub.send(ProviderCmd::LoadCollection(col));
         self.sync_chrome();
     }
@@ -1628,6 +1636,7 @@ impl CassetteScreen {
                 }
                 ProviderEvent::SearchCompleted { seq, spotify, .. } => {
                     if seq == self.search_gen {
+                        self.search_in_flight = false;
                         self.spotify_search_cache = spotify;
                         self.rebuild_search_rows();
                     }
@@ -1749,6 +1758,15 @@ impl CassetteScreen {
                     self.set_notice(StatusTone::Ok, msg, Some(3));
                 }
                 ProviderEvent::Error(msg) => {
+                    if self.loading_collection {
+                        self.loading_collection = false;
+                        self.collection_list.set_rows(vec![
+                            Row::new("Could not load tracks — press R to retry")
+                                .glyph(Glyph::Warning),
+                        ]);
+                    }
+                    self.search_in_flight = false;
+                    self.lyrics_loading = false;
                     self.set_notice(StatusTone::Danger, msg, Some(6));
                 }
             }
@@ -1822,11 +1840,7 @@ impl CassetteScreen {
                     self.hub.send(ProviderCmd::SpotifyLogin {
                         client_id: self.config.spotify_client_id.clone(),
                     });
-                    self.set_notice(
-                        StatusTone::Info,
-                        "Opening browser for Spotify PKCE login…",
-                        Some(5),
-                    );
+                    self.set_notice(StatusTone::Info, "Waiting for Spotify browser login…", None);
                 }
             }
             1 => {
@@ -2080,13 +2094,22 @@ impl CassetteScreen {
             let avail_end = opt_x.saturating_sub(2);
             let avail_w = avail_end.saturating_sub(avail_start);
             if avail_w >= 12 {
+                let sp = BRAILLE_SPINNER[self.spinner_tick % BRAILLE_SPINNER.len()];
                 let (glyph, role, bold) = match notice.tone {
                     StatusTone::Ok => ("✓ ", ColorRole::Ok, false),
+                    StatusTone::Info if notice.text.ends_with('…') => {
+                        (sp, ColorRole::AccentAlt, false)
+                    }
                     StatusTone::Info => ("◌ ", ColorRole::AccentAlt, false),
                     StatusTone::Warn => ("⚠ ", ColorRole::Warn, false),
                     StatusTone::Danger => ("✕ ", ColorRole::Danger, true),
                 };
-                let full = format!("{glyph}{}", notice.text);
+                let full = if matches!(notice.tone, StatusTone::Info) && notice.text.ends_with('…')
+                {
+                    format!("{glyph} {}", notice.text)
+                } else {
+                    format!("{glyph}{}", notice.text)
+                };
                 let draw_w = (full.chars().count() as u16).min(avail_w);
                 let nx = avail_end.saturating_sub(draw_w);
                 let mut st = Style::default().fg(design.color(role));
@@ -2194,14 +2217,18 @@ impl CassetteScreen {
             .add_modifier(Modifier::BOLD);
         let _ = put(buf, inner.x + 1, inner.y, Glyph::Search.cell(), 2, icon_st);
 
+        let searching = self.pending_search_at.is_some() || self.search_in_flight;
+        let sp = BRAILLE_SPINNER[self.spinner_tick % BRAILLE_SPINNER.len()];
         let right_hint = if focused {
-            if self.pending_search_at.is_some() {
-                "Searching…".to_string()
+            if searching {
+                format!("{sp} Searching…")
             } else if !query.is_empty() {
                 format!("{} matches", self.search_items.len())
             } else {
                 "Esc".to_string()
             }
+        } else if searching {
+            format!("{sp} Searching…")
         } else if !query.is_empty() {
             "/ edit · Esc clear".to_string()
         } else {
@@ -2222,7 +2249,7 @@ impl CassetteScreen {
                 TextStyle::Body,
             );
         }
-        let right_st = if focused && self.pending_search_at.is_some() {
+        let right_st = if searching {
             Style::default().fg(design.color(ColorRole::AccentAlt))
         } else if focused && !query.is_empty() && self.search_items.is_empty() {
             Style::default().fg(design.color(ColorRole::Danger))
@@ -2685,8 +2712,10 @@ impl CassetteScreen {
                 };
                 let inner = draw_card(buf, area, design, Some(title), focused);
                 let Some(lyr) = &self.lyrics else {
+                    let sp = BRAILLE_SPINNER[self.spinner_tick % BRAILLE_SPINNER.len()];
+                    let loading_msg = format!("{sp} Fetching lyrics…");
                     let msg = if self.lyrics_loading {
-                        "Fetching lyrics…"
+                        loading_msg.as_str()
                     } else if self.current_track().is_none() {
                         "Play a track to load lyrics"
                     } else {
@@ -3173,6 +3202,24 @@ impl Screen for CassetteScreen {
 
         self.drain_provider_events();
 
+        let spinner_active = self.loading_collection
+            || self.lyrics_loading
+            || self.pending_search_at.is_some()
+            || self.search_in_flight
+            || self
+                .notice
+                .as_ref()
+                .is_some_and(|n| matches!(n.tone, StatusTone::Info) && n.text.ends_with('…'));
+        if spinner_active {
+            self.spinner_tick = (self.spinner_tick + 1) % BRAILLE_SPINNER.len();
+            if self.loading_collection {
+                let sp = BRAILLE_SPINNER[self.spinner_tick % BRAILLE_SPINNER.len()];
+                self.collection_list.set_rows(vec![
+                    Row::new(format!("{sp} Loading tracks…")).glyph(Glyph::Music),
+                ]);
+            }
+        }
+
         // Fire debounced Spotify search (250ms) on background worker
         if let Some(due) = self.pending_search_at
             && Instant::now() >= due
@@ -3181,10 +3228,13 @@ impl Screen for CassetteScreen {
             let q = self.search_input.text().trim().to_string();
             if q.len() >= 2 {
                 self.search_gen += 1;
+                self.search_in_flight = true;
                 self.hub.send(ProviderCmd::Search {
                     seq: self.search_gen,
                     query: q,
                 });
+            } else {
+                self.search_in_flight = false;
             }
         }
 

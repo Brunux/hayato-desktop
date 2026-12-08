@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use gtk4::glib;
 use gtk4::prelude::*;
-use gtk4::{Align, Box as GtkBox, Button, Label, Orientation, Separator};
+use gtk4::{Align, Box as GtkBox, Button, Label, Orientation, Separator, Spinner};
 use sha2::{Digest, Sha256};
 
 use crate::fs::{FileEntry, format_mode, format_mtime, format_size};
@@ -139,11 +139,17 @@ pub fn build_properties_card(entry: &FileEntry, on_close: impl Fn() + 'static) -
     sep.add_css_class("filer-menu-sep");
     card.append(&sep);
 
+    let hash_row = GtkBox::new(Orientation::Horizontal, 6);
+    hash_row.set_halign(Align::Start);
+    let hash_spin = Spinner::new();
+    hash_spin.set_visible(false);
     let hash_lbl = Label::new(None);
     hash_lbl.add_css_class("filer-properties-value");
     hash_lbl.set_halign(Align::Start);
     hash_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::Middle);
     hash_lbl.set_max_width_chars(64);
+    hash_row.append(&hash_spin);
+    hash_row.append(&hash_lbl);
 
     let actions = GtkBox::new(Orientation::Horizontal, 8);
     actions.set_halign(Align::End);
@@ -153,8 +159,11 @@ pub fn build_properties_card(entry: &FileEntry, on_close: impl Fn() + 'static) -
         hash_btn.add_css_class("filer-tool-btn");
         let p = entry.path.clone();
         let hl = hash_lbl.clone();
+        let hs = hash_spin.clone();
         hash_btn.connect_clicked(move |btn| {
             btn.set_sensitive(false);
+            hs.set_visible(true);
+            hs.start();
             hl.set_text("Computing SHA-256…");
             let (tx, rx) = mpsc::channel();
             let path = p.clone();
@@ -164,17 +173,26 @@ pub fn build_properties_card(entry: &FileEntry, on_close: impl Fn() + 'static) -
                     let _ = tx.send(sha256_of(&path));
                 });
             let hl_done = hl.clone();
+            let hs_done = hs.clone();
             glib::timeout_add_local(Duration::from_millis(30), move || match rx.try_recv() {
                 Ok(Ok(hash)) => {
+                    hs_done.stop();
+                    hs_done.set_visible(false);
                     hl_done.set_text(&hash);
                     glib::ControlFlow::Break
                 }
                 Ok(Err(e)) => {
+                    hs_done.stop();
+                    hs_done.set_visible(false);
                     hl_done.set_text(&format!("Failed: {e}"));
                     glib::ControlFlow::Break
                 }
                 Err(mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
-                Err(mpsc::TryRecvError::Disconnected) => glib::ControlFlow::Break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    hs_done.stop();
+                    hs_done.set_visible(false);
+                    glib::ControlFlow::Break
+                }
             });
         });
         actions.append(&hash_btn);
@@ -193,7 +211,7 @@ pub fn build_properties_card(entry: &FileEntry, on_close: impl Fn() + 'static) -
     });
     actions.append(&copy_btn);
 
-    card.append(&hash_lbl);
+    card.append(&hash_row);
     card.append(&actions);
     card
 }

@@ -20,7 +20,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
-use hayato_ui::widgets::{put, put_trunc};
+use hayato_ui::widgets::{BRAILLE_SPINNER, put, put_trunc};
 use hayato_ui::{
     BodyCtx, ColorRole, Design, Glyph, Header, Input, InputAction, KeyHint, ListAction, ListState,
     Outcome, Row, Screen, TextStyle, draw_card,
@@ -241,6 +241,7 @@ pub struct GrepScreen {
     keybar: Vec<KeyHint>,
     rows_height: Cell<u16>,
     view_height: Cell<u16>,
+    spinner_idx: usize,
     pub chosen: Option<Chosen>,
 }
 
@@ -260,6 +261,7 @@ impl GrepScreen {
             keybar: Vec::new(),
             rows_height: Cell::new(10),
             view_height: Cell::new(20),
+            spinner_idx: 0,
             chosen: None,
         };
         if screen.rg.is_none() {
@@ -349,9 +351,10 @@ impl GrepScreen {
                     .collect(),
             });
         });
+        self.spinner_idx = 0;
         self.header = Header::new("Hayato")
             .subtitle(format!("Search inside files · {query}"))
-            .status("searching…");
+            .status(format!("{} searching…", BRAILLE_SPINNER[0]));
         self.query = query.clone();
         self.mode = Mode::Running(Running { child, rx, query });
         self.keys();
@@ -493,11 +496,12 @@ impl Screen for GrepScreen {
             Mode::Running(running) => {
                 let card = hayato_ui::centered(ctx.area, 88, 5);
                 let inner = draw_card(ctx.buf, card, ctx.design, Some("Searching"), true);
+                let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
                 put_trunc(
                     ctx.buf,
                     inner.x,
                     inner.y,
-                    &format!("Looking for \"{}\"… Esc stops it", running.query),
+                    &format!("{sp} Looking for \"{}\"… Esc stops it", running.query),
                     inner.width,
                     ctx.design.style(TextStyle::Body),
                 );
@@ -762,7 +766,12 @@ impl Screen for GrepScreen {
     }
 
     fn tick(&mut self) -> Outcome {
-        self.poll();
+        if !self.poll() && self.running() {
+            self.spinner_idx = (self.spinner_idx + 1) % BRAILLE_SPINNER.len();
+            let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+            self.header = self.header.clone().status(format!("{sp} searching…"));
+            return Outcome::Consumed;
+        }
         Outcome::Continue
     }
 }

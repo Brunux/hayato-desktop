@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use gtk4::glib;
 use gtk4::prelude::*;
-use gtk4::{Align, Box as GtkBox, Button, Label, Orientation, Picture, ScrolledWindow, TextView};
+use gtk4::{
+    Align, Box as GtkBox, Button, Label, Orientation, Picture, ScrolledWindow, Spinner, TextView,
+};
 use sha2::{Digest, Sha256};
 
 use crate::fs::{FileEntry, format_mode, format_mtime, format_size};
@@ -114,14 +116,22 @@ pub fn build_quicklook_card(
         }
 
         if !entry.is_dir {
+            let hash_row = GtkBox::new(Orientation::Horizontal, 6);
+            let hash_spin = Spinner::new();
+            hash_spin.set_visible(false);
             let hash_lbl = Label::new(None);
             hash_lbl.add_css_class("filer-item-meta");
+            hash_row.append(&hash_spin);
+            hash_row.append(&hash_lbl);
             let hash_btn = Button::with_label("Compute SHA-256");
             hash_btn.add_css_class("filer-tool-btn");
             let p_clone = entry.path.clone();
             let hl_clone = hash_lbl.clone();
+            let hs_clone = hash_spin.clone();
             hash_btn.connect_clicked(move |btn| {
                 btn.set_sensitive(false);
+                hs_clone.set_visible(true);
+                hs_clone.start();
                 hl_clone.set_text("Computing SHA-256…");
                 let (tx, rx) = mpsc::channel();
                 let path = p_clone.clone();
@@ -146,21 +156,30 @@ pub fn build_quicklook_card(
                         let _ = tx.send(res);
                     });
                 let hl_done = hl_clone.clone();
+                let hs_done = hs_clone.clone();
                 glib::timeout_add_local(Duration::from_millis(30), move || match rx.try_recv() {
                     Ok(Ok(hash)) => {
+                        hs_done.stop();
+                        hs_done.set_visible(false);
                         hl_done.set_text(&hash);
                         glib::ControlFlow::Break
                     }
                     Ok(Err(e)) => {
+                        hs_done.stop();
+                        hs_done.set_visible(false);
                         hl_done.set_text(&format!("Failed: {e}"));
                         glib::ControlFlow::Break
                     }
                     Err(mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
-                    Err(mpsc::TryRecvError::Disconnected) => glib::ControlFlow::Break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        hs_done.stop();
+                        hs_done.set_visible(false);
+                        glib::ControlFlow::Break
+                    }
                 });
             });
             info_box.append(&hash_btn);
-            info_box.append(&hash_lbl);
+            info_box.append(&hash_row);
         }
         card.append(&info_box);
     }

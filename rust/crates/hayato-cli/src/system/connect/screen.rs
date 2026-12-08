@@ -10,10 +10,12 @@
 use std::cell::Cell;
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
-use hayato_ui::widgets::{ActionItem, ActionStrip, ActionStripEvent, draw_gauge, put, put_trunc};
+use hayato_ui::widgets::{
+    ActionItem, ActionStrip, ActionStripEvent, BRAILLE_SPINNER, draw_gauge, put, put_trunc,
+};
 use hayato_ui::{
     BodyCtx, ColorRole, Confirm, ConfirmAction, Design, Glyph, Header, Input, KeyHint, ListAction,
     ListState, Outcome, QrCode, Row, Screen, TextStyle, draw_badge, draw_card,
@@ -27,7 +29,14 @@ use super::server::{ConnectEvent, ConnectServer, ConnectTelemetry};
 use super::trust::{TrustStore, TrustedDevice};
 use crate::system::share::SharePayload;
 use crate::system::share::localsend::{LocalSendPeer, PeerScanner, push_to_peer};
-use crate::system::share::server::{default_downloads_dir, detect_lan_ip, human_size};
+use crate::system::share::server::{
+    ServeKind, default_downloads_dir, detect_lan_ip, human_size, prepare_serve_kind,
+};
+
+enum ConnectWorkResult {
+    PushPeer(Result<String, String>),
+    PrepareDir(Result<(ServeKind, Option<PathBuf>), String>),
+}
 
 const HIT_BTN_QR: usize = 30_000;
 const HIT_BTN_COPY: usize = 30_001;
@@ -168,6 +177,9 @@ pub struct ConnectScreen {
     cam_facing: String,
     sync_folder: PathBuf,
     poll_ticks: u8,
+    spinner_idx: usize,
+    was_scanning: bool,
+    work: Option<(String, Receiver<ConnectWorkResult>)>,
     header: Header,
     keybar: Vec<KeyHint>,
     rows_height: Cell<u16>,
@@ -236,6 +248,9 @@ impl ConnectScreen {
             cam_facing: String::from("environment"),
             sync_folder,
             poll_ticks: 0,
+            spinner_idx: 0,
+            was_scanning: true,
+            work: None,
             header: Header::new("Hayato").subtitle("Connect"),
             keybar: Vec::new(),
             rows_height: Cell::new(14),
@@ -309,6 +324,9 @@ impl ConnectScreen {
             cam_facing: String::from("environment"),
             sync_folder: PathBuf::from("/home/user/Documents/Notes"),
             poll_ticks: 0,
+            spinner_idx: 0,
+            was_scanning: false,
+            work: None,
             header: Header::new("Hayato").subtitle("Connect"),
             keybar: Vec::new(),
             rows_height: Cell::new(14),
@@ -339,6 +357,17 @@ impl ConnectScreen {
             .unwrap_or("selection")
             .to_string();
         if let Some(srv) = &self.server {
+            if path.is_dir() {
+                let (tx, rx) = mpsc::channel();
+                let downloads_dir = default_downloads_dir();
+                self.work = Some((format!("Zipping folder \"{name}\"\u{2026}"), rx));
+                std::thread::spawn(move || {
+                    let res = prepare_serve_kind(&payload, downloads_dir);
+                    let _ = tx.send(ConnectWorkResult::PrepareDir(res));
+                });
+                self.sync_chrome();
+                return;
+            }
             match srv.offer_payload(&payload) {
                 Ok(item) => {
                     let msg = format!(
@@ -399,10 +428,66 @@ impl ConnectScreen {
 
     fn poll_events(&mut self) {
         if let Some(scanner) = &self.scanner {
+            let scanning = scanner.is_scanning();
             let found = scanner.snapshot();
             if found != self.peers {
                 self.peers = found;
                 self.rebuild_rows();
+            }
+            if self.was_scanning && !scanning {
+                if self.status_line.starts_with("Rescanning ") {
+                    self.status_line = format!(
+                        "LAN scan complete \u{00b7} {} peer(s) found",
+                        self.peers.len()
+                    );
+                }
+                self.was_scanning = false;
+            } else if scanning {
+                self.was_scanning = true;
+            }
+        }
+        let mut finished = None;
+        if let Some((_, rx)) = &self.work {
+            match rx.try_recv() {
+                Ok(res) => finished = Some(Ok(res)),
+                Err(mpsc::TryRecvError::Disconnected) => finished = Some(Err(())),
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        if let Some(done) = finished {
+            self.work = None;
+            if let Ok(res) = done {
+                match res {
+                    ConnectWorkResult::PushPeer(Ok(msg)) => {
+                        self.push_activity(msg.clone());
+                        self.status_line = msg;
+                        self.rebuild_rows();
+                    }
+                    ConnectWorkResult::PushPeer(Err(e)) => {
+                        self.status_line = e;
+                    }
+                    ConnectWorkResult::PrepareDir(Ok((kind, ephemeral))) => {
+                        if let Some(srv) = &self.server {
+                            match srv.offer_prepared(kind, ephemeral) {
+                                Ok(item) => {
+                                    let msg = format!(
+                                        "Ready to download: {} ({})",
+                                        item.title,
+                                        human_size(item.size)
+                                    );
+                                    self.push_activity(msg.clone());
+                                    self.status_line = msg;
+                                }
+                                Err(e) => self.status_line = e,
+                            }
+                            self.rebuild_rows();
+                            self.sync_chrome();
+                        }
+                    }
+                    ConnectWorkResult::PrepareDir(Err(e)) => {
+                        self.status_line = e;
+                    }
+                }
             }
         }
         if let Some(srv) = &self.server {
@@ -999,6 +1084,7 @@ impl ConnectScreen {
             RowAction::ShowPairQr => self.open_pair_qr(),
             RowAction::RescanPeers => {
                 self.scanner = Some(PeerScanner::start());
+                self.was_scanning = true;
                 if let Some(srv) = &self.server {
                     srv.announce_kde();
                 }
@@ -1007,19 +1093,18 @@ impl ConnectScreen {
             }
             RowAction::PushClipToPeer(peer) => {
                 if let Some(text) = read_clip_text() {
+                    let alias = peer.alias.clone();
                     let payload = SharePayload::from_text_or_url(
                         text,
                         Some("Clipboard".into()),
                         crate::system::share::ShareSource::Clipboard,
                     );
-                    match push_to_peer(&peer, &payload) {
-                        Ok(msg) => {
-                            self.push_activity(msg.clone());
-                            self.status_line = msg;
-                            self.rebuild_rows();
-                        }
-                        Err(e) => self.status_line = e,
-                    }
+                    let (tx, rx) = mpsc::channel();
+                    self.work = Some((format!("Pushing clipboard to {alias}\u{2026}"), rx));
+                    std::thread::spawn(move || {
+                        let res = push_to_peer(&peer, &payload);
+                        let _ = tx.send(ConnectWorkResult::PushPeer(res));
+                    });
                 } else {
                     self.status_line = "Clipboard is empty \u{00b7} copy text first".to_string();
                 }
@@ -1598,14 +1683,42 @@ impl Screen for ConnectScreen {
                     .render(list_rect, ctx.buf, ctx.design, list_focused);
 
                 if footer_h > 0 {
-                    put_trunc(
-                        ctx.buf,
-                        inner.x,
-                        inner.bottom().saturating_sub(1),
-                        &self.status_line,
-                        inner.width,
-                        ctx.design.style(TextStyle::Dim),
-                    );
+                    let fy = inner.bottom().saturating_sub(1);
+                    let scanning = self.scanner.as_ref().is_some_and(PeerScanner::is_scanning);
+                    if let Some((label, _)) = &self.work {
+                        let spin = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+                        let accent = Style::default().fg(ctx.design.color(ColorRole::Accent));
+                        put(ctx.buf, inner.x, fy, spin, 2, accent);
+                        put_trunc(
+                            ctx.buf,
+                            inner.x + 2,
+                            fy,
+                            label,
+                            inner.width.saturating_sub(2),
+                            accent,
+                        );
+                    } else if scanning {
+                        let spin = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+                        let accent = Style::default().fg(ctx.design.color(ColorRole::Accent));
+                        put(ctx.buf, inner.x, fy, spin, 2, accent);
+                        put_trunc(
+                            ctx.buf,
+                            inner.x + 2,
+                            fy,
+                            "Scanning LAN for LocalSend & KDE Connect peers\u{2026}",
+                            inner.width.saturating_sub(2),
+                            ctx.design.style(TextStyle::Dim),
+                        );
+                    } else {
+                        put_trunc(
+                            ctx.buf,
+                            inner.x,
+                            fy,
+                            &self.status_line,
+                            inner.width,
+                            ctx.design.style(TextStyle::Dim),
+                        );
+                    }
                 }
                 if let Some(right_rect) = right {
                     self.draw_live_deck(ctx.buf, right_rect, ctx.design);
@@ -2052,7 +2165,12 @@ impl Screen for ConnectScreen {
     }
 
     fn needs_tick(&self) -> Option<Duration> {
-        Some(Duration::from_millis(250))
+        let scanning = self.scanner.as_ref().is_some_and(PeerScanner::is_scanning);
+        if self.work.is_some() || scanning {
+            Some(Duration::from_millis(80))
+        } else {
+            Some(Duration::from_millis(250))
+        }
     }
 
     fn event(&mut self, event: &ratatui::crossterm::event::Event, _design: &Design) -> Outcome {
@@ -2068,8 +2186,16 @@ impl Screen for ConnectScreen {
     }
 
     fn tick(&mut self) -> Outcome {
+        let scanning = self.scanner.as_ref().is_some_and(PeerScanner::is_scanning);
+        if self.work.is_some() || scanning {
+            self.spinner_idx = (self.spinner_idx + 1) % BRAILLE_SPINNER.len();
+        }
         self.poll_events();
-        Outcome::Continue
+        if self.work.is_some() || scanning {
+            Outcome::Consumed
+        } else {
+            Outcome::Continue
+        }
     }
 }
 

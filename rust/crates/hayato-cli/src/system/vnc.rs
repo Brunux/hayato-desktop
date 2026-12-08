@@ -32,9 +32,10 @@
 //! a crash, and killing a stranger would be a worse bug than a stale file.
 
 use std::cell::Cell;
+use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
-use hayato_ui::widgets::put_trunc;
+use hayato_ui::widgets::{BRAILLE_SPINNER, put_trunc};
 use hayato_ui::{
     BodyCtx, Card, ColorRole, Design, Glyph, Header, KeyHint, ListAction, ListState, Outcome, Row,
     Screen, TextStyle, Urgency, draw_card,
@@ -334,6 +335,11 @@ pub fn stop() -> Result<(), String> {
     Ok(())
 }
 
+struct VncWorkResult {
+    mode: Option<Mode>,
+    banner: String,
+}
+
 /// Screen Share (VNC) Studio screen.
 pub struct VncScreen {
     mode: Option<Mode>,
@@ -341,6 +347,8 @@ pub struct VncScreen {
     keys: Vec<String>,
     list: ListState,
     banner: Option<String>,
+    work: Option<(String, Receiver<VncWorkResult>)>,
+    spinner_idx: usize,
     header: Header,
     keybar: Vec<KeyHint>,
     rows_height: Cell<u16>,
@@ -350,7 +358,26 @@ pub struct VncScreen {
 impl VncScreen {
     pub fn new(mode: Option<Mode>, banner: Option<String>) -> Self {
         let tunnel = tunnel_cmd();
-        let (rows, keys) = match mode {
+        let mut screen = Self {
+            mode,
+            tunnel,
+            keys: Vec::new(),
+            list: ListState::new(),
+            banner,
+            work: None,
+            spinner_idx: 0,
+            header: Header::new("Hayato")
+                .subtitle(crate::tools::name(crate::tools::ToolId::ScreenSharing)),
+            keybar: vec![KeyHint::new("Enter", "act"), KeyHint::new("Esc", "close")],
+            rows_height: Cell::new(14),
+            chosen: None,
+        };
+        screen.rebuild_rows();
+        screen
+    }
+
+    fn rebuild_rows(&mut self) {
+        let (rows, keys) = match self.mode {
             Some(m) => {
                 let switch_row = match m {
                     Mode::View => Row::new("Switch to remote control")
@@ -368,7 +395,7 @@ impl VncScreen {
                         switch_row,
                         Row::new("Copy SSH tunnel command")
                             .glyph(Glyph::Link)
-                            .detail(&tunnel),
+                            .detail(&self.tunnel),
                     ],
                     vec!["stop".into(), "switch".into(), "tunnel".into()],
                 )
@@ -383,30 +410,85 @@ impl VncScreen {
                         .detail(format!("localhost:{PORT} · viewer can type & click")),
                     Row::new("Copy SSH tunnel command")
                         .glyph(Glyph::Link)
-                        .detail(&tunnel),
+                        .detail(&self.tunnel),
                 ],
                 vec!["start".into(), "control".into(), "tunnel".into()],
             ),
         };
-        let mut list = ListState::new();
-        list.set_rows(rows);
-        let status_str = match mode {
-            Some(m) => format!("Active · localhost:{PORT} ({})", m.label()),
-            None => "Off · loopback-only (127.0.0.1:5900)".into(),
+        self.keys = keys;
+        self.list.set_rows(rows);
+        self.sync_header();
+    }
+
+    fn sync_header(&mut self) {
+        let status_str = if let Some((label, _)) = &self.work {
+            let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+            format!("{sp} {label}")
+        } else {
+            match self.mode {
+                Some(m) => format!("Active · localhost:{PORT} ({})", m.label()),
+                None => "Off · loopback-only (127.0.0.1:5900)".into(),
+            }
         };
-        Self {
-            mode,
-            tunnel,
-            keys,
-            list,
-            banner,
-            header: Header::new("Hayato")
-                .subtitle(crate::tools::name(crate::tools::ToolId::ScreenSharing))
-                .status(status_str),
-            keybar: vec![KeyHint::new("Enter", "act"), KeyHint::new("Esc", "close")],
-            rows_height: Cell::new(14),
-            chosen: None,
+        self.header = Header::new("Hayato")
+            .subtitle(crate::tools::name(crate::tools::ToolId::ScreenSharing))
+            .status(status_str);
+    }
+
+    fn spawn_vnc_action(&mut self, action: &str) {
+        if self.work.is_some() {
+            return;
         }
+        let current_mode = self.mode;
+        let tunnel = self.tunnel.clone();
+        let (label, act) = match action {
+            "start" => ("Starting read-only VNC server\u{2026}".to_string(), "start"),
+            "control" => (
+                "Starting remote control VNC server\u{2026}".to_string(),
+                "control",
+            ),
+            "stop" => ("Stopping VNC server\u{2026}".to_string(), "stop"),
+            "switch" => ("Restarting VNC in new mode\u{2026}".to_string(), "switch"),
+            _ => return,
+        };
+        let (tx, rx) = mpsc::channel();
+        self.work = Some((label, rx));
+        self.spinner_idx = 0;
+        self.sync_header();
+        std::thread::spawn(move || {
+            let banner = match act {
+                "start" => match start(Mode::View) {
+                    Ok(()) => format!("Sharing read-only on localhost:{PORT}. Tunnel: {tunnel}"),
+                    Err(e) => format!("Could not start wayvnc: {e}"),
+                },
+                "control" => match start(Mode::Control) {
+                    Ok(()) => format!(
+                        "Remote control is on: the viewer can type and click on localhost:{PORT}. Tunnel: {tunnel}"
+                    ),
+                    Err(e) => format!("Could not start wayvnc: {e}"),
+                },
+                "stop" => match stop() {
+                    Ok(()) => "Stopped sharing. The viewer lost the picture.".to_string(),
+                    Err(e) => format!("Could not stop wayvnc: {e}"),
+                },
+                "switch" => {
+                    let target = match current_mode {
+                        Some(Mode::View) => Mode::Control,
+                        _ => Mode::View,
+                    };
+                    match restart(target) {
+                        Ok(()) => format!(
+                            "Now {} on localhost:{PORT}. Tunnel: {tunnel}",
+                            target.label()
+                        ),
+                        Err(e) => format!("Could not switch mode: {e}"),
+                    }
+                }
+                _ => String::new(),
+            };
+            let mode = running_mode().filter(|_| listening());
+            let _ = tx.send(VncWorkResult { mode, banner });
+        });
     }
 
     fn split_panes(area: Rect) -> (Rect, Option<Rect>) {
@@ -489,10 +571,17 @@ impl VncScreen {
     }
 
     fn activate(&mut self) -> Outcome {
+        if self.work.is_some() {
+            return Outcome::Consumed;
+        }
         if let Some(idx) = self.list.selected_index()
-            && let Some(k) = self.keys.get(idx)
+            && let Some(k) = self.keys.get(idx).cloned()
         {
-            self.chosen = Some(k.clone());
+            if matches!(k.as_str(), "start" | "control" | "stop" | "switch") {
+                self.spawn_vnc_action(&k);
+                return Outcome::Consumed;
+            }
+            self.chosen = Some(k);
             return Outcome::Done(hayato_ui::app::exit::OK);
         }
         Outcome::Continue
@@ -500,6 +589,37 @@ impl VncScreen {
 }
 
 impl Screen for VncScreen {
+    fn needs_tick(&self) -> Option<Duration> {
+        self.work.is_some().then(|| Duration::from_millis(80))
+    }
+
+    fn tick(&mut self) -> Outcome {
+        let mut finished = None;
+        if let Some((_, rx)) = &self.work {
+            match rx.try_recv() {
+                Ok(res) => finished = Some(Ok(res)),
+                Err(mpsc::TryRecvError::Disconnected) => finished = Some(Err(())),
+                Err(mpsc::TryRecvError::Empty) => {
+                    self.spinner_idx = (self.spinner_idx + 1) % BRAILLE_SPINNER.len();
+                    self.sync_header();
+                    return Outcome::Consumed;
+                }
+            }
+        }
+        if let Some(done) = finished {
+            self.work = None;
+            if let Ok(VncWorkResult { mode, banner }) = done {
+                self.mode = mode;
+                self.banner = Some(banner);
+                self.rebuild_rows();
+            } else {
+                self.sync_header();
+            }
+            return Outcome::Consumed;
+        }
+        Outcome::Continue
+    }
+
     fn draw(&mut self, ctx: &mut BodyCtx) {
         let (left, right) = Self::split_panes(ctx.area);
         draw_card(ctx.buf, left, ctx.design, Some("Controls"), true);
@@ -509,9 +629,13 @@ impl Screen for VncScreen {
             left.width.saturating_sub(4),
             left.height.saturating_sub(2),
         );
-        let note = self
-            .banner
+        let work_note = self.work.as_ref().map(|(label, _)| {
+            let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+            format!("{sp} {label}")
+        });
+        let note = work_note
             .as_deref()
+            .or(self.banner.as_deref())
             .unwrap_or("Read-only by default · localhost:5900 over SSH");
         put_trunc(
             ctx.buf,

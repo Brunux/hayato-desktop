@@ -8,9 +8,11 @@
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant};
 
 use hayato_ui::task::{Task, TaskState, TaskView};
-use hayato_ui::widgets::{Confirm, ConfirmAction, put, put_trunc};
+use hayato_ui::widgets::{BRAILLE_SPINNER, Confirm, ConfirmAction, put, put_trunc};
 use hayato_ui::{
     BodyCtx, ColorRole, Design, Glyph, Header, KeyHint, ListAction, ListState, LogPane, Outcome,
     Row, Screen, TextStyle, draw_badge, draw_card,
@@ -108,9 +110,38 @@ enum PostRunAction {
     OpenFile(PathBuf),
 }
 
+enum FileWorkResult {
+    DebGuard {
+        pkg_display: String,
+        pending: PendingFileAction,
+        verdict: Result<Verdict, String>,
+    },
+    PkgGuard {
+        label: String,
+        weight: AppWeight,
+        pending: PendingFileAction,
+        verdict: Result<Verdict, String>,
+    },
+    ArchiveListing(Vec<String>),
+    MountDisk {
+        mount_point: Option<String>,
+        banner: Option<(String, bool)>,
+    },
+}
+
 /// Single Phase enum owning mutually exclusive UI state (`desktop/AGENTS.md` §12).
 enum FileOpenPhase {
     Intent {
+        list: ListState,
+        actions: Vec<IntentAction>,
+    },
+    Working {
+        card_title: &'static str,
+        title: String,
+        detail: String,
+        rx: Receiver<FileWorkResult>,
+        started_at: Instant,
+        tick: usize,
         list: ListState,
         actions: Vec<IntentAction>,
     },
@@ -574,9 +605,18 @@ impl FileOpenScreen {
     }
 
     fn sync_chrome(&mut self) {
+        let status = match &self.phase {
+            FileOpenPhase::Working { title, tick, .. } => {
+                format!(
+                    "{} {title}…",
+                    BRAILLE_SPINNER[*tick % BRAILLE_SPINNER.len()]
+                )
+            }
+            _ => self.summary.status.clone(),
+        };
         self.header = Header::new("Hayato")
             .subtitle(&self.summary.subtitle)
-            .status(&self.summary.status);
+            .status(status);
         self.keybar = match &self.phase {
             FileOpenPhase::Intent { actions, .. } => {
                 let mut hints = vec![
@@ -599,6 +639,7 @@ impl FileOpenScreen {
                 hints.push(KeyHint::new("Esc", "close"));
                 hints
             }
+            FileOpenPhase::Working { .. } => vec![KeyHint::new("Esc", "cancel")],
             FileOpenPhase::Inspect { .. } => vec![
                 KeyHint::new("↑↓", "scroll"),
                 KeyHint::new("PgUp/Dn", "page"),
@@ -649,36 +690,22 @@ impl FileOpenScreen {
                     pkg_display: pkg_display.clone(),
                     deb_path: PathBuf::from(&deb_arg),
                 };
-                match pkg_guard::check_install(&[&deb_arg]) {
-                    Ok(Verdict::Block(reasons)) => {
-                        self.enter_blocked(format!("Blocked installing {pkg_display}"), reasons);
-                        Outcome::Consumed
-                    }
-                    Ok(Verdict::Warn(reasons)) => {
-                        self.enter_confirm(
-                            format!("Install {pkg_display}?"),
-                            reasons,
-                            "Install",
-                            pending,
-                        );
-                        Outcome::Consumed
-                    }
-                    Ok(Verdict::Allow) => {
-                        self.enter_confirm(
-                            format!("Install {pkg_display}?"),
-                            vec![format!(
-                                "Install {pkg_display} and any required system dependencies."
-                            )],
-                            "Install",
-                            pending,
-                        );
-                        Outcome::Consumed
-                    }
-                    Err(e) => {
-                        self.banner = Some((format!("Package check failed: {e}"), true));
-                        Outcome::Consumed
-                    }
-                }
+                let (tx, rx) = mpsc::channel();
+                self.enter_working(
+                    "Checking safety and dependencies",
+                    format!("Checking install plan for {pkg_display}"),
+                    "Running apt-get -s --no-install-recommends & safety guard…".to_string(),
+                    rx,
+                );
+                std::thread::spawn(move || {
+                    let verdict = pkg_guard::check_install(&[&deb_arg]);
+                    let _ = tx.send(FileWorkResult::DebGuard {
+                        pkg_display,
+                        pending,
+                        verdict,
+                    });
+                });
+                Outcome::Consumed
             }
 
             IntentAction::ExtractArchive { dest_dir, ext } => {
@@ -716,21 +743,18 @@ impl FileOpenScreen {
             }
 
             IntentAction::InspectContents => {
-                let lines = read_archive_listing(&self.path);
-                let mut log = LogPane::new();
-                log.set_lines(lines);
-                log.follow(false);
-                let old = std::mem::replace(
-                    &mut self.phase,
-                    FileOpenPhase::Inspect {
-                        title: format!("Contents · {}", self.summary.file_name),
-                        log,
-                    },
+                let path = self.path.clone();
+                let (tx, rx) = mpsc::channel();
+                self.enter_working(
+                    "Reading archive contents",
+                    format!("Listing {}", self.summary.file_name),
+                    "Scanning package or archive table of contents…".to_string(),
+                    rx,
                 );
-                // Remember previous list/actions on return via rebuild or stash? Wait: let's keep a clean return!
-                // Even simpler: re-enter Intent cleanly or transition back by storing nothing extra!
-                let _ = old;
-                self.sync_chrome();
+                std::thread::spawn(move || {
+                    let lines = read_archive_listing(&path);
+                    let _ = tx.send(FileWorkResult::ArchiveListing(lines));
+                });
                 Outcome::Consumed
             }
 
@@ -792,31 +816,151 @@ impl FileOpenScreen {
         _post: Option<PostRunAction>,
         pending: PendingFileAction,
     ) -> Outcome {
-        match pkg_guard::check_install(&[package]) {
-            Ok(Verdict::Block(reasons)) => {
-                self.enter_blocked(format!("Blocked installing {label}"), reasons);
-                Outcome::Consumed
-            }
-            Ok(Verdict::Warn(mut reasons)) => {
-                if weight == AppWeight::Heavy {
-                    reasons.push("Note: heavy app on 4 GB devices.".to_string());
+        let pkg = package.to_string();
+        let lbl = label.to_string();
+        let (tx, rx) = mpsc::channel();
+        self.enter_working(
+            "Checking safety and dependencies",
+            format!("Checking install plan for {lbl}"),
+            "Running apt-get -s --no-install-recommends & safety guard…".to_string(),
+            rx,
+        );
+        std::thread::spawn(move || {
+            let verdict = pkg_guard::check_install(&[pkg.as_str()]);
+            let _ = tx.send(FileWorkResult::PkgGuard {
+                label: lbl,
+                weight,
+                pending,
+                verdict,
+            });
+        });
+        Outcome::Consumed
+    }
+
+    fn enter_working(
+        &mut self,
+        card_title: &'static str,
+        title: String,
+        detail: String,
+        rx: Receiver<FileWorkResult>,
+    ) {
+        let dummy = FileOpenPhase::Inspect {
+            title: String::new(),
+            log: LogPane::new(),
+        };
+        let (list, actions) = match std::mem::replace(&mut self.phase, dummy) {
+            FileOpenPhase::Intent { list, actions }
+            | FileOpenPhase::Working { list, actions, .. }
+            | FileOpenPhase::ConfirmGuard { list, actions, .. }
+            | FileOpenPhase::Blocked { list, actions, .. } => (list, actions),
+            _ => (ListState::new(), Vec::new()),
+        };
+        self.phase = FileOpenPhase::Working {
+            card_title,
+            title,
+            detail,
+            rx,
+            started_at: Instant::now(),
+            tick: 0,
+            list,
+            actions,
+        };
+        self.sync_chrome();
+    }
+
+    fn finish_work(&mut self, result: FileWorkResult) -> Outcome {
+        match result {
+            FileWorkResult::DebGuard {
+                pkg_display,
+                pending,
+                verdict,
+            } => match verdict {
+                Ok(Verdict::Block(reasons)) => {
+                    self.enter_blocked(format!("Blocked installing {pkg_display}"), reasons);
+                    Outcome::Consumed
                 }
-                self.enter_confirm(format!("Install {label}?"), reasons, "Install", pending);
-                Outcome::Consumed
-            }
-            Ok(Verdict::Allow) => {
-                let mut lines = vec![format!(
-                    "{label} will be installed and then open {}.",
-                    self.summary.file_name
-                )];
-                if weight == AppWeight::Heavy {
-                    lines.push("Note: heavy app on 4 GB devices.".to_string());
+                Ok(Verdict::Warn(reasons)) => {
+                    self.enter_confirm(
+                        format!("Install {pkg_display}?"),
+                        reasons,
+                        "Install",
+                        pending,
+                    );
+                    Outcome::Consumed
                 }
-                self.enter_confirm(format!("Install {label}?"), lines, "Install", pending);
+                Ok(Verdict::Allow) => {
+                    self.enter_confirm(
+                        format!("Install {pkg_display}?"),
+                        vec![format!(
+                            "Install {pkg_display} and any required system dependencies."
+                        )],
+                        "Install",
+                        pending,
+                    );
+                    Outcome::Consumed
+                }
+                Err(e) => {
+                    self.banner = Some((format!("Package check failed: {e}"), true));
+                    self.return_to_intent();
+                    Outcome::Consumed
+                }
+            },
+            FileWorkResult::PkgGuard {
+                label,
+                weight,
+                pending,
+                verdict,
+            } => match verdict {
+                Ok(Verdict::Block(reasons)) => {
+                    self.enter_blocked(format!("Blocked installing {label}"), reasons);
+                    Outcome::Consumed
+                }
+                Ok(Verdict::Warn(mut reasons)) => {
+                    if weight == AppWeight::Heavy {
+                        reasons.push("Note: heavy app on 4 GB devices.".to_string());
+                    }
+                    self.enter_confirm(format!("Install {label}?"), reasons, "Install", pending);
+                    Outcome::Consumed
+                }
+                Ok(Verdict::Allow) => {
+                    let mut lines = vec![format!(
+                        "{label} will be installed and then open {}.",
+                        self.summary.file_name
+                    )];
+                    if weight == AppWeight::Heavy {
+                        lines.push("Note: heavy app on 4 GB devices.".to_string());
+                    }
+                    self.enter_confirm(format!("Install {label}?"), lines, "Install", pending);
+                    Outcome::Consumed
+                }
+                Err(e) => {
+                    self.banner = Some((format!("Could not check package: {e}"), true));
+                    self.return_to_intent();
+                    Outcome::Consumed
+                }
+            },
+            FileWorkResult::ArchiveListing(lines) => {
+                let mut log = LogPane::new();
+                log.set_lines(lines);
+                log.follow(false);
+                self.phase = FileOpenPhase::Inspect {
+                    title: format!("Contents · {}", self.summary.file_name),
+                    log,
+                };
+                self.sync_chrome();
                 Outcome::Consumed
             }
-            Err(e) => {
-                self.banner = Some((format!("Could not check package: {e}"), true));
+            FileWorkResult::MountDisk {
+                mount_point,
+                banner,
+            } => {
+                if let Some(mp) = mount_point {
+                    self.pending_launch =
+                        Some(vec!["hayato-files".to_string(), "--".to_string(), mp]);
+                    return Outcome::Done(hayato_ui::app::exit::OK);
+                }
+                self.banner = banner;
+                self.return_to_intent();
                 Outcome::Consumed
             }
         }
@@ -844,14 +988,17 @@ impl FileOpenScreen {
             list: ListState::new(),
             actions: Vec::new(),
         };
-        if let FileOpenPhase::Intent { list, actions } = std::mem::replace(&mut self.phase, dummy) {
-            self.phase = FileOpenPhase::ConfirmGuard {
-                pending,
-                confirm,
-                list,
-                actions,
-            };
-        }
+        let (list, actions) = match std::mem::replace(&mut self.phase, dummy) {
+            FileOpenPhase::Intent { list, actions }
+            | FileOpenPhase::Working { list, actions, .. } => (list, actions),
+            _ => (ListState::new(), Vec::new()),
+        };
+        self.phase = FileOpenPhase::ConfirmGuard {
+            pending,
+            confirm,
+            list,
+            actions,
+        };
         self.sync_chrome();
     }
 
@@ -862,6 +1009,7 @@ impl FileOpenScreen {
         };
         let (list, actions) = match std::mem::replace(&mut self.phase, dummy) {
             FileOpenPhase::Intent { list, actions }
+            | FileOpenPhase::Working { list, actions, .. }
             | FileOpenPhase::ConfirmGuard { list, actions, .. } => (list, actions),
             _ => (ListState::new(), Vec::new()),
         };
@@ -880,7 +1028,8 @@ impl FileOpenScreen {
             log: LogPane::new(),
         };
         match std::mem::replace(&mut self.phase, dummy) {
-            FileOpenPhase::ConfirmGuard { list, actions, .. }
+            FileOpenPhase::Working { list, actions, .. }
+            | FileOpenPhase::ConfirmGuard { list, actions, .. }
             | FileOpenPhase::Blocked { list, actions, .. } => {
                 self.phase = FileOpenPhase::Intent { list, actions };
             }
@@ -1058,36 +1207,67 @@ impl FileOpenScreen {
     }
 
     fn mount_disk_image(&mut self) -> Outcome {
-        let res = Command::new("udisksctl")
-            .args(["loop-setup", "-r", "-f", &self.path.display().to_string()])
-            .output();
-        let Ok(out) = res else {
-            self.banner = Some(("udisksctl could not run".into(), true));
-            return Outcome::Consumed;
-        };
-        let txt = String::from_utf8_lossy(&out.stdout);
-        let Some(pos) = txt.find("/dev/loop") else {
-            let err = String::from_utf8_lossy(&out.stderr);
-            self.banner = Some((format!("Could not attach image: {}", err.trim()), true));
-            return Outcome::Consumed;
-        };
-        let loop_dev = txt[pos..].trim().trim_end_matches('.');
-        let mnt = Command::new("udisksctl")
-            .args(["mount", "-b", loop_dev])
-            .output();
-        if let Ok(mo) = mnt {
-            let mtxt = String::from_utf8_lossy(&mo.stdout);
-            if let Some(at) = mtxt.find(" at ") {
-                let mp = mtxt[at + 4..].trim().trim_end_matches('.');
-                self.pending_launch = Some(vec![
-                    "hayato-files".to_string(),
-                    "--".to_string(),
-                    mp.to_string(),
-                ]);
-                return Outcome::Done(hayato_ui::app::exit::OK);
-            }
-        }
-        self.banner = Some(("Mounted loop device, check Places & Drives".into(), false));
+        let path_str = self.path.display().to_string();
+        let (tx, rx) = mpsc::channel();
+        self.enter_working(
+            "Mounting disk image",
+            format!("Attaching {}", self.summary.file_name),
+            "Setting up read-only loop device via udisksctl…".to_string(),
+            rx,
+        );
+        std::thread::spawn(move || {
+            let res = Command::new("udisksctl")
+                .args(["loop-setup", "-r", "-f", &path_str])
+                .output();
+            let result = match res {
+                Err(_) => FileWorkResult::MountDisk {
+                    mount_point: None,
+                    banner: Some(("udisksctl could not run".into(), true)),
+                },
+                Ok(out) => {
+                    let txt = String::from_utf8_lossy(&out.stdout);
+                    if let Some(pos) = txt.find("/dev/loop") {
+                        let loop_dev = txt[pos..].trim().trim_end_matches('.');
+                        let mnt = Command::new("udisksctl")
+                            .args(["mount", "-b", loop_dev])
+                            .output();
+                        if let Ok(mo) = mnt {
+                            let mtxt = String::from_utf8_lossy(&mo.stdout);
+                            if let Some(at) = mtxt.find(" at ") {
+                                let mp = mtxt[at + 4..].trim().trim_end_matches('.').to_string();
+                                FileWorkResult::MountDisk {
+                                    mount_point: Some(mp),
+                                    banner: None,
+                                }
+                            } else {
+                                FileWorkResult::MountDisk {
+                                    mount_point: None,
+                                    banner: Some((
+                                        "Mounted loop device, check Places & Drives".into(),
+                                        false,
+                                    )),
+                                }
+                            }
+                        } else {
+                            FileWorkResult::MountDisk {
+                                mount_point: None,
+                                banner: Some((
+                                    "Mounted loop device, check Places & Drives".into(),
+                                    false,
+                                )),
+                            }
+                        }
+                    } else {
+                        let err = String::from_utf8_lossy(&out.stderr);
+                        FileWorkResult::MountDisk {
+                            mount_point: None,
+                            banner: Some((format!("Could not attach image: {}", err.trim()), true)),
+                        }
+                    }
+                }
+            };
+            let _ = tx.send(result);
+        });
         Outcome::Consumed
     }
 
@@ -1227,6 +1407,56 @@ impl Screen for FileOpenScreen {
                 }
             }
 
+            FileOpenPhase::Working {
+                card_title,
+                title,
+                detail,
+                started_at,
+                tick,
+                ..
+            } => {
+                draw_card(ctx.buf, ctx.area, design, Some(card_title), true);
+                let inner = Rect::new(
+                    ctx.area.x + 2,
+                    ctx.area.y + 1,
+                    ctx.area.width.saturating_sub(4),
+                    ctx.area.height.saturating_sub(2),
+                );
+                if inner.width >= 16 && inner.height >= 4 {
+                    let sp = BRAILLE_SPINNER[*tick % BRAILLE_SPINNER.len()];
+                    let elapsed = started_at.elapsed().as_secs();
+                    let heading = if elapsed > 0 {
+                        format!("{sp} {title} ({elapsed}s)")
+                    } else {
+                        format!("{sp} {title}…")
+                    };
+                    let accent = Style::default()
+                        .fg(design.color(ColorRole::Accent))
+                        .add_modifier(Modifier::BOLD);
+                    put_trunc(ctx.buf, inner.x, inner.y + 1, &heading, inner.width, accent);
+                    if inner.height >= 4 {
+                        put_trunc(
+                            ctx.buf,
+                            inner.x,
+                            inner.y + 3,
+                            detail,
+                            inner.width,
+                            design.style(TextStyle::Dim),
+                        );
+                    }
+                    if inner.height >= 6 {
+                        put_trunc(
+                            ctx.buf,
+                            inner.x,
+                            inner.y + 5,
+                            "Press Esc to cancel.",
+                            inner.width,
+                            design.style(TextStyle::Dim),
+                        );
+                    }
+                }
+            }
+
             FileOpenPhase::Inspect { title, log } => {
                 draw_card(ctx.buf, ctx.area, design, Some(title), true);
                 let inner = Rect::new(
@@ -1316,6 +1546,13 @@ impl Screen for FileOpenScreen {
                 Outcome::Continue
             }
 
+            FileOpenPhase::Working { .. } => {
+                if matches!(key.code, KeyCode::Esc | KeyCode::Backspace) {
+                    self.return_to_intent();
+                }
+                Outcome::Consumed
+            }
+
             FileOpenPhase::Inspect { log, .. } => {
                 if key.code == KeyCode::Esc {
                     self.return_to_intent();
@@ -1400,7 +1637,29 @@ impl Screen for FileOpenScreen {
         }
     }
 
+    fn needs_tick(&self) -> Option<Duration> {
+        match &self.phase {
+            FileOpenPhase::Running { task, .. } => task.needs_tick(),
+            FileOpenPhase::Working { .. } => Some(Duration::from_millis(80)),
+            _ => None,
+        }
+    }
+
     fn tick(&mut self) -> Outcome {
+        if let FileOpenPhase::Working { rx, tick, .. } = &mut self.phase {
+            match rx.try_recv() {
+                Ok(result) => return self.finish_work(result),
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.return_to_intent();
+                    return Outcome::Consumed;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    *tick = (*tick + 1) % BRAILLE_SPINNER.len();
+                    self.sync_chrome();
+                    return Outcome::Consumed;
+                }
+            }
+        }
         if let FileOpenPhase::Running { task, .. } = &mut self.phase {
             let outcome = task.tick();
             self.sync_chrome();
@@ -1420,6 +1679,7 @@ impl Screen for FileOpenScreen {
     fn phase(&self) -> Option<&'static str> {
         Some(match &self.phase {
             FileOpenPhase::Intent { .. } => "open.intent",
+            FileOpenPhase::Working { .. } => "open.working",
             FileOpenPhase::Inspect { .. } => "open.inspect",
             FileOpenPhase::ConfirmGuard { .. } => "open.confirm",
             FileOpenPhase::Blocked { .. } => "open.blocked",

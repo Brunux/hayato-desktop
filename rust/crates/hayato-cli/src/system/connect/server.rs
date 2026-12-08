@@ -728,6 +728,14 @@ impl ConnectServer {
     pub fn offer_payload(&self, payload: &SharePayload) -> Result<OfferedItem, String> {
         let (kind, ephemeral_path) =
             prepare_serve_kind(payload, self.shared.downloads_dir.clone())?;
+        self.offer_prepared(kind, ephemeral_path)
+    }
+
+    pub fn offer_prepared(
+        &self,
+        kind: ServeKind,
+        ephemeral_path: Option<PathBuf>,
+    ) -> Result<OfferedItem, String> {
         let id = generate_token()[..12].to_string();
         let (kind_tag, title, size, url, text) = match &kind {
             ServeKind::File { filename, size, .. } => ("file", filename.clone(), *size, None, None),

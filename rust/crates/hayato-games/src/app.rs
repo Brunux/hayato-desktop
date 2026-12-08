@@ -14,7 +14,7 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use webkit6::prelude::*;
 use webkit6::{
-    HardwareAccelerationPolicy, NetworkSession, Settings, UserContentInjectedFrames,
+    HardwareAccelerationPolicy, LoadEvent, NetworkSession, Settings, UserContentInjectedFrames,
     UserContentManager, UserScript, UserScriptInjectionTime, WebView,
 };
 
@@ -192,7 +192,37 @@ fn build_webview(
     }
 
     connect_bridge(&manager, app);
-    window.set_child(Some(&webview));
+
+    let overlay = gtk::Overlay::new();
+    overlay.set_child(Some(&webview));
+    let spinner = gtk::Spinner::new();
+    spinner.set_size_request(48, 48);
+    spinner.set_halign(gtk::Align::Center);
+    spinner.set_valign(gtk::Align::Center);
+    spinner.set_can_target(false);
+    spinner.start();
+    overlay.add_overlay(&spinner);
+
+    let spin_changed = spinner.clone();
+    webview.connect_load_changed(move |_, event| match event {
+        LoadEvent::Started | LoadEvent::Redirected => {
+            spin_changed.set_visible(true);
+            spin_changed.start();
+        }
+        LoadEvent::Finished => {
+            spin_changed.stop();
+            spin_changed.set_visible(false);
+        }
+        _ => {}
+    });
+    let spin_failed = spinner.clone();
+    webview.connect_load_failed(move |_, _, _, _| {
+        spin_failed.stop();
+        spin_failed.set_visible(false);
+        false
+    });
+
+    window.set_child(Some(&overlay));
     webview
 }
 

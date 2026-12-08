@@ -32,7 +32,7 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
-use hayato_ui::widgets::{put, put_trunc};
+use hayato_ui::widgets::{BRAILLE_SPINNER, put, put_trunc};
 use hayato_ui::{BodyCtx, Design, TextStyle, draw_card};
 use ratatui::layout::Rect;
 use ratatui::widgets::StatefulWidget;
@@ -135,6 +135,7 @@ pub struct Previewer {
     asked: HashMap<PathBuf, Instant>,
     sent: Sender<(PathBuf, bool)>,
     done: Receiver<(PathBuf, bool)>,
+    spinner_idx: usize,
 }
 
 impl Previewer {
@@ -149,6 +150,7 @@ impl Previewer {
             asked: HashMap::new(),
             sent,
             done,
+            spinner_idx: 0,
         }
     }
 
@@ -191,6 +193,10 @@ impl Previewer {
             .collect();
         for path in stale {
             self.asked.remove(&path);
+        }
+        if !self.asked.is_empty() {
+            self.spinner_idx = (self.spinner_idx + 1) % BRAILLE_SPINNER.len();
+            changed = true;
         }
         changed
     }
@@ -264,11 +270,19 @@ impl Previewer {
                 draw_lines(buf, design, inner, facts, false);
                 let y = inner.y + facts.len() as u16 + 1;
                 if y < inner.bottom() {
+                    let display = if !self.asked.is_empty()
+                        && (note.starts_with("making ") || note.starts_with("waiting "))
+                    {
+                        let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+                        format!("{sp} {note}")
+                    } else {
+                        note.clone()
+                    };
                     put_trunc(
                         buf,
                         inner.x + 1,
                         y,
-                        note,
+                        &display,
                         inner.width.saturating_sub(2),
                         design.style(TextStyle::Dim),
                     );

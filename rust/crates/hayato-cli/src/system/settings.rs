@@ -13,7 +13,7 @@
 use std::cell::{Cell, RefCell};
 use std::process::{Command, Stdio};
 
-use hayato_ui::widgets::{put, put_trunc};
+use hayato_ui::widgets::{BRAILLE_SPINNER, put, put_trunc};
 use hayato_ui::{
     BodyCtx, ColorRole, Design, Glyph, Header, KeyHint, ListAction, ListState, Outcome, Screen,
     TextStyle, draw_card, draw_filter_bar,
@@ -1139,6 +1139,7 @@ pub struct SettingsScreen {
     static_mode: bool,
     probe_rx: Option<std::sync::mpsc::Receiver<SectionProbe>>,
     pending_probes: usize,
+    spinner_idx: usize,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1206,6 +1207,7 @@ impl SettingsScreen {
             static_mode: false,
             probe_rx: Some(rx),
             pending_probes: total_sections,
+            spinner_idx: 0,
         };
         if resume.filter.is_empty() {
             screen.load_section(idx);
@@ -1259,6 +1261,7 @@ impl SettingsScreen {
             static_mode: true,
             probe_rx: None,
             pending_probes: 0,
+            spinner_idx: 0,
         };
         screen.load_section(0);
         screen.sync_keybar();
@@ -1283,11 +1286,12 @@ impl SettingsScreen {
         }
     }
 
-    fn placeholder_rows(section: Section) -> (Vec<hayato_ui::Row>, Vec<String>) {
+    fn placeholder_rows(section: Section, spin: &str) -> (Vec<hayato_ui::Row>, Vec<String>) {
         let mut rows = Vec::new();
         let mut keys = Vec::new();
+        let label = format!("{spin} loading\u{2026}");
         for &k in section_keys(section) {
-            rows.push(row(k, "loading\u{2026}", section.glyph()));
+            rows.push(row(k, &label, section.glyph()));
             keys.push(k.to_string());
         }
         (rows, keys)
@@ -1310,7 +1314,8 @@ impl SettingsScreen {
             return (rows, keys);
         }
         if self.probe_rx.is_some() {
-            return Self::placeholder_rows(section);
+            let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+            return Self::placeholder_rows(section, sp);
         }
         let built = build_rows(section);
         self.cache[idx] = Some(built.clone());
@@ -1349,6 +1354,7 @@ impl SettingsScreen {
         if done {
             self.probe_rx = None;
             self.pending_probes = 0;
+            self.header = Header::new("Hayato").subtitle("Settings");
         }
         if changed {
             let prev_key = self.current_selected_key();
@@ -1514,15 +1520,28 @@ impl Screen for SettingsScreen {
     fn needs_tick(&self) -> Option<std::time::Duration> {
         self.probe_rx
             .is_some()
-            .then_some(std::time::Duration::from_millis(50))
+            .then_some(std::time::Duration::from_millis(80))
     }
 
     fn tick(&mut self) -> Outcome {
         if self.poll_probes() {
-            Outcome::Consumed
-        } else {
-            Outcome::Continue
+            return Outcome::Consumed;
         }
+        if self.probe_rx.is_some() {
+            self.spinner_idx = (self.spinner_idx + 1) % BRAILLE_SPINNER.len();
+            let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+            self.header = Header::new("Hayato")
+                .subtitle("Settings")
+                .status(format!("{sp} Loading sections\u{2026}"));
+            if !self.global_search && self.cache[self.active_section].is_none() {
+                let section = Section::ALL[self.active_section];
+                let (rows, keys) = Self::placeholder_rows(section, sp);
+                self.keys = keys;
+                self.list.set_rows(rows);
+            }
+            return Outcome::Consumed;
+        }
+        Outcome::Continue
     }
 
     fn draw(&mut self, ctx: &mut BodyCtx) {

@@ -7,8 +7,10 @@ use std::cell::Cell;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::mpsc::{self, Receiver};
+use std::time::Duration;
 
-use hayato_ui::widgets::{put, put_trunc};
+use hayato_ui::widgets::{BRAILLE_SPINNER, put, put_trunc};
 use hayato_ui::{
     BodyCtx, ColorRole, Design, Glyph, Header, KeyHint, ListAction, ListState, Outcome, Row,
     Screen, TextStyle, Urgency, draw_card, draw_filter_bar,
@@ -262,6 +264,11 @@ pub fn config_questions(current: &str, note: &str) -> Vec<Question> {
     )]
 }
 
+struct TranslateWorkResult {
+    target_name: String,
+    result: Option<(String, String)>,
+}
+
 /// Interactive Translation Studio screen.
 pub struct TranslateScreen {
     current: String,
@@ -269,6 +276,8 @@ pub struct TranslateScreen {
     clipboard_sample: String,
     translated: Option<(String, String)>,
     banner: Option<(String, bool)>,
+    work: Option<(String, Receiver<TranslateWorkResult>)>,
+    spinner_idx: usize,
     header: Header,
     keybar: Vec<KeyHint>,
     rows_height: Cell<u16>,
@@ -296,6 +305,8 @@ impl TranslateScreen {
             clipboard_sample: clip,
             translated: None,
             banner: None,
+            work: None,
+            spinner_idx: 0,
             header: Header::new("Hayato")
                 .subtitle(crate::tools::name(crate::tools::ToolId::Translate)),
             keybar: vec![
@@ -323,13 +334,23 @@ impl TranslateScreen {
             })
             .collect();
         self.list.update_rows(rows);
-        self.header = Header::new("Hayato")
-            .subtitle(crate::tools::name(crate::tools::ToolId::Translate))
-            .status(format!(
+        self.sync_header();
+    }
+
+    fn sync_header(&mut self) {
+        let status = if let Some((label, _)) = &self.work {
+            let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+            format!("{sp} {label}")
+        } else {
+            format!(
                 "Auto-detect → {} ({})",
                 name_of(&self.current),
                 self.current
-            ));
+            )
+        };
+        self.header = Header::new("Hayato")
+            .subtitle(crate::tools::name(crate::tools::ToolId::Translate))
+            .status(status);
     }
 
     fn split_panes(area: Rect) -> (Rect, Option<Rect>) {
@@ -366,32 +387,31 @@ impl TranslateScreen {
     }
 
     fn translate_clipboard_now(&mut self) {
-        let text = self.clipboard_sample.trim();
+        if self.work.is_some() {
+            return;
+        }
+        let text = self.clipboard_sample.trim().to_string();
         if text.is_empty() {
             self.banner = Some(("Clipboard is empty \u{00b7} copy text first".into(), true));
             return;
         }
-        let target_name = name_of(&self.current);
-        let result =
-            query_google(text, &self.current).or_else(|| query_local_translate(text, target_name));
-        match result {
-            Some((out_text, detected)) => {
-                let _ = Command::new("wl-copy").arg(&out_text).status();
-                let src = if detected == "Local AI" {
-                    "Local AI".to_string()
-                } else {
-                    name_of(&detected).to_string()
-                };
-                self.translated = Some((src.clone(), out_text));
-                self.banner = Some((
-                    format!("Translated {src} → {target_name} & copied to clipboard"),
-                    false,
-                ));
+        let code = self.current.clone();
+        let target_name = name_of(&code).to_string();
+        let (tx, rx) = mpsc::channel();
+        self.work = Some((format!("Translating to {target_name}\u{2026}"), rx));
+        self.spinner_idx = 0;
+        self.sync_header();
+        std::thread::spawn(move || {
+            let result =
+                query_google(&text, &code).or_else(|| query_local_translate(&text, &target_name));
+            if let Some((ref out_text, _)) = result {
+                let _ = Command::new("wl-copy").arg(out_text).status();
             }
-            None => {
-                self.banner = Some(("Could not reach translator (check network)".into(), true));
-            }
-        }
+            let _ = tx.send(TranslateWorkResult {
+                target_name,
+                result,
+            });
+        });
     }
 
     fn draw_translate_pill(
@@ -520,6 +540,55 @@ impl TranslateScreen {
 }
 
 impl Screen for TranslateScreen {
+    fn needs_tick(&self) -> Option<Duration> {
+        self.work.is_some().then(|| Duration::from_millis(80))
+    }
+
+    fn tick(&mut self) -> Outcome {
+        let mut finished = None;
+        if let Some((_, rx)) = &self.work {
+            match rx.try_recv() {
+                Ok(res) => finished = Some(Ok(res)),
+                Err(mpsc::TryRecvError::Disconnected) => finished = Some(Err(())),
+                Err(mpsc::TryRecvError::Empty) => {
+                    self.spinner_idx = (self.spinner_idx + 1) % BRAILLE_SPINNER.len();
+                    self.sync_header();
+                    return Outcome::Consumed;
+                }
+            }
+        }
+        if let Some(done) = finished {
+            self.work = None;
+            if let Ok(TranslateWorkResult {
+                target_name,
+                result,
+            }) = done
+            {
+                match result {
+                    Some((out_text, detected)) => {
+                        let src = if detected == "Local AI" {
+                            "Local AI".to_string()
+                        } else {
+                            name_of(&detected).to_string()
+                        };
+                        self.translated = Some((src.clone(), out_text));
+                        self.banner = Some((
+                            format!("Translated {src} → {target_name} & copied to clipboard"),
+                            false,
+                        ));
+                    }
+                    None => {
+                        self.banner =
+                            Some(("Could not reach translator (check network)".into(), true));
+                    }
+                }
+            }
+            self.sync_header();
+            return Outcome::Consumed;
+        }
+        Outcome::Continue
+    }
+
     fn draw(&mut self, ctx: &mut BodyCtx) {
         self.translate_btn.set(Rect::default());
         let (left, right) = Self::split_panes(ctx.area);
@@ -529,10 +598,13 @@ impl Screen for TranslateScreen {
             "Everything goes into {} · Enter sets · Ctrl+T translates",
             name_of(&self.current)
         );
-        let msg = self
-            .banner
-            .as_ref()
-            .map(|(m, _)| m.as_str())
+        let work_msg = self.work.as_ref().map(|(label, _)| {
+            let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+            format!("{sp} {label}")
+        });
+        let msg = work_msg
+            .as_deref()
+            .or_else(|| self.banner.as_ref().map(|(m, _)| m.as_str()))
             .unwrap_or(&default_msg);
         draw_filter_bar(
             ctx.buf,

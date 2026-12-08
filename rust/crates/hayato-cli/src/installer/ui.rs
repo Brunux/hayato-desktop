@@ -251,6 +251,7 @@ pub struct InstallerScreen {
     // Step 4: Progress
     pub worker_state: WorkerState,
     worker_run: WorkerRun,
+    spawn_err_rx: Option<std::sync::mpsc::Receiver<String>>,
     pub spinner_idx: usize,
     pub show_log_full: bool,
     swayidle: Swayidle,
@@ -414,6 +415,7 @@ impl InstallerScreen {
             disk_focus: DiskFocus::Cancel,
             worker_state: initial_state,
             worker_run: WorkerRun::Idle,
+            spawn_err_rx: None,
             spinner_idx: 0,
             show_log_full: false,
             swayidle: Swayidle::Running,
@@ -686,8 +688,20 @@ impl InstallerScreen {
                         return;
                     }
                 }
+                let (err_tx, err_rx) = std::sync::mpsc::channel();
+                self.spawn_err_rx = Some(err_rx);
                 std::thread::spawn(move || {
-                    let _ = child.wait();
+                    if let Ok(output) = child.wait_with_output()
+                        && !output.status.success()
+                    {
+                        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+                        let msg = if stderr.is_empty() {
+                            format!("Root installer exited with {}", output.status)
+                        } else {
+                            format!("Root installer failed: {stderr}")
+                        };
+                        let _ = err_tx.send(msg);
+                    }
                 });
             }
             Err(e) => {
@@ -740,7 +754,7 @@ impl Screen for InstallerScreen {
     }
 
     fn needs_tick(&self) -> Option<Duration> {
-        if self.step == WizardStep::Progress {
+        if self.step == WizardStep::Progress && self.worker_state.status == WorkerPhase::Running {
             Some(Duration::from_millis(100))
         } else if self.focused_input_active() {
             Some(Duration::from_millis(500))
@@ -751,13 +765,32 @@ impl Screen for InstallerScreen {
 
     fn tick(&mut self) -> Outcome {
         if self.step == WizardStep::Progress {
-            self.spinner_idx = (self.spinner_idx + 1) % BRAILLE_SPINNER.len();
+            if self.worker_state.status == WorkerPhase::Running {
+                self.spinner_idx = (self.spinner_idx + 1) % BRAILLE_SPINNER.len();
+            }
+            if let Some(rx) = &self.spawn_err_rx {
+                match rx.try_recv() {
+                    Ok(msg) => {
+                        self.spawn_err_rx = None;
+                        if load_state().is_none_or(|s| s.status == WorkerPhase::Running) {
+                            self.mark_spawn_failure(&msg);
+                            self.resume_swayidle();
+                            return Outcome::Consumed;
+                        }
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        self.spawn_err_rx = None;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                }
+            }
             let prev_first = self.worker_state.first_write;
             let prev_status = self.worker_state.status;
             if let Some(state) = load_state() {
                 self.worker_state = state;
                 if self.worker_state.status == WorkerPhase::Success {
                     self.worker_run = WorkerRun::Idle;
+                    self.spawn_err_rx = None;
                     self.resume_swayidle();
                     self.step = WizardStep::Complete;
                     self.update_keybar();
@@ -766,6 +799,7 @@ impl Screen for InstallerScreen {
                 {
                     if self.worker_state.status == WorkerPhase::Failed {
                         self.worker_run = WorkerRun::Idle;
+                        self.spawn_err_rx = None;
                         self.resume_swayidle();
                     }
                     self.update_keybar();
@@ -2612,6 +2646,22 @@ impl InstallerScreen {
                 y += 1;
             }
             y += 1;
+        } else if self.worker_state.status == WorkerPhase::Running {
+            let current_spinner = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+            put_trunc(
+                buf,
+                card.x + 2,
+                y,
+                &format!(
+                    "{current_spinner} {} ({}%)",
+                    self.worker_state.phase_name, self.worker_state.percent
+                ),
+                card.width.saturating_sub(4),
+                Style::default()
+                    .fg(design.color(ColorRole::Accent))
+                    .add_modifier(Modifier::BOLD),
+            );
+            y += 2;
         }
 
         if let Some(ref err) = self.worker_state.error {

@@ -11,6 +11,7 @@ use std::cell::Cell;
 use std::fs;
 use std::path::Path;
 
+use hayato_ui::widgets::BRAILLE_SPINNER;
 use hayato_ui::{
     ActionItem, ActionStrip, ActionStripEvent, BodyCtx, ColorRole, Design, Glyph, Header, KeyHint,
     ListState, Outcome, Row, Screen, TextStyle, draw_badge, draw_card, draw_filter_bar,
@@ -40,6 +41,8 @@ pub struct AboutScreen {
     detail_keyhints: Vec<KeyHint>,
     status_note: Option<String>,
     probe_rx: Option<std::sync::mpsc::Receiver<Vec<Fact>>>,
+    action_rx: Option<(String, std::sync::mpsc::Receiver<(String, String)>)>,
+    spinner_idx: usize,
 }
 
 /// A fact row.
@@ -126,32 +129,58 @@ impl AboutScreen {
                 KeyHint::new("c/^Y", "copy"),
                 KeyHint::new("Esc", "back"),
             ],
-            status_note: Some("Reading system facts\u{2026}".to_string()),
+            status_note: Some(format!(
+                "{} Reading system facts\u{2026}",
+                BRAILLE_SPINNER[0]
+            )),
             probe_rx: Some(rx),
+            action_rx: None,
+            spinner_idx: 0,
         }
     }
 
     fn poll_probes(&mut self) -> bool {
-        let Some(rx) = &self.probe_rx else {
-            return false;
-        };
-        match rx.try_recv() {
-            Ok(facts) => {
-                self.facts = facts;
-                self.list = ListState::new().with_empty("no facts available").ranked();
-                self.list
-                    .set_rows(self.facts.iter().map(Self::fact_row).collect());
-                self.status_note = None;
-                self.probe_rx = None;
-                true
-            }
-            Err(std::sync::mpsc::TryRecvError::Empty) => false,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                self.probe_rx = None;
-                self.status_note = None;
-                true
+        let mut changed = false;
+        if let Some(rx) = &self.probe_rx {
+            match rx.try_recv() {
+                Ok(facts) => {
+                    self.facts = facts;
+                    self.list = ListState::new().with_empty("no facts available").ranked();
+                    self.list
+                        .set_rows(self.facts.iter().map(Self::fact_row).collect());
+                    self.status_note = None;
+                    self.probe_rx = None;
+                    self.header = Header::new("Hayato").subtitle("About");
+                    changed = true;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.probe_rx = None;
+                    self.status_note = None;
+                    self.header = Header::new("Hayato").subtitle("About");
+                    changed = true;
+                }
             }
         }
+        let mut action_done = None;
+        if let Some((_, rx)) = &self.action_rx {
+            match rx.try_recv() {
+                Ok(res) => action_done = Some(Ok(res)),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => action_done = Some(Err(())),
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        if let Some(done) = action_done {
+            self.action_rx = None;
+            self.status_note = None;
+            if let Ok((title, content)) = done {
+                self.set_detail(&title, content);
+            } else {
+                self.header = Header::new("Hayato").subtitle("About");
+            }
+            changed = true;
+        }
+        changed
     }
 
     fn load_facts() -> Vec<Fact> {
@@ -599,45 +628,76 @@ impl AboutScreen {
                 self.status_note = Some("Copied system summary to clipboard".to_string());
             }
             FactAction::Errors => {
-                let logs = out(&["sudo", "-n", "journalctl", "-p", "err", "-b", "--no-pager"])
-                    .or_else(|| out(&["journalctl", "-p", "err", "-b", "--no-pager"]))
-                    .unwrap_or_default();
-                let content = if logs.trim().is_empty() {
-                    "No errors logged at priority err for this boot.".to_string()
-                } else {
-                    logs
-                };
-                let content = if out(&["sudo", "-n", "true"]).is_none() {
-                    format!(
-                        "{content}\n\n(needs admin: without the admin password only this account's messages are shown; Errors in a terminal asks for it)"
-                    )
-                } else {
-                    content
-                };
-                self.set_detail("Errors this boot (journalctl -p err -b)", content);
+                self.spawn_detail_action("Loading boot errors\u{2026}", || {
+                    let logs = out(&["sudo", "-n", "journalctl", "-p", "err", "-b", "--no-pager"])
+                        .or_else(|| out(&["journalctl", "-p", "err", "-b", "--no-pager"]))
+                        .unwrap_or_default();
+                    let content = if logs.trim().is_empty() {
+                        "No errors logged at priority err for this boot.".to_string()
+                    } else {
+                        logs
+                    };
+                    let content = if out(&["sudo", "-n", "true"]).is_none() {
+                        format!(
+                            "{content}\n\n(needs admin: without the admin password only this account's messages are shown; Errors in a terminal asks for it)"
+                        )
+                    } else {
+                        content
+                    };
+                    ("Errors this boot (journalctl -p err -b)".to_string(), content)
+                });
             }
             FactAction::BootTime => {
-                let summary = out(&["systemd-analyze"]).unwrap_or_default();
-                let blame = out(&["systemd-analyze", "blame", "--no-pager"]).unwrap_or_default();
-                let content = format!("{}\n{}", summary.trim(), blame);
-                self.set_detail("Boot time (systemd-analyze blame)", content);
+                self.spawn_detail_action("Analyzing boot time\u{2026}", || {
+                    let summary = out(&["systemd-analyze"]).unwrap_or_default();
+                    let blame =
+                        out(&["systemd-analyze", "blame", "--no-pager"]).unwrap_or_default();
+                    let content = format!("{}\n{}", summary.trim(), blame);
+                    ("Boot time (systemd-analyze blame)".to_string(), content)
+                });
             }
             FactAction::Devices => {
-                let pci = out(&["lspci"]).unwrap_or_default();
-                let usb = out(&["lsusb"]).unwrap_or_default();
-                let content = format!("=== PCI ===\n{}\n=== USB ===\n{}", pci.trim(), usb.trim());
-                self.set_detail("Hardware Devices (lspci & lsusb)", content);
+                self.spawn_detail_action("Scanning PCI & USB devices\u{2026}", || {
+                    let pci = out(&["lspci"]).unwrap_or_default();
+                    let usb = out(&["lsusb"]).unwrap_or_default();
+                    let content =
+                        format!("=== PCI ===\n{}\n=== USB ===\n{}", pci.trim(), usb.trim());
+                    ("Hardware Devices (lspci & lsusb)".to_string(), content)
+                });
             }
             FactAction::Fastfetch => {
                 if have("fastfetch") {
-                    let ff = out(&["fastfetch", "--pipe"]).unwrap_or_default();
-                    self.set_detail("Fastfetch Overview", ff);
+                    self.spawn_detail_action("Running fastfetch\u{2026}", || {
+                        let ff = out(&["fastfetch", "--pipe"]).unwrap_or_default();
+                        ("Fastfetch Overview".to_string(), ff)
+                    });
                 } else {
                     self.status_note =
                         Some("fastfetch is not installed (packages/tools.list)".to_string());
                 }
             }
         }
+    }
+
+    fn spawn_detail_action(
+        &mut self,
+        label: &str,
+        f: impl FnOnce() -> (String, String) + Send + 'static,
+    ) {
+        if self.action_rx.is_some() {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.spinner_idx = 0;
+        let sp = BRAILLE_SPINNER[0];
+        self.status_note = Some(format!("{sp} {label}"));
+        self.header = Header::new("Hayato")
+            .subtitle("About")
+            .status(format!("{sp} {label}"));
+        self.action_rx = Some((label.to_string(), rx));
+        std::thread::spawn(move || {
+            let _ = tx.send(f());
+        });
     }
 
     fn trigger_strip_action(&mut self, id: &str) {
@@ -657,17 +717,29 @@ impl AboutScreen {
 
 impl Screen for AboutScreen {
     fn needs_tick(&self) -> Option<std::time::Duration> {
-        self.probe_rx
-            .is_some()
-            .then_some(std::time::Duration::from_millis(50))
+        (self.probe_rx.is_some() || self.action_rx.is_some())
+            .then_some(std::time::Duration::from_millis(80))
     }
 
     fn tick(&mut self) -> Outcome {
         if self.poll_probes() {
-            Outcome::Consumed
-        } else {
-            Outcome::Continue
+            return Outcome::Consumed;
         }
+        if self.probe_rx.is_some() || self.action_rx.is_some() {
+            self.spinner_idx = (self.spinner_idx + 1) % BRAILLE_SPINNER.len();
+            let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+            let label = if let Some((lbl, _)) = &self.action_rx {
+                lbl.as_str()
+            } else {
+                "Reading system facts\u{2026}"
+            };
+            self.status_note = Some(format!("{sp} {label}"));
+            self.header = Header::new("Hayato")
+                .subtitle("About")
+                .status(format!("{sp} {label}"));
+            return Outcome::Consumed;
+        }
+        Outcome::Continue
     }
 
     fn draw(&mut self, ctx: &mut BodyCtx) {

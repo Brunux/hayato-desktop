@@ -13,9 +13,12 @@ use std::cell::{Cell, RefCell};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::Instant;
+use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant};
 
-use hayato_ui::widgets::{Confirm, ConfirmAction, Input, InputAction, put, put_trunc};
+use hayato_ui::widgets::{
+    BRAILLE_SPINNER, Confirm, ConfirmAction, Input, InputAction, put, put_trunc,
+};
 use hayato_ui::{
     BodyCtx, ColorRole, Design, Glyph, Header, KeyHint, ListAction, ListState, Outcome, Row,
     Screen, TextStyle, draw_card_with,
@@ -1401,6 +1404,12 @@ pub enum VpnRequest {
     InstallOpenVpn,
 }
 
+struct VpnWorkResult {
+    outcome: Result<String, String>,
+    profiles: Option<Vec<VpnProfile>>,
+    openvpn_ready: Option<bool>,
+}
+
 pub struct VpnScreen {
     header: Header,
     keybar: Vec<KeyHint>,
@@ -1417,6 +1426,8 @@ pub struct VpnScreen {
     inspector_hits: RefCell<InspectorHits>,
     cursor_blink_on: bool,
     last_blink: Instant,
+    work: Option<(String, Receiver<VpnWorkResult>)>,
+    spinner_idx: usize,
 }
 
 impl VpnScreen {
@@ -1437,6 +1448,8 @@ impl VpnScreen {
             inspector_hits: RefCell::new(InspectorHits::default()),
             cursor_blink_on: true,
             last_blink: Instant::now(),
+            work: None,
+            spinner_idx: 0,
         };
         s.rebuild_rows();
         s
@@ -1493,6 +1506,8 @@ impl VpnScreen {
             inspector_hits: RefCell::new(InspectorHits::default()),
             cursor_blink_on: true,
             last_blink: Instant::now(),
+            work: None,
+            spinner_idx: 0,
         };
         s.rebuild_rows();
         s
@@ -1521,16 +1536,49 @@ impl VpnScreen {
         self.rebuild_rows();
     }
 
+    fn spawn_vpn_work(
+        &mut self,
+        label: String,
+        refresh_after: bool,
+        f: impl FnOnce() -> Result<String, String> + Send + 'static,
+    ) {
+        if self.work.is_some() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.work = Some((label, rx));
+        self.spinner_idx = 0;
+        self.update_chrome();
+        std::thread::spawn(move || {
+            let outcome = f();
+            let (profiles, openvpn_ready) = if refresh_after && outcome.is_ok() {
+                (Some(list_profiles()), Some(openvpn_plugin_installed()))
+            } else {
+                (None, None)
+            };
+            let _ = tx.send(VpnWorkResult {
+                outcome,
+                profiles,
+                openvpn_ready,
+            });
+        });
+    }
+
     fn update_chrome(&mut self) {
         match &self.phase {
             VpnPhase::Browse => {
-                let active = self.profiles.iter().filter(|p| p.active).count();
-                let status = if active > 0 {
-                    format!("{active} active \u{00b7} WireGuard & OpenVPN")
-                } else if self.profiles.is_empty() {
-                    "WireGuard & OpenVPN".to_string()
+                let status = if let Some((label, _)) = &self.work {
+                    let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+                    format!("{sp} {label}")
                 } else {
-                    format!("{} saved \u{00b7} WireGuard & OpenVPN", self.profiles.len())
+                    let active = self.profiles.iter().filter(|p| p.active).count();
+                    if active > 0 {
+                        format!("{active} active \u{00b7} WireGuard & OpenVPN")
+                    } else if self.profiles.is_empty() {
+                        "WireGuard & OpenVPN".to_string()
+                    } else {
+                        format!("{} saved \u{00b7} WireGuard & OpenVPN", self.profiles.len())
+                    }
                 };
                 self.header = Header::new("Hayato").subtitle("VPN").status(status);
                 self.keybar = vec![
@@ -1698,13 +1746,13 @@ impl VpnScreen {
         match kind {
             VpnRowKind::Profile(i) => {
                 if let Some(p) = self.profiles.get(*i).cloned() {
-                    match toggle_connection(&p) {
-                        Ok(msg) => {
-                            self.banner = Some(msg);
-                            self.refresh();
-                        }
-                        Err(err) => self.banner = Some(err),
-                    }
+                    let verb = if p.active {
+                        "Disconnecting"
+                    } else {
+                        "Connecting"
+                    };
+                    let label = format!("{verb} {}\u{2026}", p.name);
+                    self.spawn_vpn_work(label, true, move || toggle_connection(&p));
                 }
                 Outcome::Consumed
             }
@@ -2417,7 +2465,48 @@ impl Screen for VpnScreen {
         })
     }
 
+    fn needs_tick(&self) -> Option<Duration> {
+        if self.work.is_some() {
+            Some(Duration::from_millis(80))
+        } else if matches!(self.phase, VpnPhase::EditForm(_)) {
+            Some(Duration::from_millis(250))
+        } else {
+            None
+        }
+    }
+
     fn tick(&mut self) -> Outcome {
+        let mut finished = None;
+        if let Some((_, rx)) = &self.work {
+            match rx.try_recv() {
+                Ok(res) => finished = Some(Ok(res)),
+                Err(mpsc::TryRecvError::Disconnected) => finished = Some(Err(())),
+                Err(mpsc::TryRecvError::Empty) => {
+                    self.spinner_idx = (self.spinner_idx + 1) % BRAILLE_SPINNER.len();
+                    self.update_chrome();
+                    return Outcome::Consumed;
+                }
+            }
+        }
+        if let Some(done) = finished {
+            self.work = None;
+            if let Ok(res) = done {
+                match res.outcome {
+                    Ok(msg) => self.banner = Some(msg),
+                    Err(err) => self.banner = Some(err),
+                }
+                if let Some(profiles) = res.profiles {
+                    self.profiles = profiles;
+                }
+                if let Some(ready) = res.openvpn_ready {
+                    self.openvpn_ready = ready;
+                }
+                self.rebuild_rows();
+            } else {
+                self.update_chrome();
+            }
+            return Outcome::Consumed;
+        }
         if matches!(self.phase, VpnPhase::EditForm(_))
             && self.last_blink.elapsed().as_millis() >= 500
         {
@@ -2475,7 +2564,20 @@ impl Screen for VpnScreen {
         );
         y += 1;
 
-        if let Some(msg) = &self.banner {
+        if let Some((label, _)) = &self.work {
+            let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+            put_trunc(
+                ctx.buf,
+                card.x + 1,
+                y,
+                &format!("{sp} {label}"),
+                card.width.saturating_sub(2),
+                Style::default()
+                    .fg(ctx.design.color(ColorRole::Accent))
+                    .add_modifier(Modifier::BOLD),
+            );
+            y += 1;
+        } else if let Some(msg) = &self.banner {
             put_trunc(
                 ctx.buf,
                 card.x + 1,
@@ -2574,16 +2676,8 @@ impl Screen for VpnScreen {
                     let n = name.clone();
                     let u = uuid.clone();
                     self.phase = VpnPhase::Browse;
-                    match delete_profile(&n, &u) {
-                        Ok(msg) => {
-                            self.banner = Some(msg);
-                            self.refresh();
-                        }
-                        Err(err) => {
-                            self.banner = Some(err);
-                            self.update_chrome();
-                        }
-                    }
+                    let label = format!("Deleting {n}\u{2026}");
+                    self.spawn_vpn_work(label, true, move || delete_profile(&n, &u));
                     return Outcome::Consumed;
                 }
                 ConfirmAction::None => return Outcome::Consumed,
@@ -2817,19 +2911,15 @@ impl Screen for VpnScreen {
                     return Outcome::Done(0);
                 }
                 KeyCode::Char('r') => {
-                    self.refresh();
-                    self.banner = Some("Refreshed VPN status".to_string());
+                    self.spawn_vpn_work("Refreshing VPN status\u{2026}".to_string(), true, || {
+                        Ok("Refreshed VPN status".to_string())
+                    });
                     return Outcome::Consumed;
                 }
                 KeyCode::Char('a') => {
                     if let Some(p) = self.selected_profile().cloned() {
-                        match toggle_autoconnect(&p) {
-                            Ok(msg) => {
-                                self.banner = Some(msg);
-                                self.refresh();
-                            }
-                            Err(err) => self.banner = Some(err),
-                        }
+                        let label = format!("Updating autoconnect for {}\u{2026}", p.name);
+                        self.spawn_vpn_work(label, true, move || toggle_autoconnect(&p));
                     }
                     return Outcome::Consumed;
                 }
@@ -2952,16 +3042,8 @@ impl Screen for VpnScreen {
                     let n = name.clone();
                     let u = uuid.clone();
                     self.phase = VpnPhase::Browse;
-                    match delete_profile(&n, &u) {
-                        Ok(msg) => {
-                            self.banner = Some(msg);
-                            self.refresh();
-                        }
-                        Err(err) => {
-                            self.banner = Some(err);
-                            self.update_chrome();
-                        }
-                    }
+                    let label = format!("Deleting {n}\u{2026}");
+                    self.spawn_vpn_work(label, true, move || delete_profile(&n, &u));
                 }
                 ConfirmAction::Cancelled | ConfirmAction::Chosen(0) => {
                     self.phase = VpnPhase::Browse;
@@ -3050,13 +3132,8 @@ impl Screen for VpnScreen {
             }
             502 => {
                 if let Some(p) = self.selected_profile().cloned() {
-                    match toggle_autoconnect(&p) {
-                        Ok(msg) => {
-                            self.banner = Some(msg);
-                            self.refresh();
-                        }
-                        Err(err) => self.banner = Some(err),
-                    }
+                    let label = format!("Updating autoconnect for {}\u{2026}", p.name);
+                    self.spawn_vpn_work(label, true, move || toggle_autoconnect(&p));
                 }
                 return Outcome::Consumed;
             }

@@ -8,8 +8,10 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::Path;
 use std::process::Command;
+use std::sync::mpsc::{self, Receiver};
+use std::time::Duration;
 
-use hayato_ui::widgets::put_trunc;
+use hayato_ui::widgets::{BRAILLE_SPINNER, put_trunc};
 use hayato_ui::{
     BodyCtx, ColorRole, Design, Glyph, Header, KeyHint, ListAction, ListState, Outcome, Row,
     Screen, TextStyle, draw_card, draw_filter_bar, draw_gauge,
@@ -530,6 +532,18 @@ fn read_disk_usage(path: &str) -> Option<DiskUsage> {
     })
 }
 
+enum PlacesWorkResult {
+    MountDone {
+        open_path: Option<String>,
+        banner: Option<String>,
+        places: Vec<PlaceEntry>,
+    },
+    EjectDone {
+        banner: String,
+        places: Vec<PlaceEntry>,
+    },
+}
+
 /// Interactive Places & Storage Hub screen.
 pub struct PlacesScreen {
     places: Vec<PlaceEntry>,
@@ -539,6 +553,8 @@ pub struct PlacesScreen {
     keybar: Vec<KeyHint>,
     rows_height: Cell<u16>,
     banner: Option<String>,
+    work: Option<(String, Receiver<PlacesWorkResult>)>,
+    spinner_idx: usize,
     pub chosen: Option<String>,
 }
 
@@ -567,6 +583,8 @@ impl PlacesScreen {
             ],
             rows_height: Cell::new(18),
             banner,
+            work: None,
+            spinner_idx: 0,
             chosen: None,
         };
         screen.ensure_selected_usage();
@@ -719,9 +737,105 @@ impl PlacesScreen {
         );
     }
 
+    fn sync_header(&mut self) {
+        let status = if let Some((label, _)) = &self.work {
+            let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+            format!("{sp} {label}")
+        } else {
+            "Folders, disks, mounts & storage tools".to_string()
+        };
+        self.header = Header::new("Hayato")
+            .subtitle("Places & Storage")
+            .status(status);
+    }
+
+    fn reload_places(&mut self, places: Vec<PlaceEntry>) {
+        self.places = places;
+        self.usage_cache.clear();
+        let rows: Vec<Row> = self
+            .places
+            .iter()
+            .map(|p| Row::new(&p.label).glyph(p.glyph).detail(&p.target))
+            .collect();
+        self.list.set_rows(rows);
+        self.ensure_selected_usage();
+    }
+
+    fn start_mount(&mut self, dev: String) {
+        if self.work.is_some() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.work = Some((format!("Mounting {dev}\u{2026}"), rx));
+        self.spinner_idx = 0;
+        self.sync_header();
+        std::thread::spawn(move || {
+            let out = Command::new("udisksctl")
+                .args(["mount", "-b", &dev])
+                .output();
+            let (open_path, banner) = match out {
+                Ok(res) if res.status.success() => {
+                    signal_bar();
+                    let text = String::from_utf8_lossy(&res.stdout);
+                    if let Some(pos) = text.rfind(" at ") {
+                        let mp = text[pos + 4..].trim().trim_end_matches('.').to_string();
+                        (Some(mp), None)
+                    } else {
+                        (None, Some(format!("Mounted {dev}")))
+                    }
+                }
+                Ok(res) => {
+                    let err = String::from_utf8_lossy(&res.stderr);
+                    (None, Some(format!("Could not mount {dev}: {}", err.trim())))
+                }
+                Err(e) => (None, Some(format!("Could not mount {dev}: {e}"))),
+            };
+            let places = if open_path.is_some() {
+                Vec::new()
+            } else {
+                collect_places()
+            };
+            let _ = tx.send(PlacesWorkResult::MountDone {
+                open_path,
+                banner,
+                places,
+            });
+        });
+    }
+
+    fn start_eject_path(&mut self, mp: String) {
+        if self.work.is_some() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.work = Some((format!("Safely ejecting {mp}\u{2026}"), rx));
+        self.spinner_idx = 0;
+        self.sync_header();
+        std::thread::spawn(move || {
+            let banner =
+                if let Some(drive) = mounted_drives().into_iter().find(|d| d.mountpoint == mp) {
+                    match unmount_drive(&drive) {
+                        Ok(msg) => msg,
+                        Err(err) => err,
+                    }
+                } else {
+                    format!("{mp} is not a removable drive")
+                };
+            let places = collect_places();
+            let _ = tx.send(PlacesWorkResult::EjectDone { banner, places });
+        });
+    }
+
     fn activate_selected(&mut self) -> Outcome {
-        if let Some(place) = self.selected_place() {
-            self.chosen = Some(place.key.clone());
+        if self.work.is_some() {
+            return Outcome::Consumed;
+        }
+        if let Some(place) = self.selected_place().cloned() {
+            if let Some(dev) = place.key.strip_prefix("mount:") {
+                self.start_mount(dev.to_string());
+                return Outcome::Consumed;
+            }
+            self.chosen = Some(place.key);
             return Outcome::Done(hayato_ui::app::exit::OK);
         }
         Outcome::Continue
@@ -729,13 +843,63 @@ impl PlacesScreen {
 }
 
 impl Screen for PlacesScreen {
+    fn needs_tick(&self) -> Option<Duration> {
+        self.work.is_some().then(|| Duration::from_millis(80))
+    }
+
+    fn tick(&mut self) -> Outcome {
+        let mut finished = None;
+        if let Some((_, rx)) = &self.work {
+            match rx.try_recv() {
+                Ok(res) => finished = Some(Ok(res)),
+                Err(mpsc::TryRecvError::Disconnected) => finished = Some(Err(())),
+                Err(mpsc::TryRecvError::Empty) => {
+                    self.spinner_idx = (self.spinner_idx + 1) % BRAILLE_SPINNER.len();
+                    self.sync_header();
+                    return Outcome::Consumed;
+                }
+            }
+        }
+        if let Some(done) = finished {
+            self.work = None;
+            if let Ok(res) = done {
+                match res {
+                    PlacesWorkResult::MountDone {
+                        open_path,
+                        banner,
+                        places,
+                    } => {
+                        if let Some(mp) = open_path {
+                            self.chosen = Some(format!("open:{mp}"));
+                            self.sync_header();
+                            return Outcome::Done(hayato_ui::app::exit::OK);
+                        }
+                        self.banner = banner;
+                        self.reload_places(places);
+                    }
+                    PlacesWorkResult::EjectDone { banner, places } => {
+                        self.banner = Some(banner);
+                        self.reload_places(places);
+                    }
+                }
+            }
+            self.sync_header();
+            return Outcome::Consumed;
+        }
+        Outcome::Continue
+    }
+
     fn draw(&mut self, ctx: &mut BodyCtx) {
         let (left, right) = Self::split_panes(ctx.area);
         draw_card(ctx.buf, left, ctx.design, Some("Places"), true);
         let (filter, rows) = Self::left_layout(left);
-        let msg = self
-            .banner
+        let work_msg = self.work.as_ref().map(|(label, _)| {
+            let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+            format!("{sp} {label}")
+        });
+        let msg = work_msg
             .as_deref()
+            .or(self.banner.as_deref())
             .unwrap_or("Enter opens · Ctrl+T terminal here · type to filter");
         draw_filter_bar(
             ctx.buf,
@@ -772,11 +936,11 @@ impl Screen for PlacesScreen {
             && matches!(key.code, KeyCode::Char('e') | KeyCode::Char('E')))
             || key.code == KeyCode::Delete;
         if is_eject {
-            if let Some(place) = self.selected_place()
+            if let Some(place) = self.selected_place().cloned()
                 && let Some(path) = place.key.strip_prefix("open:")
             {
-                self.chosen = Some(format!("eject:{path}"));
-                return Outcome::Done(hayato_ui::app::exit::OK);
+                self.start_eject_path(path.to_string());
+                return Outcome::Consumed;
             }
         }
         match key.code {
@@ -836,6 +1000,11 @@ impl Screen for PlacesScreen {
     }
 }
 
+struct EjectWorkResult {
+    banner: Option<(String, bool)>,
+    drives: Vec<MountedDrive>,
+}
+
 /// Dedicated Safely Eject Drives Studio (`hayato menu places --eject`).
 pub struct EjectScreen {
     drives: Vec<MountedDrive>,
@@ -845,6 +1014,8 @@ pub struct EjectScreen {
     keybar: Vec<KeyHint>,
     rows_height: Cell<u16>,
     banner: Option<(String, bool)>,
+    work: Option<(String, Receiver<EjectWorkResult>)>,
+    spinner_idx: usize,
 }
 
 impl Default for EjectScreen {
@@ -874,6 +1045,8 @@ impl EjectScreen {
             ],
             rows_height: Cell::new(16),
             banner: None,
+            work: None,
+            spinner_idx: 0,
         };
         screen.rebuild_rows();
         screen
@@ -935,38 +1108,80 @@ impl EjectScreen {
         }
     }
 
+    fn sync_header(&mut self) {
+        let status = if let Some((label, _)) = &self.work {
+            let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+            format!("{sp} {label}")
+        } else if self.drives.is_empty() {
+            "No removable drives mounted · safe to unplug".into()
+        } else {
+            format!(
+                "{} mounted removable drive{}",
+                self.drives.len(),
+                if self.drives.len() == 1 { "" } else { "s" }
+            )
+        };
+        self.header = Header::new("Hayato")
+            .subtitle("Eject Drives")
+            .status(status);
+    }
+
+    fn spawn_eject_work(
+        &mut self,
+        label: String,
+        f: impl FnOnce() -> Option<(String, bool)> + Send + 'static,
+    ) {
+        if self.work.is_some() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.work = Some((label, rx));
+        self.spinner_idx = 0;
+        self.sync_header();
+        std::thread::spawn(move || {
+            let banner = f();
+            let drives = mounted_drives();
+            let _ = tx.send(EjectWorkResult { banner, drives });
+        });
+    }
+
     fn eject_all(&mut self) {
-        if self.drives.is_empty() {
+        if self.drives.is_empty() || self.work.is_some() {
             return;
         }
         let targets = self.drives.clone();
-        let mut ok_count = 0usize;
-        let mut first_err: Option<String> = None;
-        for d in &targets {
-            match unmount_drive(d) {
-                Ok(_) => ok_count += 1,
-                Err(e) => {
-                    if first_err.is_none() {
-                        first_err = Some(e);
+        let label = format!("Safely ejecting {} drives\u{2026}", targets.len());
+        self.spawn_eject_work(label, move || {
+            let mut ok_count = 0usize;
+            let mut first_err: Option<String> = None;
+            for d in &targets {
+                match unmount_drive(d) {
+                    Ok(_) => ok_count += 1,
+                    Err(e) => {
+                        if first_err.is_none() {
+                            first_err = Some(e);
+                        }
                     }
                 }
             }
-        }
-        self.reload();
-        if let Some(err) = first_err {
-            self.banner = Some((
-                format!("Ejected {ok_count}/{} · {err}", targets.len()),
-                true,
-            ));
-        } else {
-            self.banner = Some((
-                format!("Safely ejected all {ok_count} drives — safe to unplug"),
-                false,
-            ));
-        }
+            if let Some(err) = first_err {
+                Some((
+                    format!("Ejected {ok_count}/{} · {err}", targets.len()),
+                    true,
+                ))
+            } else {
+                Some((
+                    format!("Safely ejected all {ok_count} drives — safe to unplug"),
+                    false,
+                ))
+            }
+        });
     }
 
     fn activate_selected(&mut self) -> Outcome {
+        if self.work.is_some() {
+            return Outcome::Consumed;
+        }
         let Some(idx) = self.list.selected_index() else {
             return Outcome::Continue;
         };
@@ -975,15 +1190,11 @@ impl EjectScreen {
             return Outcome::Consumed;
         }
         if let Some(drive) = self.drives.get(idx).cloned() {
-            match unmount_drive(&drive) {
-                Ok(msg) => {
-                    self.reload();
-                    self.banner = Some((msg, false));
-                }
-                Err(err) => {
-                    self.banner = Some((err, true));
-                }
-            }
+            let label = format!("Safely ejecting {}\u{2026}", drive.label);
+            self.spawn_eject_work(label, move || match unmount_drive(&drive) {
+                Ok(msg) => Some((msg, false)),
+                Err(err) => Some((err, true)),
+            });
         }
         Outcome::Consumed
     }
@@ -1136,6 +1347,38 @@ impl EjectScreen {
 }
 
 impl Screen for EjectScreen {
+    fn needs_tick(&self) -> Option<Duration> {
+        self.work.is_some().then(|| Duration::from_millis(80))
+    }
+
+    fn tick(&mut self) -> Outcome {
+        let mut finished = None;
+        if let Some((_, rx)) = &self.work {
+            match rx.try_recv() {
+                Ok(res) => finished = Some(Ok(res)),
+                Err(mpsc::TryRecvError::Disconnected) => finished = Some(Err(())),
+                Err(mpsc::TryRecvError::Empty) => {
+                    self.spinner_idx = (self.spinner_idx + 1) % BRAILLE_SPINNER.len();
+                    self.sync_header();
+                    return Outcome::Consumed;
+                }
+            }
+        }
+        if let Some(done) = finished {
+            self.work = None;
+            if let Ok(EjectWorkResult { banner, drives }) = done {
+                self.drives = drives;
+                self.usage_cache.clear();
+                self.banner = banner;
+                self.rebuild_rows();
+            } else {
+                self.sync_header();
+            }
+            return Outcome::Consumed;
+        }
+        Outcome::Continue
+    }
+
     fn draw(&mut self, ctx: &mut BodyCtx) {
         let (left, right) = PlacesScreen::split_panes(ctx.area);
         draw_card(ctx.buf, left, ctx.design, Some("Mounted Drives"), true);
@@ -1145,10 +1388,13 @@ impl Screen for EjectScreen {
         } else {
             "Enter safely ejects · Ctrl+O opens · Ctrl+E ejects all"
         };
-        let msg = self
-            .banner
-            .as_ref()
-            .map(|(m, _)| m.as_str())
+        let work_msg = self.work.as_ref().map(|(label, _)| {
+            let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+            format!("{sp} {label}")
+        });
+        let msg = work_msg
+            .as_deref()
+            .or_else(|| self.banner.as_ref().map(|(m, _)| m.as_str()))
             .unwrap_or(default_msg);
         draw_filter_bar(
             ctx.buf,
@@ -1177,8 +1423,9 @@ impl Screen for EjectScreen {
                     return Outcome::Consumed;
                 }
                 KeyCode::Char('r') | KeyCode::Char('R') => {
-                    self.reload();
-                    self.banner = Some(("Refreshed mounted drives".into(), false));
+                    self.spawn_eject_work("Refreshing mounted drives\u{2026}".to_string(), || {
+                        Some(("Refreshed mounted drives".into(), false))
+                    });
                     return Outcome::Consumed;
                 }
                 KeyCode::Char('o') | KeyCode::Char('O') => {

@@ -291,6 +291,7 @@ enum NetOp {
         ip: Option<String>,
         portal: bool,
     },
+    PortalOpened(Result<String, String>),
 }
 
 enum NetMode {
@@ -686,10 +687,12 @@ impl NetScreen {
     }
 
     fn open_portal(&mut self) {
-        match super::portal::open() {
-            Ok(url) => self.runner.set_transient(format!("Opened {url}")),
-            Err(reason) => self.runner.set_persistent_error(reason),
+        if self.runner.is_running() {
+            return;
         }
+        self.runner.spawn("Opening captive portal\u{2026}", || {
+            NetOp::PortalOpened(super::portal::open())
+        });
         self.sync_chrome();
     }
 
@@ -947,6 +950,10 @@ impl Screen for NetScreen {
                     };
                     self.runner.set_transient(msg);
                 }
+                NetOp::PortalOpened(res) => match res {
+                    Ok(url) => self.runner.set_transient(format!("Opened {url}")),
+                    Err(reason) => self.runner.set_persistent_error(reason),
+                },
             }
             self.sync_chrome();
             return Outcome::Continue;

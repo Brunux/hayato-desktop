@@ -21,7 +21,9 @@ use std::time::Duration;
 
 use hayato_ui::app::{BodyCtx, Outcome, Screen};
 use hayato_ui::design::{Border, ColorRole, Design, TextStyle};
-use hayato_ui::widgets::{KeyHint, ListAction, ListState, Row, draw_card_with, put, put_trunc};
+use hayato_ui::widgets::{
+    BRAILLE_SPINNER, KeyHint, ListAction, ListState, Row, draw_card_with, put, put_trunc,
+};
 use hayato_ui::{Glyph, Header};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
@@ -96,6 +98,7 @@ enum SetupPhase {
 enum SetupJobMsg {
     MicRecorded(Result<(PathBuf, f32), String>),
     ProfileBackedUp(Result<String, String>),
+    UfwToggled(Result<String, String>),
 }
 
 struct SetupLayout {
@@ -132,6 +135,8 @@ pub struct SetupScreen {
     touch_verified: bool,
     probe_rx: Option<mpsc::Receiver<SetupSnapshot>>,
     job_rx: Option<mpsc::Receiver<SetupJobMsg>>,
+    job_label: Option<String>,
+    spinner_idx: usize,
     phase: SetupPhase,
     header: Header,
     keybar: Vec<KeyHint>,
@@ -186,6 +191,8 @@ impl SetupScreen {
             touch_verified: false,
             probe_rx: Some(rx),
             job_rx: None,
+            job_label: None,
+            spinner_idx: 0,
             phase: SetupPhase::Probing,
             header: Header::new("Hayato").subtitle(crate::tools::name(crate::tools::ToolId::Setup)),
             keybar: Self::default_keybar(),
@@ -224,6 +231,8 @@ impl SetupScreen {
             touch_verified: false,
             probe_rx: None,
             job_rx: None,
+            job_label: None,
+            spinner_idx: 0,
             phase: SetupPhase::Interactive,
             header: Header::new("Hayato").subtitle(crate::tools::name(crate::tools::ToolId::Setup)),
             keybar: Self::default_keybar(),
@@ -309,6 +318,7 @@ impl SetupScreen {
             match rx.try_recv() {
                 Ok(msg) => {
                     self.job_rx = None;
+                    self.job_label = None;
                     match msg {
                         SetupJobMsg::MicRecorded(Ok((path, peak))) => {
                             self.mic_sample_path = Some(path);
@@ -336,11 +346,23 @@ impl SetupScreen {
                         SetupJobMsg::ProfileBackedUp(Err(e)) => {
                             self.set_status(ColorRole::Danger, e);
                         }
+                        SetupJobMsg::UfwToggled(Ok(msg)) => {
+                            self.snap.ufw_active = !self.snap.ufw_active;
+                            self.state
+                                .mark(StepId::Security, StepStatus::Done, StepSource::User);
+                            self.save_state();
+                            self.set_status(ColorRole::Ok, msg);
+                            self.rebuild_rows();
+                        }
+                        SetupJobMsg::UfwToggled(Err(e)) => {
+                            self.set_status(ColorRole::Danger, format!("Firewall error: {e}"));
+                        }
                     }
                     changed = true;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.job_rx = None;
+                    self.job_label = None;
                     self.set_status(ColorRole::Danger, "Background task terminated unexpectedly");
                     changed = true;
                 }
@@ -809,17 +831,30 @@ impl SetupScreen {
                     self.go_step(next);
                 }
             }
-            RowAction::ToggleUfw => match backup::toggle_ufw(self.snap.ufw_active) {
-                Ok(msg) => {
-                    self.snap.ufw_active = !self.snap.ufw_active;
-                    self.state
-                        .mark(StepId::Security, StepStatus::Done, StepSource::User);
-                    self.save_state();
-                    self.set_status(ColorRole::Ok, msg);
-                    self.rebuild_rows();
+            RowAction::ToggleUfw => {
+                if self.job_rx.is_some() {
+                    self.set_status(ColorRole::Warn, "Another operation is already running…");
+                    return Outcome::Consumed;
                 }
-                Err(e) => self.set_status(ColorRole::Danger, format!("Firewall error: {e}")),
-            },
+                let currently_active = self.snap.ufw_active;
+                let (tx, rx) = mpsc::channel();
+                self.job_rx = Some(rx);
+                self.spinner_idx = 0;
+                let label = if currently_active {
+                    "Disabling firewall (UFW)…".to_string()
+                } else {
+                    "Enabling firewall (UFW)…".to_string()
+                };
+                self.set_status(ColorRole::Accent, format!("{} {label}", BRAILLE_SPINNER[0]));
+                self.job_label = Some(label);
+                let _ = std::thread::Builder::new()
+                    .name("hayato-setup-ufw".into())
+                    .spawn(move || {
+                        let _ = tx.send(SetupJobMsg::UfwToggled(backup::toggle_ufw(
+                            currently_active,
+                        )));
+                    });
+            }
             RowAction::PlaySpeakerChime => match hardware::play_speaker_chime() {
                 Ok(msg) => self.set_status(ColorRole::Ok, msg),
                 Err(e) => self.set_status(ColorRole::Danger, e),
@@ -831,7 +866,10 @@ impl SetupScreen {
                 }
                 let (tx, rx) = mpsc::channel();
                 self.job_rx = Some(rx);
-                self.set_status(ColorRole::Accent, "Recording 3s microphone sample…");
+                self.spinner_idx = 0;
+                let label = "Recording 3s microphone sample…".to_string();
+                self.set_status(ColorRole::Accent, format!("{} {label}", BRAILLE_SPINNER[0]));
+                self.job_label = Some(label);
                 let _ = std::thread::Builder::new()
                     .name("hayato-setup-mic".into())
                     .spawn(move || {
@@ -930,7 +968,10 @@ impl SetupScreen {
                 }
                 let (tx, rx) = mpsc::channel();
                 self.job_rx = Some(rx);
-                self.set_status(ColorRole::Accent, "Creating encrypted profile backup…");
+                self.spinner_idx = 0;
+                let label = "Creating encrypted profile backup…".to_string();
+                self.set_status(ColorRole::Accent, format!("{} {label}", BRAILLE_SPINNER[0]));
+                self.job_label = Some(label);
                 let _ = std::thread::Builder::new()
                     .name("hayato-setup-backup".into())
                     .spawn(move || {
@@ -953,7 +994,10 @@ impl SetupScreen {
     fn summary_lines(&self) -> Vec<String> {
         let s = &self.snap;
         if !s.loaded {
-            return vec!["Discovering hardware and current system settings…".to_string()];
+            let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+            return vec![format!(
+                "{sp} Discovering hardware and current system settings…"
+            )];
         }
         match self.step {
             StepId::Welcome => vec![
@@ -1191,10 +1235,17 @@ impl Screen for SetupScreen {
 
     fn tick(&mut self) -> Outcome {
         if self.poll_probes() {
-            Outcome::Consumed
-        } else {
-            Outcome::Continue
+            return Outcome::Consumed;
         }
+        if self.probe_rx.is_some() || self.job_rx.is_some() {
+            self.spinner_idx = (self.spinner_idx + 1) % BRAILLE_SPINNER.len();
+            if let Some(label) = self.job_label.clone() {
+                let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+                self.set_status(ColorRole::Accent, format!("{sp} {label}"));
+            }
+            return Outcome::Consumed;
+        }
+        Outcome::Continue
     }
 
     fn draw(&mut self, ctx: &mut BodyCtx) {

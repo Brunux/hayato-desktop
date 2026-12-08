@@ -10,9 +10,10 @@ use std::cell::Cell;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
-use hayato_ui::widgets::{draw_gauge, put, put_trunc};
+use hayato_ui::widgets::{BRAILLE_SPINNER, draw_gauge, put, put_trunc};
 use hayato_ui::{
     BodyCtx, ColorRole, Confirm, ConfirmAction, Design, Glyph, Header, KeyHint, ListAction,
     ListState, Outcome, QrCode, Row, Screen, TextStyle, draw_badge, draw_card, draw_qr,
@@ -26,7 +27,11 @@ use super::server::{ShareServer, default_downloads_dir, detect_lan_ip, human_siz
 use super::{SharePayload, SharePreset, directory_size_bytes};
 
 const LARGE_ZIP_BYTES: u64 = 100 * 1024 * 1024;
-const BRAILLE: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+
+enum ShareWorkResult {
+    PushPeer(Result<String, String>),
+    StartLanServer(Result<ShareServer, String>),
+}
 
 enum SharePhase {
     Sheet,
@@ -80,6 +85,7 @@ pub struct ShareScreen {
     confirm_area: Cell<Rect>,
     direct_qr_status: bool,
     lan_ip: String,
+    work: Option<(String, Receiver<ShareWorkResult>)>,
 }
 
 impl ShareScreen {
@@ -117,6 +123,7 @@ impl ShareScreen {
             confirm_area: Cell::new(Rect::default()),
             direct_qr_status: false,
             lan_ip,
+            work: None,
         };
 
         screen.rebuild_rows();
@@ -176,6 +183,7 @@ impl ShareScreen {
             confirm_area: Cell::new(Rect::default()),
             direct_qr_status: false,
             lan_ip: "192.168.1.42".to_string(),
+            work: None,
         };
         screen.rebuild_rows();
         screen.sync_chrome();
@@ -211,6 +219,14 @@ impl ShareScreen {
         Ok(())
     }
 
+    fn needs_zip_bundle(&self) -> bool {
+        match &self.payload {
+            SharePayload::File(p) => p.is_dir(),
+            SharePayload::Files(v) => v.len() > 1,
+            _ => false,
+        }
+    }
+
     fn activate_lan(&mut self, check_large: bool) -> Result<(), String> {
         if check_large && self.server.is_none() && self.is_large_bundle() {
             self.phase = SharePhase::ConfirmLargeZip(
@@ -220,6 +236,20 @@ impl ShareScreen {
                 )
                 .with_options(&["Cancel", "Zip & Share"]),
             );
+            self.sync_chrome();
+            return Ok(());
+        }
+        if self.server.is_none() && self.needs_zip_bundle() {
+            let payload = self.payload.clone();
+            let (tx, rx) = mpsc::channel();
+            self.work = Some((
+                "Creating ZIP bundle & starting LAN server\u{2026}".to_string(),
+                rx,
+            ));
+            std::thread::spawn(move || {
+                let res = ShareServer::start(&payload, default_downloads_dir());
+                let _ = tx.send(ShareWorkResult::StartLanServer(res));
+            });
             self.sync_chrome();
             return Ok(());
         }
@@ -559,11 +589,14 @@ impl ShareScreen {
                 }
             }
             TargetKey::LocalSend(peer) => {
-                self.status_line = format!("Pushing to {}…", peer.alias);
-                match push_to_peer(&peer, &self.payload) {
-                    Ok(msg) => self.status_line = msg,
-                    Err(err) => self.status_line = err,
-                }
+                let alias = peer.alias.clone();
+                let payload = self.payload.clone();
+                let (tx, rx) = mpsc::channel();
+                self.work = Some((format!("Pushing to {alias}\u{2026}"), rx));
+                std::thread::spawn(move || {
+                    let res = push_to_peer(&peer, &payload);
+                    let _ = tx.send(ShareWorkResult::PushPeer(res));
+                });
             }
             TargetKey::CopyClipboard => match &self.payload {
                 SharePayload::Text { content, .. } => {
@@ -677,6 +710,9 @@ impl Screen for ShareScreen {
     }
 
     fn needs_tick(&self) -> Option<Duration> {
+        if self.work.is_some() {
+            return Some(Duration::from_millis(80));
+        }
         let scanning = self.scanner.as_ref().is_some_and(PeerScanner::is_scanning);
         if self.server.is_some() || scanning || self.flash.is_some() {
             Some(Duration::from_millis(120))
@@ -686,7 +722,33 @@ impl Screen for ShareScreen {
     }
 
     fn tick(&mut self) -> Outcome {
-        self.spinner_idx = (self.spinner_idx + 1) % BRAILLE.len();
+        self.spinner_idx = (self.spinner_idx + 1) % BRAILLE_SPINNER.len();
+        let mut finished = None;
+        if let Some((_, rx)) = &self.work {
+            match rx.try_recv() {
+                Ok(res) => finished = Some(Ok(res)),
+                Err(mpsc::TryRecvError::Disconnected) => finished = Some(Err(())),
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        if let Some(done) = finished {
+            self.work = None;
+            if let Ok(res) = done {
+                match res {
+                    ShareWorkResult::PushPeer(Ok(msg)) => self.status_line = msg,
+                    ShareWorkResult::PushPeer(Err(err)) => self.status_line = err,
+                    ShareWorkResult::StartLanServer(Ok(srv)) => {
+                        self.qr = QrCode::encode(&srv.url);
+                        self.server = Some(srv);
+                        self.phase = SharePhase::ActiveLan;
+                        self.sync_chrome();
+                    }
+                    ShareWorkResult::StartLanServer(Err(err)) => {
+                        self.status_line = err;
+                    }
+                }
+            }
+        }
         self.poll_telemetry();
         Outcome::Continue
     }
@@ -800,8 +862,26 @@ impl Screen for ShareScreen {
             }
 
             let scanning = self.scanner.as_ref().is_some_and(PeerScanner::is_scanning);
-            if scanning {
-                let spin = BRAILLE[self.spinner_idx];
+            if let Some((label, _)) = &self.work {
+                let spin = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+                let _ = put(
+                    ctx.buf,
+                    inner.x,
+                    footer_y,
+                    spin,
+                    2,
+                    ratatui::style::Style::default().fg(ctx.design.color(ColorRole::Accent)),
+                );
+                let _ = put_trunc(
+                    ctx.buf,
+                    inner.x + 2,
+                    footer_y,
+                    label,
+                    inner.width.saturating_sub(2),
+                    ratatui::style::Style::default().fg(ctx.design.color(ColorRole::Accent)),
+                );
+            } else if scanning {
+                let spin = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
                 let _ = put(
                     ctx.buf,
                     inner.x,

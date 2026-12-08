@@ -1407,19 +1407,28 @@ impl Screen for TaskView {
                 self.task.result = Some(format!("task controller failed: {error}"));
                 self.task.clear_busy();
             }
-        } else if self.task.state == TaskState::Running {
+        } else if matches!(self.task.state, TaskState::Running | TaskState::Queued) {
             // Reattach path: this UI does not own the child, so it polls the
-            // state file and log instead of draining a channel.
+            // state file and log instead of draining a channel, while still
+            // advancing the spinner and expiring transient messages.
             let _ = self.task.reload();
+            self.task.spinner.advance();
+            self.task.clear_expired_message();
+        } else if self.task.message.is_some() {
+            self.task.clear_expired_message();
         }
         self.update_keybar();
         Outcome::Continue
     }
 
     fn needs_tick(&self) -> Option<Duration> {
-        // 10 fps while the task is alive; idle tasks are event-driven.
+        // 10 fps while the task is alive (including queued/reattached tasks);
+        // idle terminal tasks are event-driven unless a transient notice is
+        // counting down.
         match self.task.state {
-            TaskState::Running | TaskState::Stopped => Some(Duration::from_millis(100)),
+            TaskState::Running | TaskState::Queued => Some(Duration::from_millis(100)),
+            TaskState::Stopped if self.task.child.is_some() => Some(Duration::from_millis(100)),
+            _ if self.task.message.is_some() => Some(Duration::from_millis(250)),
             _ => None,
         }
     }

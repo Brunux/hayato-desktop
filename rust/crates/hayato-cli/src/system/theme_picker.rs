@@ -10,12 +10,14 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant};
 
 use hayato_theme::{Theme, builtin, contrast, store};
 use hayato_ui::app::{BodyCtx, Outcome, Screen};
 use hayato_ui::design::{Border, ColorRole, Density, Design, TextStyle};
 use hayato_ui::widgets::{
-    KeyHint, ListAction, ListState, Row, draw_card, draw_card_with, put, put_trunc,
+    BRAILLE_SPINNER, KeyHint, ListAction, ListState, Row, draw_card, draw_card_with, put, put_trunc,
 };
 use hayato_ui::{Glyph, Header};
 use image::RgbImage;
@@ -206,6 +208,21 @@ impl PreviewPhase {
     }
 }
 
+enum ThemeWorkResult {
+    Committed {
+        slug: String,
+        result: Result<(), String>,
+    },
+    Peeked {
+        name: String,
+        result: Result<(), String>,
+    },
+    WallpaperCycled {
+        slug: String,
+        result: Result<String, String>,
+    },
+}
+
 /// The interactive theme picker screen.
 pub struct ThemePickerScreen {
     pub entries: Vec<ThemeEntry>,
@@ -224,6 +241,9 @@ pub struct ThemePickerScreen {
     /// that only draws the screen asks for it silent, so a `cargo test` run
     /// cannot repaint the terminal it happens to be attached to.
     emit_osc: bool,
+    work: Option<(String, Receiver<ThemeWorkResult>)>,
+    pending_peek: Option<(String, String, Instant)>,
+    spinner_idx: usize,
 }
 
 impl ThemePickerScreen {
@@ -334,6 +354,9 @@ impl ThemePickerScreen {
             status_msg: None,
             wallpaper_cache: RefCell::new(HashMap::new()),
             emit_osc,
+            work: None,
+            pending_peek: None,
+            spinner_idx: 0,
         };
 
         picker.sync_live_preview();
@@ -358,6 +381,61 @@ impl ThemePickerScreen {
             let _ = out.write_all(osc.as_bytes());
             let _ = out.flush();
         }
+    }
+
+    fn sync_header_status(&mut self) {
+        if let Some((label, _)) = &self.work {
+            let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+            self.header = Header::new("Hayato")
+                .subtitle(crate::tools::name(crate::tools::ToolId::Themes))
+                .status(format!("{sp} {label}"));
+        } else {
+            self.header =
+                Header::new("Hayato").subtitle(crate::tools::name(crate::tools::ToolId::Themes));
+        }
+    }
+
+    fn spawn_commit(&mut self, slug: String, name: String) {
+        if self.work.is_some() {
+            return;
+        }
+        self.pending_peek = None;
+        let p = paths();
+        let (tx, rx) = mpsc::channel();
+        self.work = Some((format!("Applying '{name}'\u{2026}"), rx));
+        self.spinner_idx = 0;
+        self.sync_header_status();
+        std::thread::spawn(move || {
+            let result = apply_theme(&p, &slug, true, false).map(|_| ());
+            let _ = tx.send(ThemeWorkResult::Committed { slug, result });
+        });
+    }
+
+    fn spawn_peek(&mut self, slug: String, name: String) {
+        let p = paths();
+        let (tx, rx) = mpsc::channel();
+        self.work = Some((format!("Peeking desktop '{name}'\u{2026}"), rx));
+        self.spinner_idx = 0;
+        self.sync_header_status();
+        std::thread::spawn(move || {
+            let result = apply_theme(&p, &slug, true, false).map(|_| ());
+            let _ = tx.send(ThemeWorkResult::Peeked { name, result });
+        });
+    }
+
+    fn spawn_cycle_wallpaper(&mut self, slug: String) {
+        if self.work.is_some() {
+            return;
+        }
+        let p = paths();
+        let (tx, rx) = mpsc::channel();
+        self.work = Some(("Cycling wallpaper\u{2026}".to_string(), rx));
+        self.spinner_idx = 0;
+        self.sync_header_status();
+        std::thread::spawn(move || {
+            let result = cycle_wallpaper_for(&p, Some(&slug)).map(|(wp, _)| wp);
+            let _ = tx.send(ThemeWorkResult::WallpaperCycled { slug, result });
+        });
     }
 
     fn restore_original_terminal(&mut self) {
@@ -412,6 +490,87 @@ impl Screen for ThemePickerScreen {
 
     fn design(&self) -> Option<Design> {
         Some(self.live_design.clone())
+    }
+
+    fn needs_tick(&self) -> Option<Duration> {
+        if self.work.is_some() || self.pending_peek.is_some() {
+            Some(Duration::from_millis(80))
+        } else {
+            None
+        }
+    }
+
+    fn tick(&mut self) -> Outcome {
+        let mut finished = None;
+        if let Some((_, rx)) = &self.work {
+            match rx.try_recv() {
+                Ok(res) => finished = Some(Ok(res)),
+                Err(mpsc::TryRecvError::Disconnected) => finished = Some(Err(())),
+                Err(mpsc::TryRecvError::Empty) => {
+                    self.spinner_idx = (self.spinner_idx + 1) % BRAILLE_SPINNER.len();
+                    self.sync_header_status();
+                    return Outcome::Consumed;
+                }
+            }
+        }
+        if let Some(done) = finished {
+            self.work = None;
+            self.sync_header_status();
+            if let Ok(res) = done {
+                match res {
+                    ThemeWorkResult::Committed { slug, result } => match result {
+                        Ok(()) => {
+                            self.active_slug = slug;
+                            self.phase = PreviewPhase::Committed;
+                            use std::io::Write;
+                            let mut out = std::io::stdout();
+                            let _ = out.write_all(
+                                b"\x1b]110\x1b\\\x1b]111\x1b\\\x1b]112\x1b\\\x1b]104\x1b\\",
+                            );
+                            let _ = out.flush();
+                            return Outcome::Done(hayato_ui::app::exit::OK);
+                        }
+                        Err(e) => {
+                            self.status_msg = Some(format!("Error applying theme: {e}"));
+                        }
+                    },
+                    ThemeWorkResult::Peeked { name, result } => match result {
+                        Ok(()) => {
+                            self.status_msg = Some(format!(
+                                "Peeking desktop '{name}'! Press Enter to keep, Esc to revert."
+                            ));
+                        }
+                        Err(e) => {
+                            self.status_msg = Some(format!("Error peeking theme: {e}"));
+                        }
+                    },
+                    ThemeWorkResult::WallpaperCycled { slug, result } => match result {
+                        Ok(wp) => {
+                            if let Some(entry) = self.entries.iter_mut().find(|e| e.slug == slug)
+                                && let Some(pos) =
+                                    entry.theme.wallpapers.iter().position(|w| *w == wp)
+                            {
+                                entry.theme.wallpapers.rotate_left(pos);
+                            }
+                            self.status_msg = Some(format!("Wallpaper: {wp}"));
+                        }
+                        Err(err) => {
+                            self.status_msg = Some(err);
+                        }
+                    },
+                }
+            }
+            return Outcome::Consumed;
+        }
+        if self.work.is_none()
+            && let Some((_, _, at)) = &self.pending_peek
+            && at.elapsed() >= Duration::from_millis(140)
+            && let Some((slug, name, _)) = self.pending_peek.take()
+        {
+            self.spawn_peek(slug, name);
+            return Outcome::Consumed;
+        }
+        Outcome::Continue
     }
 
     fn click(&mut self, row: Option<usize>) -> Outcome {
@@ -824,7 +983,12 @@ impl Screen for ThemePickerScreen {
         }
 
         // 7. Interactive Toast / Notification Message Banner
-        if let Some(msg) = &self.status_msg {
+        let work_banner = self.work.as_ref().map(|(label, _)| {
+            let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+            format!("{sp} {label}")
+        });
+        let toast_line = work_banner.as_deref().or(self.status_msg.as_deref());
+        if let Some(msg) = toast_line {
             let toast_y = right_card.bottom().saturating_sub(2);
             let toast_area = Rect::new(px, toast_y, pw, 1);
             let toast_style = Style::default()
@@ -832,11 +996,16 @@ impl Screen for ThemePickerScreen {
                 .bg(surface_color)
                 .add_modifier(Modifier::BOLD);
             fill_rect(ctx.buf, toast_area, toast_style);
+            let line = if work_banner.is_some() {
+                msg.to_string()
+            } else {
+                format!("\u{2139} {msg}")
+            };
             put(
                 ctx.buf,
                 px + 2,
                 toast_y,
-                &format!("\u{2139} {msg}"),
+                &line,
                 pw.saturating_sub(4),
                 toast_style,
             );
@@ -871,26 +1040,12 @@ impl Screen for ThemePickerScreen {
 
             // Apply selected theme
             KeyCode::Enter => {
-                if let Some(selected) = self.selected_entry() {
-                    let slug = selected.slug.clone();
-                    match apply_theme(&p, &slug, true, false) {
-                        Ok(_) => {
-                            self.active_slug = slug.clone();
-                            self.phase = PreviewPhase::Committed;
-                            // Clear dynamic OSC overrides so terminal follows new foot.ini
-                            use std::io::Write;
-                            let mut out = std::io::stdout();
-                            let _ = out.write_all(
-                                b"\x1b]110\x1b\\\x1b]111\x1b\\\x1b]112\x1b\\\x1b]104\x1b\\",
-                            );
-                            let _ = out.flush();
-                            Outcome::Done(hayato_ui::app::exit::OK)
-                        }
-                        Err(e) => {
-                            self.status_msg = Some(format!("Error applying theme: {e}"));
-                            Outcome::Consumed
-                        }
-                    }
+                if let Some((slug, name)) = self
+                    .selected_entry()
+                    .map(|s| (s.slug.clone(), s.theme.name.clone()))
+                {
+                    self.spawn_commit(slug, name);
+                    Outcome::Consumed
                 } else {
                     Outcome::Continue
                 }
@@ -898,23 +1053,8 @@ impl Screen for ThemePickerScreen {
 
             // Ctrl+W: Wallpaper cycle for selected theme
             KeyCode::Char('w') if ctrl => {
-                if let Some(selected) = self.selected_entry() {
-                    let slug = selected.slug.clone();
-                    match cycle_wallpaper_for(&p, Some(&slug)) {
-                        Ok((wp, _)) => {
-                            if let Some(entry) = self.selected_entry_mut() {
-                                if let Some(pos) =
-                                    entry.theme.wallpapers.iter().position(|w| *w == wp)
-                                {
-                                    entry.theme.wallpapers.rotate_left(pos);
-                                }
-                            }
-                            self.status_msg = Some(format!("Wallpaper: {wp}"));
-                        }
-                        Err(err) => {
-                            self.status_msg = Some(err);
-                        }
-                    }
+                if let Some(slug) = self.selected_entry().map(|s| s.slug.clone()) {
+                    self.spawn_cycle_wallpaper(slug);
                 }
                 Outcome::Consumed
             }
@@ -931,6 +1071,7 @@ impl Screen for ThemePickerScreen {
                 let committed = self.phase.committed();
                 if self.phase.is_peeking() && target_slug == self.original_slug {
                     // Already back to original
+                    self.pending_peek = None;
                     self.phase = if committed {
                         PreviewPhase::Committed
                     } else {
@@ -939,18 +1080,12 @@ impl Screen for ThemePickerScreen {
                     self.status_msg =
                         Some("Desktop peeking stopped. Active theme intact.".to_string());
                 } else if self.phase.is_peeking() {
-                    // Switch peek to this new theme
-                    let _ = apply_theme(&p, &target_slug, true, false);
-                    self.status_msg = Some(format!(
-                        "Peeking desktop '{theme_name}'! Press Enter to keep, Esc to revert."
-                    ));
+                    self.pending_peek = None;
+                    self.spawn_peek(target_slug, theme_name);
                 } else {
-                    // Start peeking
-                    let _ = apply_theme(&p, &target_slug, true, false);
+                    self.pending_peek = None;
                     self.phase = PreviewPhase::Peeking { committed };
-                    self.status_msg = Some(format!(
-                        "Peeking desktop '{theme_name}'! Press Enter to keep, Esc to revert."
-                    ));
+                    self.spawn_peek(target_slug, theme_name);
                 }
                 Outcome::Consumed
             }
@@ -975,15 +1110,12 @@ impl Screen for ThemePickerScreen {
                 if action == ListAction::Moved || self.list.selected_index() != old_idx {
                     self.sync_live_preview();
                     if self.phase.is_peeking() {
-                        // Update live desktop peek to the newly highlighted theme!
+                        // Debounce live desktop peek while navigating so rapid arrow presses stay smooth.
                         if let Some((target_slug, theme_name)) = self
                             .selected_entry()
                             .map(|s| (s.slug.clone(), s.theme.name.clone()))
                         {
-                            let _ = apply_theme(&p, &target_slug, true, false);
-                            self.status_msg = Some(format!(
-                                "Peeking desktop '{theme_name}'! Press Enter to keep, Esc to revert."
-                            ));
+                            self.pending_peek = Some((target_slug, theme_name, Instant::now()));
                         }
                     }
                 }
