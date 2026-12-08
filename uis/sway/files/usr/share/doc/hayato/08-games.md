@@ -8,7 +8,7 @@ and navigates the same in its window and fullscreen. It lists two kinds of game:
   core per platform;
 - **Hayato games**: folders of HTML, CSS and JavaScript, played fullscreen in a
   **GTK + WebKitGTK** host. Ships built-in Cyberdeck ASCII Phaser 3 arcade games
-  (**Breakout**, **Pong**, **Freeway**, **Asterix**, plus **Snake**).
+  (**Breakout**, **Pong**, **Freeway**, **Asterix**, **Seaquest**, plus **Snake**).
 
 It is a **shelf**: a rail of platforms at the top, a card per game down the left
 (the cartridge, the title, the core and the size, the path) and a **hero** on the
@@ -309,6 +309,15 @@ ASCII renderer served from `hayato-game://<id>/_shared/` (`/usr/share/hayato/gam
   **`WASD`** or **Arrow keys** (or gamepad) to move, **`P`** to pause, **`R`**
   to restart, **`T`** for run setup, **`M`** to mute, and **`Esc`** to pause /
   return to the library.
+- **Seaquest** (`web:seaquest`): Theme-adaptive underwater Cyberdeck ASCII
+  submarine rescue mission across 4 ocean depth bands with an integrated O2
+  gauge and 6-slot Diver Bay. Battle sharks, torpedo-firing enemy subs, and
+  surface patrol cutters, rescue up to 6 divers, and surface to refill oxygen
+  and bank points (full 6/6 hauls award a 2× bonus + O2 bonus and advance the
+  wave). Supports **Standard** / **Deep Sea** modes and `3` / `1` life presets.
+  Controls: **`WASD`** or **Arrow keys** (or gamepad) to pilot, **`Space`** to
+  fire, **`P`** to pause, **`R`** to restart, **`T`** for setup, **`M`** to
+  mute, and **`Esc`** to pause / return to the library.
 
 ## How the pieces fit
 

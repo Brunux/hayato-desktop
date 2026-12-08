@@ -1,0 +1,6 @@
+id = "seaquest"
+title = "Seaquest"
+author = "Hayato"
+description = "Cyberdeck ASCII underwater rescue mission: pilot your submarine, battle sharks and enemy subs, rescue up to 6 divers, and surface before oxygen runs dry."
+entry = "index.html"
+art = "art.svg"
