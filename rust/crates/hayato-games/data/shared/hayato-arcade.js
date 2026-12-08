@@ -530,6 +530,7 @@
     const prevPad = new Map();
     let pointerX = null;
     let pointerActive = false;
+    let pointerTap = false;
     let pointerLeftY = null;
     let pointerRightY = null;
     const activePointers = new Map();
@@ -622,6 +623,7 @@
         if (audio) audio.unlock();
         pointerX = mapX(e.clientX);
         pointerActive = true;
+        pointerTap = true;
       };
       const onMove = (e) => {
         if (e.pointerType === "mouse" && e.buttons === 0 && !pointerActive) return;
@@ -679,9 +681,12 @@
         right: pressed.has("right"),
         up: pressed.has("up"),
         down: pressed.has("down"),
+        pointerTap,
       };
       pressed.clear();
+      pointerTap = false;
 
+      let actionHeld = held.has("action");
       let axisX = (held.has("right") ? 1 : 0) - (held.has("left") ? 1 : 0);
       let axisY = (held.has("down") ? 1 : 0) - (held.has("up") ? 1 : 0);
       let p1AxisY = (heldCodes.has("KeyS") ? 1 : 0) - (heldCodes.has("KeyW") ? 1 : 0);
@@ -731,6 +736,9 @@
             const curDown = padY > 0.5;
             const curLeft = padX < -0.5;
             const curRight = padX > 0.5;
+            if (curA) {
+              actionHeld = true;
+            }
             if (curA && !prev.a) {
               if (audio) audio.unlock();
               just.action = true;
@@ -764,6 +772,7 @@
         axisY,
         p1AxisY,
         p2AxisY,
+        actionHeld,
         pointerX: pointerActive ? pointerX : null,
         pointerLeftY,
         pointerRightY,

@@ -280,12 +280,19 @@ Built-in Hayato Arcade games share an offline **Phaser 3** runtime and Cyberdeck
 ASCII renderer served from `hayato-game://<id>/_shared/` (`/usr/share/hayato/games/shared/`:
 `phaser.min.js`, `hayato-arcade.css`, `hayato-arcade.js`).
 
-- **Breakout** (`web:breakout`): 5 handcrafted ASCII stages (Classic Bars, Hayato
-  Wing, Twin Vaults, Cyber Lattice, Fortress Reactor) with looping difficulty,
-  armored/reactor multi-HP bricks, combo multipliers, and deterministic sub-stepped
-  physics. Controls: **`←`/`→`** or **`A`/`D`** (or pointer drag / gamepad) to move,
-  **`Space`/`Enter`** to launch, **`P`** to pause, **`R`** to restart, **`M`** to
-  mute synth SFX, and **`Esc`** to pause / return to the library.
+- **Breakout** (`web:breakout`): Cyberdeck Hacker ICE-Breach Breakout across 5
+  handcrafted mainframe nodes (DMZ Proxy, Hayato Wing, Twin Vaults, Kernel
+  Lattice, Root Mainframe) with looping difficulty, multi-HP Armor/Reactor ICE,
+  explosive 3×3 chain-detonating **Logic-Bombs** (`[!X!]`), **Encrypted Vaults**
+  (`[#◆#]`), **6 Exploit Capsules** (`[FRK]` Multi-Ball Fork Bomb, `[EXP]`
+  Buffer Expand, `[LSR]` Twin Lasers, `[PIN]` Magnet Catch, `[$SU]` Sudo Pierce,
+  `[SLW]` Clock Throttle), Overclock Root Surge combos, live ICE Integrity &
+  Breach Log telemetry, and **stage-checkpoint continuation** (continuing from
+  the node you lost on or jumping straight to any unlocked node). Controls:
+  **`←`/`→`** or **`A`/`D`** (or pointer drag / gamepad) to move,
+  **`Space`/`Enter`** (or tap) to launch / release catch / fire lasers, **`P`**
+  to pause, **`R`** to reset to Stage 01, **`M`** to mute synth SFX, and
+  **`Esc`** to pause / return to the library.
 - **Pong** (`web:pong`): Cyberdeck ASCII paddle duel supporting **1P vs CPU**
   (Easy / Medium / Hard) and **2P Local** modes, configurable winning score
   (`5` / `7` / `11` / `15`), paddle spin/english, escalating Rally Heat (`◉ → ◎ → ◈ → ✦`),

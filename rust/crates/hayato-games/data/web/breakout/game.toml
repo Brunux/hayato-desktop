@@ -1,6 +1,6 @@
 id = "breakout"
 title = "Breakout"
 author = "Hayato"
-description = "Cyberdeck ASCII brick-breaker with 5 handcrafted stages, armored cores, combo multipliers, and crisp Phaser 3 terminal art."
+description = "Cyberdeck Hacker ICE-Breach Breakout with multi-ball fork bombs, twin lasers, magnet catch, sudo pierce, explosive 3x3 Logic-Bombs, Encrypted Vaults, live breach telemetry, and stage-checkpoint continuation."
 entry = "index.html"
 art = "art.svg"

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 640" width="480" height="640" role="img" aria-label="Breakout">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 640" width="480" height="640" role="img" aria-label="Breakout v2 — ICE-Breach">
   <defs>
     <pattern id="dotgrid" width="20" height="20" patternUnits="userSpaceOnUse">
       <circle cx="10" cy="10" r="1.1" fill="#292e42"/>
@@ -23,158 +23,278 @@
 
   <!-- Top Telemetry Header Bar -->
   <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="600">
-    <text x="42" y="47" fill="#565f89">[ HAYATO // ARCADE-01 ]</text>
-    <text x="438" y="47" text-anchor="end" fill="#7dcfff">60FPS · ASCII</text>
+    <text x="42" y="47" fill="#565f89">[ HAYATO // ARCADE-01 // <tspan fill="#7dcfff">v2</tspan> ]</text>
+    <text x="438" y="47" text-anchor="end" fill="#7dcfff">ICE-BREACH · ASCII</text>
   </g>
   <line x1="36" y1="58" x2="444" y2="58" stroke="#3b4261" stroke-width="1"/>
 
   <!-- Bold Terminal Title Block -->
   <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" text-anchor="middle">
-    <text x="242" y="114" font-size="44" font-weight="800" letter-spacing="6" fill="#7dcfff" opacity="0.28">BREAKOUT</text>
-    <text x="240" y="112" font-size="44" font-weight="800" letter-spacing="6" fill="#c0caf5">BREAKOUT</text>
-    <text x="240" y="136" font-size="12" font-weight="700" letter-spacing="2" fill="#7aa2f7">═══════════ ◆ ═══════════</text>
+    <text x="242" y="110" font-size="44" font-weight="800" letter-spacing="6" fill="#7dcfff" opacity="0.28">BREAKOUT</text>
+    <text x="240" y="108" font-size="44" font-weight="800" letter-spacing="6" fill="#c0caf5">BREAKOUT</text>
+    <text x="240" y="132" font-size="11.5" font-weight="700" letter-spacing="2" fill="#7aa2f7">═══════ <tspan fill="#7dcfff">◆ ICE-BREACH ◆</tspan> ═══════</text>
+  </g>
+
+  <!-- Side Gutter Hex Offsets -->
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="7.5" font-weight="600" fill="#565f89" opacity="0.48" text-anchor="middle">
+    <text x="32" y="210">00</text>
+    <text x="32" y="280">40</text>
+    <text x="32" y="350">80</text>
+    <text x="32" y="420">C0</text>
+    <text x="32" y="490">F0</text>
+    <text x="448" y="210">0F</text>
+    <text x="448" y="280">4F</text>
+    <text x="448" y="350">8F</text>
+    <text x="448" y="420">CF</text>
+    <text x="448" y="490">FF</text>
   </g>
 
   <!-- Inner Arcade Arena Bezel -->
-  <rect x="38" y="156" width="404" height="414" rx="4" fill="#161722" stroke="#3b4261" stroke-width="1.5"/>
-  <!-- Side Wall Telemetry Ticks -->
-  <g stroke="#7aa2f7" stroke-width="1.5" opacity="0.45">
-    <line x1="38" y1="220" x2="46" y2="220"/>
-    <line x1="38" y1="290" x2="46" y2="290"/>
-    <line x1="38" y1="360" x2="46" y2="360"/>
-    <line x1="38" y1="430" x2="46" y2="430"/>
-    <line x1="38" y1="500" x2="46" y2="500"/>
-    <line x1="434" y1="220" x2="442" y2="220"/>
-    <line x1="434" y1="290" x2="442" y2="290"/>
-    <line x1="434" y1="360" x2="442" y2="360"/>
-    <line x1="434" y1="430" x2="442" y2="430"/>
-    <line x1="434" y1="500" x2="442" y2="500"/>
+  <rect x="40" y="148" width="400" height="428" rx="4" fill="#161722" stroke="#3b4261" stroke-width="1.5"/>
+
+  <!-- Subtle Inner PCB Vertical Bus Traces -->
+  <g stroke="#292e42" stroke-width="1" opacity="0.55">
+    <line x1="112" y1="170" x2="112" y2="544"/>
+    <line x1="368" y1="170" x2="368" y2="544"/>
   </g>
 
-  <!-- ASCII BRICK WALL (5 Rows x 5 Cols) -->
+  <!-- Arena Top Live Telemetry Strip -->
+  <rect x="41" y="149" width="398" height="20" rx="3" fill="#1f2335"/>
+  <line x1="40" y1="169" x2="440" y2="169" stroke="#3b4261" stroke-width="1"/>
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="9.5" font-weight="700">
+    <text x="50" y="162" fill="#7aa2f7">ICE [██████░░░░] 58%</text>
+    <text x="430" y="162" text-anchor="end" fill="#f7768e">&gt; EMP DETONATION [3x3]</text>
+  </g>
+
+  <!-- Side Wall Telemetry Ticks -->
+  <g stroke="#7aa2f7" stroke-width="1.5" opacity="0.45">
+    <line x1="40" y1="210" x2="47" y2="210"/>
+    <line x1="40" y1="280" x2="47" y2="280"/>
+    <line x1="40" y1="350" x2="47" y2="350"/>
+    <line x1="40" y1="420" x2="47" y2="420"/>
+    <line x1="40" y1="490" x2="47" y2="490"/>
+    <line x1="433" y1="210" x2="440" y2="210"/>
+    <line x1="433" y1="280" x2="440" y2="280"/>
+    <line x1="433" y1="350" x2="440" y2="350"/>
+    <line x1="433" y1="420" x2="440" y2="420"/>
+    <line x1="433" y1="490" x2="440" y2="490"/>
+  </g>
+
+  <!-- ASCII ICE BRICK WALL -->
   <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="13" font-weight="700" text-anchor="middle">
-    <!-- Row 1: REACTOR -->
+    <!-- Row 1: REACTOR + Center Encrypted Vault [#◆#] -->
     <g>
-      <rect x="57"  y="176" width="70" height="26" fill="#3a2230" stroke="#f7768e" stroke-width="2"/>
-      <text x="92"  y="194" fill="#f7768e">█▓◉▓█</text>
-      <rect x="131" y="176" width="70" height="26" fill="#3a2230" stroke="#f7768e" stroke-width="2"/>
-      <text x="166" y="194" fill="#f7768e">█▓◉▓█</text>
-      <rect x="205" y="176" width="70" height="26" fill="#3a2230" stroke="#f7768e" stroke-width="2"/>
-      <text x="240" y="194" fill="#f7768e">█▓◉▓█</text>
-      <rect x="279" y="176" width="70" height="26" fill="#3a2230" stroke="#f7768e" stroke-width="2"/>
-      <text x="314" y="194" fill="#f7768e">█▓◉▓█</text>
-      <rect x="353" y="176" width="70" height="26" fill="#3a2230" stroke="#f7768e" stroke-width="2"/>
-      <text x="388" y="194" fill="#f7768e">█▓◉▓█</text>
+      <rect x="57"  y="180" width="70" height="26" fill="#3a2230" stroke="#f7768e" stroke-width="2"/>
+      <text x="92"  y="198" fill="#f7768e">█▓◉▓█</text>
+
+      <rect x="131" y="180" width="70" height="26" fill="#3a2230" stroke="#f7768e" stroke-width="2"/>
+      <text x="166" y="198" fill="#f7768e">█▓◉▓█</text>
+
+      <rect x="205" y="180" width="70" height="26" rx="2" fill="#1e323c" stroke="#7dcfff" stroke-width="1.8"/>
+      <rect x="208" y="183" width="64" height="20" fill="none" stroke="#9ece6a" stroke-width="1"/>
+      <text x="240" y="198" fill="#c0caf5"><tspan fill="#7dcfff">[</tspan><tspan fill="#9ece6a">#</tspan>◆<tspan fill="#9ece6a">#</tspan><tspan fill="#7dcfff">]</tspan></text>
+
+      <rect x="279" y="180" width="70" height="26" fill="#3a2230" stroke="#f7768e" stroke-width="2"/>
+      <text x="314" y="198" fill="#f7768e">█▓◉▓█</text>
+
+      <rect x="353" y="180" width="70" height="26" fill="#3a2230" stroke="#f7768e" stroke-width="2"/>
+      <text x="388" y="198" fill="#f7768e">█▓◉▓█</text>
     </g>
 
-    <!-- Row 2: ARMOR with Col 4 Cracked -->
+    <!-- Row 2: ARMOR + Detonating Logic-Bomb [!X!] -->
     <g>
-      <rect x="57"  y="208" width="70" height="26" fill="#342d26" stroke="#e0af68" stroke-width="1.5"/>
-      <rect x="60"  y="211" width="64" height="20" fill="none" stroke="#e0af68" stroke-width="0.9" opacity="0.7"/>
-      <text x="92"  y="226" fill="#e0af68">▓███▓</text>
+      <rect x="57"  y="212" width="70" height="26" fill="#342d26" stroke="#e0af68" stroke-width="1.5"/>
+      <rect x="60"  y="215" width="64" height="20" fill="none" stroke="#e0af68" stroke-width="0.9" opacity="0.7"/>
+      <text x="92"  y="230" fill="#e0af68">▓███▓</text>
 
-      <rect x="131" y="208" width="70" height="26" fill="#342d26" stroke="#e0af68" stroke-width="1.5"/>
-      <rect x="134" y="211" width="64" height="20" fill="none" stroke="#e0af68" stroke-width="0.9" opacity="0.7"/>
-      <text x="166" y="226" fill="#e0af68">▓███▓</text>
+      <rect x="131" y="212" width="70" height="26" fill="#342d26" stroke="#e0af68" stroke-width="1.5"/>
+      <rect x="134" y="215" width="64" height="20" fill="none" stroke="#e0af68" stroke-width="0.9" opacity="0.7"/>
+      <text x="166" y="230" fill="#e0af68">▓███▓</text>
 
-      <rect x="205" y="208" width="70" height="26" fill="#342d26" stroke="#e0af68" stroke-width="1.5"/>
-      <rect x="208" y="211" width="64" height="20" fill="none" stroke="#e0af68" stroke-width="0.9" opacity="0.7"/>
-      <text x="240" y="226" fill="#e0af68">▓███▓</text>
+      <rect x="205" y="212" width="70" height="26" fill="#2c2623" stroke="#e0af68" stroke-width="1.5" stroke-dasharray="6 4"/>
+      <text x="240" y="230" fill="#e0af68">░/\/░</text>
 
-      <rect x="279" y="208" width="70" height="26" fill="#2c2623" stroke="#e0af68" stroke-width="1.5" stroke-dasharray="7 4"/>
-      <text x="314" y="226" fill="#e0af68">░╲/╲░</text>
+      <rect x="279" y="212" width="70" height="26" fill="#46222e" stroke="#f7768e" stroke-width="2"/>
+      <polygon points="280,213 289,213 280,222" fill="#e0af68" opacity="0.85"/>
+      <polygon points="348,213 339,213 348,222" fill="#e0af68" opacity="0.85"/>
+      <polygon points="280,237 289,237 280,228" fill="#e0af68" opacity="0.85"/>
+      <polygon points="348,237 339,237 348,228" fill="#e0af68" opacity="0.85"/>
+      <text x="314" y="230" fill="#c0caf5"><tspan fill="#e0af68">[</tspan><tspan fill="#f7768e">!</tspan>X<tspan fill="#f7768e">!</tspan><tspan fill="#e0af68">]</tspan></text>
 
-      <rect x="353" y="208" width="70" height="26" fill="#342d26" stroke="#e0af68" stroke-width="1.5"/>
-      <rect x="356" y="211" width="64" height="20" fill="none" stroke="#e0af68" stroke-width="0.9" opacity="0.7"/>
-      <text x="388" y="226" fill="#e0af68">▓███▓</text>
+      <rect x="353" y="212" width="70" height="26" fill="#2c2623" stroke="#e0af68" stroke-width="1.5" stroke-dasharray="6 4"/>
+      <text x="388" y="230" fill="#e0af68">░/\/░</text>
     </g>
 
-    <!-- Row 3: FLUX -->
+    <!-- Row 3: Vault [═◉═] + FLUX -->
     <g>
-      <rect x="57"  y="240" width="70" height="26" fill="#1f3141" stroke="#7dcfff" stroke-width="1.5"/>
-      <text x="92"  y="258" fill="#7dcfff">◀═◉═▶</text>
-      <rect x="131" y="240" width="70" height="26" fill="#1f3141" stroke="#7dcfff" stroke-width="1.5"/>
-      <text x="166" y="258" fill="#7dcfff">◀═◉═▶</text>
-      <rect x="205" y="240" width="70" height="26" fill="#1f3141" stroke="#7dcfff" stroke-width="1.5"/>
-      <text x="240" y="258" fill="#7dcfff">◀═◉═▶</text>
-      <rect x="353" y="240" width="70" height="26" fill="#1f3141" stroke="#7dcfff" stroke-width="1.5"/>
-      <text x="388" y="258" fill="#7dcfff">◀═◉═▶</text>
+      <rect x="57"  y="244" width="70" height="26" rx="2" fill="#20322e" stroke="#9ece6a" stroke-width="1.8"/>
+      <rect x="60"  y="247" width="64" height="20" fill="none" stroke="#7dcfff" stroke-width="1"/>
+      <text x="92"  y="262" fill="#c0caf5"><tspan fill="#9ece6a">[</tspan><tspan fill="#7dcfff">═</tspan>◉<tspan fill="#7dcfff">═</tspan><tspan fill="#9ece6a">]</tspan></text>
+
+      <rect x="131" y="244" width="70" height="26" fill="#1f3141" stroke="#7dcfff" stroke-width="1.5"/>
+      <text x="166" y="262" fill="#7dcfff">◀═◉═▶</text>
+
+      <rect x="205" y="244" width="70" height="26" fill="#1f3141" stroke="#7dcfff" stroke-width="1.5"/>
+      <text x="240" y="262" fill="#7dcfff">◀═◉═▶</text>
+
+      <rect x="353" y="244" width="70" height="26" fill="#1f3141" stroke="#7dcfff" stroke-width="1.5"/>
+      <text x="388" y="262" fill="#7dcfff">◀═◉═▶</text>
     </g>
 
     <!-- Row 4: PULSE -->
     <g>
-      <rect x="57"  y="272" width="70" height="26" fill="#222a42" stroke="#7aa2f7" stroke-width="1.5"/>
-      <text x="92"  y="290" fill="#7aa2f7">▒═◆═▒</text>
-      <rect x="131" y="272" width="70" height="26" fill="#222a42" stroke="#7aa2f7" stroke-width="1.5"/>
-      <text x="166" y="290" fill="#7aa2f7">▒═◆═▒</text>
-      <rect x="353" y="272" width="70" height="26" fill="#222a42" stroke="#7aa2f7" stroke-width="1.5"/>
-      <text x="388" y="290" fill="#7aa2f7">▒═◆═▒</text>
+      <rect x="57"  y="276" width="70" height="26" fill="#222a42" stroke="#7aa2f7" stroke-width="1.5"/>
+      <text x="92"  y="294" fill="#7aa2f7">▒═◆═▒</text>
+
+      <rect x="131" y="276" width="70" height="26" fill="#222a42" stroke="#7aa2f7" stroke-width="1.5"/>
+      <text x="166" y="294" fill="#7aa2f7">▒═◆═▒</text>
+
+      <rect x="353" y="276" width="70" height="26" fill="#222a42" stroke="#7aa2f7" stroke-width="1.5"/>
+      <text x="388" y="294" fill="#7aa2f7">▒═◆═▒</text>
     </g>
 
     <!-- Row 5: DATA -->
     <g>
-      <rect x="57"  y="304" width="70" height="26" rx="4" fill="#233229" stroke="#9ece6a" stroke-width="1.2"/>
-      <text x="92"  y="322" fill="#9ece6a">░░░░░</text>
-      <rect x="131" y="304" width="70" height="26" rx="4" fill="#233229" stroke="#9ece6a" stroke-width="1.2"/>
-      <text x="166" y="322" fill="#9ece6a">░░░░░</text>
-      <rect x="353" y="304" width="70" height="26" rx="4" fill="#233229" stroke="#9ece6a" stroke-width="1.2"/>
-      <text x="388" y="322" fill="#9ece6a">░░░░░</text>
+      <rect x="57"  y="308" width="70" height="26" rx="4" fill="#233229" stroke="#9ece6a" stroke-width="1.2"/>
+      <text x="92"  y="326" fill="#9ece6a">░░░░░</text>
+
+      <rect x="353" y="308" width="70" height="26" rx="4" fill="#233229" stroke="#9ece6a" stroke-width="1.2"/>
+      <text x="388" y="326" fill="#9ece6a">░░░░░</text>
     </g>
   </g>
 
-  <!-- Impact Burst Sparks & Floating Combo Popup -->
-  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-weight="700" text-anchor="middle">
-    <text x="292" y="252" font-size="14" fill="#e0af68">*</text>
-    <text x="336" y="248" font-size="14" fill="#7dcfff">+</text>
-    <text x="322" y="266" font-size="13" fill="#e0af68">×</text>
-    <text x="298" y="274" font-size="12" fill="#7dcfff">░</text>
-    <text x="342" y="270" font-size="11" fill="#c0caf5">▪</text>
-    <text x="304" y="294" font-size="13" fill="#e0af68">+250 ×3</text>
-  </g>
-
-  <!-- Dotted Trajectory Rebound Arc -->
-  <path d="M 244 494 L 312 246 L 164 396" fill="none" stroke="#7dcfff" stroke-width="1.5" stroke-dasharray="4 6" opacity="0.42"/>
-
-  <!-- Fading ASCII Ball Comet Trail -->
-  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-weight="700" text-anchor="middle">
-    <text x="252" y="312" font-size="13" fill="#565f89" opacity="0.35">.</text>
-    <text x="234" y="330" font-size="14" fill="#7aa2f7" opacity="0.48">·</text>
-    <text x="214" y="350" font-size="14" fill="#7aa2f7" opacity="0.64">:</text>
-    <text x="192" y="372" font-size="15" fill="#7dcfff" opacity="0.80">○</text>
-  </g>
-
-  <!-- Glowing Ball Core -->
+  <!-- EMP Logic-Bomb Shockwave -->
   <g>
-    <circle cx="164" cy="396" r="22" fill="#7dcfff" opacity="0.10"/>
-    <circle cx="164" cy="396" r="13" fill="#7dcfff" opacity="0.22"/>
-    <text x="164" y="403" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="22" font-weight="800" fill="#c0caf5">◉</text>
+    <circle cx="314" cy="225" r="46" fill="none" stroke="#f7768e" stroke-width="8" opacity="0.14"/>
+    <polygon points="274,173 354,173 370,189 370,261 354,277 274,277 258,261 258,189" fill="none" stroke="#f7768e" stroke-width="1.8" stroke-dasharray="9 5" opacity="0.88"/>
+    <rect x="272" y="183" width="84" height="84" fill="none" stroke="#e0af68" stroke-width="1.1" opacity="0.65"/>
+    <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-weight="800" text-anchor="middle">
+      <text x="270" y="186" font-size="13" fill="#c0caf5">┏━</text>
+      <text x="358" y="186" font-size="13" fill="#c0caf5">━┓</text>
+      <text x="270" y="274" font-size="13" fill="#c0caf5">┗━</text>
+      <text x="358" y="274" font-size="13" fill="#c0caf5">━┛</text>
+      <text x="314" y="176" font-size="12" fill="#e0af68">◆</text>
+      <text x="314" y="284" font-size="12" fill="#e0af68">◆</text>
+      <text x="256" y="229" font-size="12" fill="#e0af68">◆</text>
+      <text x="372" y="229" font-size="12" fill="#e0af68">◆</text>
+      <text x="284" y="264" font-size="12" fill="#f7768e">×</text>
+      <text x="344" y="264" font-size="12" fill="#f7768e">×</text>
+      <text x="314" y="298" font-size="12" fill="#e0af68">EMP +450 ×4!</text>
+    </g>
   </g>
 
-  <!-- Cyberdeck Segmented ASCII Paddle -->
+  <!-- Falling Exploit Capsule 1: [FRK] -->
   <g>
-    <rect x="174" y="502" width="132" height="24" rx="4" fill="#7dcfff" opacity="0.12"/>
-    <rect x="180" y="505" width="120" height="20" rx="2" fill="#24283b" stroke="#3b4261" stroke-width="1.2"/>
-    <line x1="181" y1="506" x2="299" y2="506" stroke="#7aa2f7" stroke-width="2"/>
+    <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="10" fill="#7dcfff" text-anchor="middle" opacity="0.55">
+      <text x="122" y="346">·</text>
+      <text x="122" y="356">:</text>
+    </g>
+    <polygon points="102,360 142,360 146,364 146,376 142,380 102,380 98,376 98,364" fill="#1c3040" stroke="#7dcfff" stroke-width="1.8"/>
+    <rect x="100" y="366" width="2" height="8" fill="#c0caf5" opacity="0.8"/>
+    <rect x="142" y="366" width="2" height="8" fill="#c0caf5" opacity="0.8"/>
+    <text x="122" y="374" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="800" fill="#c0caf5"><tspan fill="#7dcfff">[</tspan>FRK<tspan fill="#7dcfff">]</tspan></text>
+  </g>
+
+  <!-- Falling Exploit Capsule 2: [LSR] -->
+  <g>
+    <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="10" fill="#f7768e" text-anchor="middle" opacity="0.55">
+      <text x="348" y="382">·</text>
+      <text x="348" y="392">:</text>
+    </g>
+    <polygon points="328,396 368,396 372,400 372,412 368,416 328,416 324,412 324,400" fill="#3a1f2c" stroke="#f7768e" stroke-width="1.8"/>
+    <rect x="326" y="402" width="2" height="8" fill="#c0caf5" opacity="0.8"/>
+    <rect x="368" y="402" width="2" height="8" fill="#c0caf5" opacity="0.8"/>
+    <text x="348" y="410" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="800" fill="#c0caf5"><tspan fill="#f7768e">[</tspan>LSR<tspan fill="#f7768e">]</tspan></text>
+  </g>
+
+  <!-- Twin Upward Crimson Laser Bolts -->
+  <g>
+    <rect x="191" y="314" width="6" height="18" rx="2" fill="#f7768e" opacity="0.30"/>
+    <line x1="194" y1="318" x2="194" y2="331" stroke="#f7768e" stroke-width="2"/>
+    <line x1="194" y1="318" x2="194" y2="328" stroke="#c0caf5" stroke-width="1"/>
+    <text x="194" y="319" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="9" font-weight="800" fill="#c0caf5">▲</text>
+    <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="700" text-anchor="middle">
+      <text x="184" y="310" fill="#f7768e">*</text>
+      <text x="204" y="309" fill="#e0af68">+</text>
+    </g>
+
+    <rect x="283" y="410" width="6" height="18" rx="2" fill="#f7768e" opacity="0.30"/>
+    <line x1="286" y1="414" x2="286" y2="427" stroke="#f7768e" stroke-width="2"/>
+    <line x1="286" y1="414" x2="286" y2="424" stroke="#c0caf5" stroke-width="1"/>
+    <text x="286" y="415" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="9" font-weight="800" fill="#c0caf5">▲</text>
+
+    <line x1="194" y1="336" x2="194" y2="496" stroke="#f7768e" stroke-width="1" stroke-dasharray="3 7" opacity="0.28"/>
+    <line x1="286" y1="432" x2="286" y2="496" stroke="#f7768e" stroke-width="1" stroke-dasharray="3 7" opacity="0.28"/>
+  </g>
+
+  <!-- Ball 1: Primary Cyan Ball + Trail -->
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-weight="700" text-anchor="middle">
+    <text x="218" y="362" font-size="12" fill="#565f89" opacity="0.35">.</text>
+    <text x="202" y="378" font-size="13" fill="#7aa2f7" opacity="0.50">·</text>
+    <text x="184" y="396" font-size="14" fill="#7aa2f7" opacity="0.68">:</text>
+    <text x="166" y="414" font-size="15" fill="#7dcfff" opacity="0.82">○</text>
+  </g>
+  <g>
+    <circle cx="146" cy="434" r="19" fill="#7dcfff" opacity="0.10"/>
+    <circle cx="146" cy="434" r="11" fill="#7dcfff" opacity="0.24"/>
+    <text x="146" y="440" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="20" font-weight="800" fill="#c0caf5">◉</text>
+  </g>
+
+  <!-- Ball 2: Blazing Sudo Pierce Root Ball -->
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-weight="700" text-anchor="middle">
+    <text x="234" y="416" font-size="12" fill="#f7768e" opacity="0.40">·</text>
+    <text x="246" y="394" font-size="13" fill="#f7768e" opacity="0.60">:</text>
+    <text x="256" y="372" font-size="14" fill="#e0af68" opacity="0.82">○</text>
+  </g>
+  <g>
+    <polygon points="266,331 280,345 266,359 252,345" fill="#e0af68" opacity="0.24"/>
+    <polygon points="266,331 280,345 266,359 252,345" fill="none" stroke="#e0af68" stroke-width="1.8"/>
+    <polygon points="266,335 276,345 266,355 256,345" fill="none" stroke="#f7768e" stroke-width="1.2"/>
+    <text x="266" y="351" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="17" font-weight="800" fill="#c0caf5">◆</text>
+  </g>
+
+  <!-- Laser-Armed Cyberdeck Segmented ASCII Paddle -->
+  <g>
+    <rect x="174" y="502" width="132" height="24" rx="4" fill="#f7768e" opacity="0.11"/>
+    <rect x="189" y="499" width="10" height="5" fill="#292e42" stroke="#f7768e" stroke-width="1"/>
+    <rect x="281" y="499" width="10" height="5" fill="#292e42" stroke="#f7768e" stroke-width="1"/>
+    <text x="194" y="502" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="800" fill="#f7768e">▲</text>
+    <text x="286" y="502" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="800" fill="#f7768e">▲</text>
+    <text x="194" y="493" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="8" font-weight="800" fill="#e0af68">·*·</text>
+    <text x="286" y="493" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="8" font-weight="800" fill="#e0af68">·*·</text>
+    <rect x="180" y="504" width="120" height="20" rx="2" fill="#282438" stroke="#3b4261" stroke-width="1.2"/>
+    <line x1="181" y1="505" x2="204" y2="505" stroke="#f7768e" stroke-width="2"/>
+    <line x1="205" y1="505" x2="275" y2="505" stroke="#7aa2f7" stroke-width="2"/>
+    <line x1="276" y1="505" x2="299" y2="505" stroke="#f7768e" stroke-width="2"/>
     <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="14" font-weight="800" text-anchor="middle">
-      <text x="190" y="520" fill="#7dcfff">◀</text>
-      <text x="206" y="520" fill="#7aa2f7">══</text>
-      <text x="223" y="520" fill="#c0caf5">[</text>
-      <text x="231" y="520" fill="#7aa2f7">═</text>
-      <text x="240" y="520" fill="#e0af68">◆</text>
-      <text x="249" y="520" fill="#7aa2f7">═</text>
-      <text x="257" y="520" fill="#c0caf5">]</text>
-      <text x="274" y="520" fill="#7aa2f7">══</text>
-      <text x="290" y="520" fill="#7dcfff">▶</text>
+      <text x="190" y="519" fill="#7dcfff">◀</text>
+      <text x="206" y="519" fill="#7aa2f7">══</text>
+      <text x="223" y="519" fill="#c0caf5">[</text>
+      <text x="231" y="519" fill="#7aa2f7">═</text>
+      <text x="240" y="519" fill="#f7768e">◉</text>
+      <text x="249" y="519" fill="#7aa2f7">═</text>
+      <text x="257" y="519" fill="#c0caf5">]</text>
+      <text x="274" y="519" fill="#7aa2f7">══</text>
+      <text x="290" y="519" fill="#7dcfff">▶</text>
     </g>
   </g>
 
   <!-- Danger Zone Floor Vector -->
-  <text x="240" y="556" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="12" font-weight="700" fill="#f7768e" opacity="0.58">╌ ╌ ╌ ╌ ╌ [ LOSS VECTOR ] ╌ ╌ ╌ ╌ ╌</text>
+  <text x="240" y="546" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="10.5" font-weight="700" fill="#f7768e" opacity="0.58">╌ ╌ ╌ ╌ [ LOSS VECTOR // 0xDEAD ] ╌ ╌ ╌ ╌</text>
+
+  <!-- Arena Bottom Active Exploit Chips Tray -->
+  <rect x="41" y="555" width="398" height="20" rx="3" fill="#1f2335"/>
+  <line x1="40" y1="555" x2="440" y2="555" stroke="#3b4261" stroke-width="1"/>
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="9.5" font-weight="700">
+    <text x="50"  y="568" fill="#f7768e">[LSR 09s ▓▓▓░]</text>
+    <text x="154" y="568" fill="#e0af68">[$SU 06s ▓▓░░]</text>
+    <text x="430" y="568" text-anchor="end" fill="#7dcfff">THREADS: 02</text>
+  </g>
 
   <!-- Bottom Card Telemetry Footer -->
   <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="600">
-    <text x="42"  y="598" fill="#565f89">STAGE 01–05</text>
-    <text x="240" y="598" text-anchor="middle" fill="#a9b1d6">KEYS · MOUSE · PAD</text>
-    <text x="438" y="598" text-anchor="end" fill="#9ece6a">◉ ◉ ◉</text>
+    <text x="42"  y="601" fill="#565f89">STAGE 01–05</text>
+    <text x="240" y="601" text-anchor="middle" fill="#a9b1d6">EXPLOITS · EMP · LASER</text>
+    <text x="438" y="601" text-anchor="end" fill="#9ece6a">◉ ◉ ◉</text>
   </g>
 </svg>
