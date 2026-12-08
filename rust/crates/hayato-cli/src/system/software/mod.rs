@@ -2114,6 +2114,7 @@ impl SoftwareScreen {
         }
         let x = inner.x + 1;
         let w = inner.width.saturating_sub(2);
+        let max_y = inner.bottom();
         let mut y = inner.y;
         let accent = Style::default()
             .fg(design.color(ColorRole::Accent))
@@ -2129,26 +2130,65 @@ impl SoftwareScreen {
                 let intent = &self.catalog.intents[*idx];
                 put_trunc(buf, x, y, &intent.title.to_uppercase(), w, accent);
                 y += 1;
-                put_trunc(buf, x, y, &intent.blurb, w, body);
-                y += 2;
-                for (_, app) in self.catalog.apps_for_intent(*idx) {
-                    if y >= inner.bottom().saturating_sub(2) {
+                y = put_wrapped(buf, x, y, max_y, &intent.blurb, w, body);
+                y += 1;
+                let apps = self.catalog.apps_for_intent(*idx);
+                let total_apps = apps.len();
+                let mut shown = 0usize;
+                for (_, app) in apps {
+                    let remaining = total_apps - shown;
+                    // Reserve the final row for a "+N more…" hint if there are more apps left.
+                    let reserve = u16::from(remaining > 1);
+                    if y + 1 >= max_y.saturating_sub(reserve) {
                         break;
                     }
                     let is_inst = self.is_catalog_installed(app);
                     let mark = if is_inst { "\u{25cf}" } else { "\u{25cb}" };
                     let mst = if is_inst { ok } else { dim };
                     put(buf, x, y, mark, 1, mst);
-                    put_trunc(buf, x + 2, y, &app.name, 20, body);
                     let tag_str = if app.is_script_app() {
                         "script"
                     } else {
                         app.weight.short()
                     };
-                    put_trunc(buf, x + 23, y, tag_str, w.saturating_sub(23), dim);
+                    let tag_w = tag_str.chars().count() as u16;
+                    let name_max = w.saturating_sub(tag_w + 4).max(16);
+                    put_trunc(buf, x + 2, y, &app.name, name_max, body);
+                    let name_used = (app.name.chars().count() as u16).min(name_max);
+                    let tag_col = (name_used + 2).max(21);
+                    if tag_col + tag_w <= w {
+                        put_trunc(
+                            buf,
+                            x + 2 + tag_col,
+                            y,
+                            tag_str,
+                            w.saturating_sub(2 + tag_col),
+                            dim,
+                        );
+                    }
                     y += 1;
-                    put_trunc(buf, x + 2, y, &app.summary, w.saturating_sub(2), dim);
-                    y += 1;
+                    let sum_limit = (y + 3).min(max_y.saturating_sub(reserve));
+                    y = put_wrapped(
+                        buf,
+                        x + 2,
+                        y,
+                        sum_limit,
+                        &app.summary,
+                        w.saturating_sub(2),
+                        dim,
+                    );
+                    shown += 1;
+                }
+                if shown < total_apps && y < max_y {
+                    let more = total_apps - shown;
+                    put_trunc(
+                        buf,
+                        x,
+                        y,
+                        &format!("+{more} more · Enter to browse all {total_apps}"),
+                        w,
+                        dim,
+                    );
                 }
             }
             Some(RowTag::App(app_ref)) => {
@@ -2156,11 +2196,26 @@ impl SoftwareScreen {
                 let name = app_ref.display_name(&self.catalog);
                 put_trunc(buf, x, y, name, w, accent);
                 y += 2;
-                if let Some(m) = self.meta.get(pkg) {
-                    put_trunc(
+                if let AppRef::Catalog(i) = app_ref
+                    && self.catalog.apps[*i].is_script_app()
+                {
+                    let bin = self.catalog.apps[*i].bin_name();
+                    y = put_wrapped(
                         buf,
                         x,
                         y,
+                        max_y,
+                        &format!("~/.local/bin/{bin} · zero-root script installer"),
+                        w,
+                        dim,
+                    );
+                    y += 1;
+                } else if let Some(m) = self.meta.get(pkg) {
+                    y = put_wrapped(
+                        buf,
+                        x,
+                        y,
+                        max_y,
                         &format!(
                             "Version {} · Download {}",
                             m.candidate,
@@ -2169,11 +2224,11 @@ impl SoftwareScreen {
                         w,
                         dim,
                     );
-                    y += 1;
-                    put_trunc(
+                    y = put_wrapped(
                         buf,
                         x,
                         y,
+                        max_y,
                         &format!(
                             "On disk {} · {}",
                             format_kb(m.installed_kb),
@@ -2182,45 +2237,57 @@ impl SoftwareScreen {
                         w,
                         dim,
                     );
-                    y += 2;
+                    y += 1;
                 }
                 let pitch = match app_ref {
                     AppRef::Catalog(i) => self.catalog.apps[*i].summary.as_str(),
                     AppRef::Debian { summary, .. } => summary.as_str(),
                 };
-                put_trunc(buf, x, y, pitch, w, body);
-                y += 2;
-                put_trunc(buf, x, y, "Enter for details, sizes & permissions.", w, dim);
+                y = put_wrapped(buf, x, y, max_y.saturating_sub(2), pitch, w, body);
+                y += 1;
+                if y < max_y {
+                    put_wrapped(
+                        buf,
+                        x,
+                        y,
+                        max_y,
+                        "Enter for details, sizes & permissions.",
+                        w,
+                        dim,
+                    );
+                }
             }
             Some(RowTag::UpdatePkg(i)) => {
                 let u = &self.updates[*i];
                 put_trunc(buf, x, y, &u.package, w, accent);
                 y += 2;
-                put_trunc(
+                y = put_wrapped(
                     buf,
                     x,
                     y,
+                    max_y,
                     &format!("{} \u{2192} {}", u.old_version, u.new_version),
                     w,
                     body,
                 );
+                y = put_wrapped(buf, x, y, max_y, &format!("Suite: {}", u.suite), w, dim);
                 y += 1;
-                put_trunc(buf, x, y, &format!("Suite: {}", u.suite), w, dim);
-                y += 2;
                 if u.held_for_safety {
-                    put_trunc(
+                    put_wrapped(
                         buf,
                         x,
                         y,
+                        max_y,
                         "Protected kernel/boot package. Upgrade via `hayato update`.",
                         w,
                         Style::default().fg(design.color(ColorRole::Warn)),
                     );
                 } else {
-                    put_trunc(
+                    put_wrapped(
                         buf,
                         x,
                         y,
+                        max_y,
                         "Press [u] to update or [U] to update all safe.",
                         w,
                         dim,
@@ -2230,19 +2297,21 @@ impl SoftwareScreen {
             _ => {
                 put_trunc(buf, x, y, "HAYATO SOFTWARE", w, accent);
                 y += 2;
-                put_trunc(
+                y = put_wrapped(
                     buf,
                     x,
                     y,
+                    max_y,
                     "Native Debian APT catalog with kernel/boot guard.",
                     w,
                     body,
                 );
                 y += 1;
-                put_trunc(
+                put_wrapped(
                     buf,
                     x,
                     y,
+                    max_y,
                     "All installs use --no-install-recommends after simulation.",
                     w,
                     dim,
@@ -2297,15 +2366,16 @@ impl SoftwareScreen {
             AppRef::Catalog(i) => self.catalog.apps[*i].summary.as_str(),
             AppRef::Debian { summary, .. } => summary.as_str(),
         };
-        put_trunc(
-            buf,
-            bx + 2,
-            y,
-            pitch,
-            inner.right().saturating_sub(bx + 3),
-            body,
-        );
-        y += 2;
+        let detail_max_y = inner.bottom().saturating_sub(3);
+        let inline_w = inner.right().saturating_sub(bx + 3);
+        if (pitch.chars().count() as u16) <= inline_w {
+            put(buf, bx + 2, y, pitch, inline_w, body);
+            y += 2;
+        } else {
+            y += 2;
+            y = put_wrapped(buf, x, y, detail_max_y, pitch, w, body);
+            y += 1;
+        }
 
         // Metadata lines
         if let Some(sa) = script_app {
@@ -2333,19 +2403,20 @@ impl SoftwareScreen {
             y += 2;
             put_trunc(buf, x, y, "ACCESS & TRUST (USER-LOCAL SCRIPT)", w, accent);
             y += 1;
-            put_trunc(
+            y = put_wrapped(
                 buf,
                 x,
                 y,
-                "Downloads the official arm64 GitHub release, verifies SHA-256, and installs to ~/.local/bin.",
+                detail_max_y,
+                "Downloads the official arm64 upstream release, verifies SHA-256 when published, and installs to ~/.local/bin.",
                 w,
                 body,
             );
-            y += 1;
-            put_trunc(
+            put_wrapped(
                 buf,
                 x,
                 y,
+                detail_max_y,
                 "Zero sudo required · Remove deletes ~/.local/bin/<tool> cleanly.",
                 w,
                 dim,
@@ -2461,17 +2532,16 @@ impl SoftwareScreen {
             put_trunc(buf, x, y, &facts_line, w, dim);
             y += 2;
 
-            // Description lines if space allows
+            // Description lines wrapped cleanly while space allows
             if let Some(m) = self.meta.get(pkg) {
                 for para in m.description.iter().take(4) {
-                    if y >= inner.bottom().saturating_sub(3) {
+                    if y >= detail_max_y {
                         break;
                     }
                     if para.is_empty() {
                         continue;
                     }
-                    put_trunc(buf, x, y, para, w, body);
-                    y += 1;
+                    y = put_wrapped(buf, x, y, detail_max_y, para, w, body);
                 }
             }
         }
@@ -3737,4 +3807,119 @@ mod tests {
         assert_eq!(s.key(ctrl_backtab, &design), Outcome::Consumed);
         assert_eq!(s.phase(), Some("packages"));
     }
+
+    #[test]
+    fn preview_wraps_full_descriptions_without_ellipsis_when_space_allows() {
+        let mut s = SoftwareScreen::for_snapshot_discover();
+        let design = Design::solarized();
+        let mut buf = Buffer::empty(Rect::new(0, 0, 152, 41));
+        let mut ctx = BodyCtx {
+            area: Rect::new(0, 0, 152, 41),
+            buf: &mut buf,
+            design: &design,
+        };
+        s.draw(&mut ctx);
+        // Extract right-half preview text (x >= 80).
+        let preview: String = (0..41)
+            .flat_map(|y| (80..152).map(move |x| (x, y)))
+            .map(|(x, y)| buf[(x, y)].symbol())
+            .collect();
+        // Kdenlive, Shotcut, Pitivi & FFmpeg descriptions must wrap across lines instead of `…`.
+        assert!(preview.contains("timeline and"), "{preview}");
+        assert!(preview.contains("effects."), "{preview}");
+        assert!(preview.contains("good on 4 GB"), "{preview}");
+        assert!(preview.contains("RAM."), "{preview}");
+        assert!(preview.contains("audio &"), "{preview}");
+        assert!(preview.contains("video."), "{preview}");
+        assert!(!preview.contains("effe\u{2026}"), "{preview}");
+    }
+}
+
+/// Word-wrap `text` into lines fitting within `max_width` display columns,
+/// hard-breaking only single tokens longer than `max_width`.
+fn wrap_text(text: &str, max_width: u16) -> Vec<String> {
+    let width = max_width as usize;
+    if width == 0 || text.is_empty() {
+        return Vec::new();
+    }
+    let mut lines = Vec::new();
+    let mut current = String::new();
+    let mut cur_w = 0usize;
+    for word in text.split_whitespace() {
+        let word_w = word.chars().count();
+        if cur_w == 0 {
+            if word_w <= width {
+                current.push_str(word);
+                cur_w = word_w;
+            } else {
+                let mut chunk = String::new();
+                let mut chunk_w = 0usize;
+                for ch in word.chars() {
+                    if chunk_w == width {
+                        lines.push(std::mem::take(&mut chunk));
+                        chunk_w = 0;
+                    }
+                    chunk.push(ch);
+                    chunk_w += 1;
+                }
+                current = chunk;
+                cur_w = chunk_w;
+            }
+        } else if cur_w + 1 + word_w <= width {
+            current.push(' ');
+            current.push_str(word);
+            cur_w += 1 + word_w;
+        } else {
+            lines.push(std::mem::take(&mut current));
+            if word_w <= width {
+                current.push_str(word);
+                cur_w = word_w;
+            } else {
+                let mut chunk = String::new();
+                let mut chunk_w = 0usize;
+                for ch in word.chars() {
+                    if chunk_w == width {
+                        lines.push(std::mem::take(&mut chunk));
+                        chunk_w = 0;
+                    }
+                    chunk.push(ch);
+                    chunk_w += 1;
+                }
+                current = chunk;
+                cur_w = chunk_w;
+            }
+        }
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    lines
+}
+
+/// Draw `text` word-wrapped within `width`, stopping before `max_y` (exclusive).
+/// Truncates with `…` only if lines genuinely exceed `max_y`.
+fn put_wrapped(
+    buf: &mut Buffer,
+    x: u16,
+    mut y: u16,
+    max_y: u16,
+    text: &str,
+    width: u16,
+    style: Style,
+) -> u16 {
+    if y >= max_y || width == 0 {
+        return y;
+    }
+    let lines = wrap_text(text, width);
+    let avail = (max_y - y) as usize;
+    for (i, line) in lines.iter().take(avail).enumerate() {
+        if i + 1 == avail && lines.len() > avail {
+            let with_more = format!("{line} \u{2026}");
+            put_trunc(buf, x, y, &with_more, width, style);
+        } else {
+            put(buf, x, y, line, width, style);
+        }
+        y += 1;
+    }
+    y
 }

@@ -7,10 +7,10 @@ Hayato · Software                                                              
 │     Pitivi  medium · Clean GTK video editor built on GStreamer fo…         │ │  Version 26.08.3-1 · Download 4.5 MB                                 │
 │     HandBrake  medium · GUI video transcoder with device presets …         │ │  On disk 20.7 MB · Debian main                                       │
 │     FFmpeg  light · Fast command-line converter, trimmer and muxer…        │ │                                                                      │
-│                                                                             │ │  Full non-linear video editor with multi-track timeline and effect…  │
+│                                                                             │ │  Full non-linear video editor with multi-track timeline and          │
+│                                                                             │ │  effects.                                                            │
 │                                                                             │ │                                                                      │
 │                                                                             │ │  Enter for details, sizes & permissions.                             │
-│                                                                             │ │                                                                      │
 │                                                                             │ │                                                                      │
 │                                                                             │ │                                                                      │
 │                                                                             │ │                                                                      │

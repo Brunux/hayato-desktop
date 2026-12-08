@@ -131,6 +131,9 @@ fn window_args(resolved: &Resolved, exe: &str) -> Vec<String> {
     if let Some((width, height)) = crate::command::initial_size(resolved) {
         args.push(format!("--window-size-pixels={width}x{height}"));
     }
+    // Silence benign compositor-protocol warnings (e.g. xdg-toplevel-icon under SwayFX)
+    // while keeping real foot errors connected to stderr.
+    args.push("--log-level=error".to_string());
     args.push("-e".to_string());
     args.push(exe.to_string());
     args.extend(resolved.words().into_iter().map(str::to_string));
@@ -222,9 +225,10 @@ mod tests {
         assert_eq!(app_id, "hayato-pick");
         assert_eq!(args[0], "--app-id=hayato-pick");
         assert_eq!(args[1], "--window-size-pixels=900x600");
-        assert_eq!(args[2], "-e");
-        assert_eq!(args[3], "/usr/bin/hayato");
-        assert_eq!(&args[4..], &["menu"]);
+        assert_eq!(args[2], "--log-level=error");
+        assert_eq!(args[3], "-e");
+        assert_eq!(args[4], "/usr/bin/hayato");
+        assert_eq!(&args[5..], &["menu"]);
 
         // A symlink that resolves to `menu files` hands over the words, not the
         // name it was called by.
@@ -238,7 +242,7 @@ mod tests {
         let Launch::Spawn { args, .. } = plan(&files, &sway) else {
             panic!("expected a window");
         };
-        assert_eq!(&args[4..], &["menu", "files", "--search"]);
+        assert_eq!(&args[5..], &["menu", "files", "--search"]);
     }
 
     #[test]

@@ -6,19 +6,19 @@ Hayato · Software                                                              
 │     Program in Python  Python 3, Python venv, pipx                6 apps   │ │  Cut timelines, transcode clips and export movies                    │
 │     Office & documents  LibreOffice Writer, LibreOffice Calc, Lib…         │ │                                                                      │
 │     Draw & paint  Krita, GIMP, Inkscape                           4 apps   │ │  ○ Kdenlive             heavy                                        │
-│     Play games  RetroArch, SuperTuxKart, Crispy Doom              7 apps   │ │    Full non-linear video editor with multi-track timeline and effe…  │
-│     Listen & edit audio  Strawberry, Audacity, Audacious          5 apps   │ │  ● Shotcut              medium                                       │
-│     Record & stream  wf-recorder, OBS Studio                      2 apps   │ │    Streamlined video editor with broad format support; good on 4 G…  │
-│     Stay private  KeePassXC, GnuPG, Tor                           3 apps   │ │  ○ Pitivi               medium                                       │
-│     System & disk tools  btop, htop, GParted                 1/4 on disk   │ │    Clean GTK video editor built on GStreamer for quick cuts and ti…  │
-│     Browse & sync  Chromium, Firefox ESR, qBittorrent        1/4 on disk   │ │  ○ HandBrake            medium                                       │
-│     Organize & edit photos  Shotwell, darktable, imv              3 apps   │ │    GUI video transcoder with device presets and batch queue.         │
-│     Build software  Git, C/C++ Build Tools, Neovim                4 apps   │ │  ○ FFmpeg               light                                        │
-│     Offense security  Nmap, ffuf, Gobuster                       15 apps   │ │    Fast command-line converter, trimmer and muxer for audio & vide…  │
-│     Defense security  Lynis, UFW Firewall, Fail2ban              14 apps   │ │                                                                      │
-│     Web programming  Node.js, npm, Bun                           14 apps   │ │                                                                      │
-│     Program in Rust  rustup, rustc, Cargo                        14 apps   │ │                                                                      │
-│     Program in Go  Go, Delve (dlv), golangci-lint                 7 apps   │ │                                                                      │
+│     Play games  RetroArch, SuperTuxKart, Crispy Doom              7 apps   │ │    Full non-linear video editor with multi-track timeline and        │
+│     Listen & edit audio  Strawberry, Audacity, Audacious          5 apps   │ │    effects.                                                          │
+│     Record & stream  wf-recorder, OBS Studio                      2 apps   │ │  ● Shotcut              medium                                       │
+│     Stay private  KeePassXC, GnuPG, Tor                           3 apps   │ │    Streamlined video editor with broad format support; good on 4 GB  │
+│     System & disk tools  btop, htop, GParted                 1/4 on disk   │ │    RAM.                                                              │
+│     Browse & sync  Chromium, Firefox ESR, qBittorrent        1/4 on disk   │ │  ○ Pitivi               medium                                       │
+│     Organize & edit photos  Shotwell, darktable, imv              3 apps   │ │    Clean GTK video editor built on GStreamer for quick cuts and      │
+│     Build software  Git, C/C++ Build Tools, Neovim                4 apps   │ │    titles.                                                           │
+│     Offense security  Nmap, ffuf, Gobuster                       15 apps   │ │  ○ HandBrake            medium                                       │
+│     Defense security  Lynis, UFW Firewall, Fail2ban              14 apps   │ │    GUI video transcoder with device presets and batch queue.         │
+│     Web programming  Node.js, npm, Bun                           14 apps   │ │  ○ FFmpeg               light                                        │
+│     Program in Rust  rustup, rustc, Cargo                        14 apps   │ │    Fast command-line converter, trimmer and muxer for audio &        │
+│     Program in Go  Go, Delve (dlv), golangci-lint                 7 apps   │ │    video.                                                            │
 │     Terminal power tools  tmux, Zellij, Helix (hx)               27 apps   │ │                                                                      │
 │     Containers & Cloud  Podman, podman-compose, Buildah          16 apps   │ │                                                                      │
 │     Databases & APIs  SQLite 3, DB Browser for SQLite, DuckDB    15 apps   │ │                                                                      │

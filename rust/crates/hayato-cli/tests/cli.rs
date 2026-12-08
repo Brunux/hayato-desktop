@@ -258,10 +258,11 @@ fn from_sway_one_window_opens_and_the_parent_returns() {
     let lines: Vec<&str> = recorded.lines().collect();
     assert_eq!(lines[0], "--app-id=hayato-studio", "{recorded}");
     assert_eq!(lines[1], "--window-size-pixels=1140x740", "{recorded}");
-    assert_eq!(lines[2], "-e");
-    assert_eq!(lines[3], bin());
+    assert_eq!(lines[2], "--log-level=error", "{recorded}");
+    assert_eq!(lines[3], "-e");
+    assert_eq!(lines[4], bin());
     // The resolved words, not the name it was called by.
-    assert_eq!(&lines[4..6], &["menu", "files"], "{recorded}");
+    assert_eq!(&lines[5..7], &["menu", "files"], "{recorded}");
     assert!(
         recorded.contains("HAYATO_UI=1"),
         "the child is marked as UI"
