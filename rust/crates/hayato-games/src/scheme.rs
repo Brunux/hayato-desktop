@@ -69,6 +69,13 @@ impl Handler {
         if relative == "theme.css" {
             return self.serve_theme(request);
         }
+        if let Some(shared_rel) = relative.strip_prefix("_shared/") {
+            let shared_root = self.system_dir.join("shared");
+            return match resolve_under(&shared_root, shared_rel) {
+                Some(path) => self.serve(request, &path),
+                None => self.not_found(request),
+            };
+        }
         let relative = if relative.is_empty() {
             entry
         } else {
@@ -240,6 +247,19 @@ mod tests {
         assert!(resolve_under(&root, "levels/../secret").is_none());
         assert!(resolve_under(&root, "").is_none());
         assert!(resolve_under(&root, "missing.html").is_none());
+    }
+
+    #[test]
+    fn shared_assets_resolve_only_inside_system_shared_dir() {
+        let temp = tempfile::tempdir().unwrap();
+        let shared = temp.path().join("shared");
+        fs::create_dir_all(&shared).unwrap();
+        fs::write(shared.join("phaser.min.js"), b"// phaser").unwrap();
+        fs::write(temp.path().join("outside.txt"), b"secret").unwrap();
+
+        assert!(resolve_under(&shared, "phaser.min.js").is_some());
+        assert!(resolve_under(&shared, "../outside.txt").is_none());
+        assert!(resolve_under(&shared, "").is_none());
     }
 
     #[cfg(unix)]

@@ -1,0 +1,6 @@
+id = "breakout"
+title = "Breakout"
+author = "Hayato"
+description = "Cyberdeck ASCII brick-breaker with 5 handcrafted stages, armored cores, combo multipliers, and crisp Phaser 3 terminal art."
+entry = "index.html"
+art = "art.svg"

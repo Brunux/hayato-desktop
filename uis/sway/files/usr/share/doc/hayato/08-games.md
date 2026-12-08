@@ -7,7 +7,8 @@ and navigates the same in its window and fullscreen. It lists two kinds of game:
 - **retro games**: ROM files under `~/Games`, run by RetroArch with one libretro
   core per platform;
 - **Hayato games**: folders of HTML, CSS and JavaScript, played fullscreen in a
-  **GTK + WebKitGTK** host. The sample is **Snake**.
+  **GTK + WebKitGTK** host. Ships built-in Cyberdeck ASCII Phaser 3 arcade games
+  (**Breakout**, plus **Snake**).
 
 It is a **shelf**: a rail of platforms at the top, a card per game down the left
 (the cartridge, the title, the core and the size, the path) and a **hero** on the
@@ -274,6 +275,17 @@ The game pages read the session palette from CSS variables in
 `~/.config/hayato/games.css`, written by `hayato-theme` (surface `games`). A
 theme switch repaints them on the next open. The TUI library uses the same
 palette through the framework's design tokens.
+
+Built-in Hayato Arcade games share an offline **Phaser 3** runtime and Cyberdeck
+ASCII renderer served from `hayato-game://<id>/_shared/` (`/usr/share/hayato/games/shared/`:
+`phaser.min.js`, `hayato-arcade.css`, `hayato-arcade.js`).
+
+- **Breakout** (`web:breakout`): 5 handcrafted ASCII stages (Classic Bars, Hayato
+  Wing, Twin Vaults, Cyber Lattice, Fortress Reactor) with looping difficulty,
+  armored/reactor multi-HP bricks, combo multipliers, and deterministic sub-stepped
+  physics. Controls: **`←`/`→`** or **`A`/`D`** (or pointer drag / gamepad) to move,
+  **`Space`/`Enter`** to launch, **`P`** to pause, **`R`** to restart, **`M`** to
+  mute synth SFX, and **`Esc`** to pause / return to the library.
 
 ## How the pieces fit
 

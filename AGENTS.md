@@ -35,6 +35,11 @@ Rootfs assembly, bootloaders, image creation, and eMMC installers belong in `hay
   - `hayato-games-core`: the game scan, ids and launch rules, with no UI toolkit; shared by the
     Ratatui library and the GTK host.
   - `hayato-games`: the GTK4 + WebKitGTK host that plays one HTML game fullscreen (`hayato-games`).
+    `scheme.rs` maps `hayato-game://<id>/_shared/<file>` to `/usr/share/hayato/games/shared/` via
+    `resolve_under` (strict path jail) so all built-in Phaser 3 ASCII arcade games share one offline
+    `phaser.min.js` + `hayato-arcade.{css,js}` shell (17-theme WCAG contrast lift, DPR-aware
+    cell-by-cell ASCII `CanvasTexture` baking, Web Audio synth, zero-`Alt` keyboard+gamepad input,
+    canonical `Esc`/`P`/`R` lifecycle) and keep pure game rules in `logic.js` tested via `node --test`.
   - `hayato-music-core`: pure-Rust audio engine (`symphonia` + `ffmpeg` Opus fallback + `cpal` ALSA/PipeWire),
     lock-free `rtrb` PCM tap + `realfft` 32-band spectrum & beat detector, `lofty` library scanner, `.lrc`
     lyrics, `zbus` MPRIS2 server (`org.mpris.MediaPlayer2.hayato_cassette`), and Spotify OAuth PKCE/Web API.

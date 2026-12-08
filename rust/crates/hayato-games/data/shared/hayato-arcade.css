@@ -1,0 +1,475 @@
+/* Hayato Arcade Shell — Shared 17-Theme Cyberdeck Stylesheet
+ *
+ * Zero raw hex colors: every surface, border, ink, and badge derives strictly
+ * from the session CSS variables injected via `theme.css` (`hayato-theme`).
+ * Responsive dual-density layout scales cleanly from compact windowed
+ * viewports (640x420) up to fullscreen 1080p/1440p displays.
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  overscroll-behavior: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+.ha-root {
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* ── Top HUD Bar ─────────────────────────────────────────────────────────── */
+.ha-hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 40px;
+  padding: 0 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  flex-shrink: 0;
+}
+
+.ha-hud-left,
+.ha-hud-center,
+.ha-hud-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ha-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 800;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.ha-stage {
+  color: var(--text);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ha-kpi {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.ha-kpi-label {
+  color: var(--dim);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.ha-kpi-short {
+  display: none;
+}
+
+.ha-kpi-val {
+  color: var(--text);
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.ha-kpi[data-tone="accent"] .ha-kpi-val {
+  color: var(--accent);
+}
+
+.ha-kpi[data-tone="warn"] .ha-kpi-val {
+  color: var(--warn);
+}
+
+.ha-kpi[data-tone="ok"] .ha-kpi-val {
+  color: var(--ok);
+}
+
+.ha-kpi[data-tone="danger"] .ha-kpi-val {
+  color: var(--danger);
+}
+
+.ha-lives {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ok);
+  white-space: nowrap;
+}
+
+.ha-lives[data-low="true"] {
+  color: var(--danger);
+}
+
+.ha-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface-alt);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+}
+
+.ha-icon-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.ha-icon-btn[aria-pressed="true"] {
+  color: var(--dim);
+}
+
+/* ── Main Phaser Stage Bezel ─────────────────────────────────────────────── */
+.ha-stage-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+}
+
+.ha-bezel {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+/* Restrained terminal scanlines (zero layout cost, disabled on reduced motion) */
+.ha-bezel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent 0 3px,
+    color-mix(in srgb, var(--border) 6%, transparent) 3px 4px
+  );
+  z-index: 4;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ha-bezel::after {
+    display: none;
+  }
+}
+
+.ha-canvas-mount {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ha-canvas-mount canvas {
+  display: block;
+  outline: none;
+}
+
+/* ── Centered Cyberdeck Modal Overlay ────────────────────────────────────── */
+.ha-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: color-mix(in srgb, var(--bg) 76%, transparent);
+}
+
+.ha-overlay[hidden] {
+  display: none;
+}
+
+.ha-card {
+  width: min(460px, 94%);
+  padding: 20px 24px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--surface) 96%, var(--bg));
+  box-shadow: 0 12px 36px color-mix(in srgb, var(--bg) 60%, transparent);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.ha-card-badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface-alt);
+  color: var(--accent-alt);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.ha-card-ascii {
+  margin: 0;
+  font-size: clamp(11px, 1.5vw, 13px);
+  line-height: 1.18;
+  font-weight: 800;
+  color: var(--accent);
+  white-space: pre;
+  text-align: left;
+}
+
+.ha-card-title {
+  margin: 0;
+  font-size: clamp(20px, 3vw, 26px);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.ha-card-sub {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dim);
+  max-width: 40ch;
+}
+
+.ha-card-stats {
+  width: 100%;
+  max-width: 320px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  padding: 8px 0;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 16px;
+  font-size: 12px;
+  text-align: left;
+}
+
+.ha-stat-k {
+  color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.ha-stat-v {
+  color: var(--text);
+  font-weight: 700;
+  text-align: right;
+}
+
+.ha-stat-v[data-tone="accent"] {
+  color: var(--accent);
+}
+
+.ha-stat-v[data-tone="ok"] {
+  color: var(--ok);
+}
+
+.ha-stat-v[data-tone="warn"] {
+  color: var(--warn);
+}
+
+.ha-card-actions {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.ha-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 6px 14px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.ha-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.ha-btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+}
+
+.ha-btn-primary:hover {
+  background: var(--accent-alt);
+  border-color: var(--accent-alt);
+  color: var(--bg);
+}
+
+.ha-btn kbd {
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-family: inherit;
+  font-size: 10px;
+  background: color-mix(in srgb, var(--bg) 28%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+}
+
+/* ── Footer Keybar ───────────────────────────────────────────────────────── */
+.ha-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  height: 28px;
+  padding: 0 14px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--dim);
+  flex-shrink: 0;
+}
+
+.ha-keys-left,
+.ha-keys-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.ha-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.ha-key kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+/* ── Compact Responsive Breakpoint (640x420 / tablet / small windows) ────── */
+@media (max-width: 780px), (max-height: 500px) {
+  .ha-hud {
+    height: 32px;
+    padding: 0 8px;
+    gap: 8px;
+    font-size: 11px;
+  }
+
+  .ha-stage {
+    max-width: 110px;
+  }
+
+  .ha-kpi-full {
+    display: none;
+  }
+
+  .ha-kpi-short {
+    display: inline;
+  }
+
+  .ha-stage-wrap {
+    padding: 4px 6px;
+  }
+
+  .ha-card {
+    padding: 14px 16px;
+    gap: 8px;
+  }
+
+  .ha-card-ascii {
+    font-size: 10px;
+  }
+
+  .ha-footer {
+    height: 24px;
+    padding: 0 8px;
+    font-size: 10px;
+  }
+
+  .ha-key-optional {
+    display: none;
+  }
+}

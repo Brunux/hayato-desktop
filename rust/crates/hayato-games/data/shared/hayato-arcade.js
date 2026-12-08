@@ -1,0 +1,834 @@
+/* Hayato Arcade — Shared Phaser 3.90 + ASCII Cyberdeck Engine
+ *
+ * Loaded by every built-in Hayato game via `_shared/hayato-arcade.js`.
+ * Provides:
+ *   - 17-theme live CSS resolver with dark/light WCAG contrast lifting
+ *   - Standardized Phaser 3.90 Scale.FIT config factory
+ *   - DPR-aware cell-by-cell ASCII CanvasTexture baking & spark glyph bank
+ *   - Zero-asset Web Audio retro synth SFX (persistent mute toggle)
+ *   - Unified Keyboard + Gamepad + Pointer input (zero Alt conflicts)
+ *   - Dirty-checked Cyberdeck HUD, modal overlay shell & canonical Esc/P/R exit
+ *   - Seeded PRNG (mulberry32) & safe localStorage persistence
+ */
+(() => {
+  "use strict";
+
+  const FONT_STACK = "'JetBrains Mono', 'DejaVu Sans Mono', monospace";
+  const MUTE_KEY = "hayato.arcade.muted";
+
+  /* ── Color & WCAG Contrast Math ───────────────────────────────────────── */
+
+  function parseColor(css) {
+    const raw = (css || "").trim();
+    if (raw.startsWith("#")) {
+      const hex = raw.slice(1);
+      if (hex.length === 3) {
+        return {
+          r: parseInt(hex[0] + hex[0], 16) || 0,
+          g: parseInt(hex[1] + hex[1], 16) || 0,
+          b: parseInt(hex[2] + hex[2], 16) || 0,
+        };
+      }
+      if (hex.length >= 6) {
+        return {
+          r: parseInt(hex.slice(0, 2), 16) || 0,
+          g: parseInt(hex.slice(2, 4), 16) || 0,
+          b: parseInt(hex.slice(4, 6), 16) || 0,
+        };
+      }
+    }
+    const m = raw.match(/rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)/i);
+    if (m) {
+      return {
+        r: Math.round(Number(m[1])) & 255,
+        g: Math.round(Number(m[2])) & 255,
+        b: Math.round(Number(m[3])) & 255,
+      };
+    }
+    return { r: 26, g: 27, b: 38 };
+  }
+
+  function rgbToHex(rgb) {
+    const h = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
+    return `#${h(rgb.r)}${h(rgb.g)}${h(rgb.b)}`;
+  }
+
+  function rgbToInt(rgb) {
+    return ((rgb.r & 255) << 16) | ((rgb.g & 255) << 8) | (rgb.b & 255);
+  }
+
+  function toColor(rgb) {
+    const clean = {
+      r: Math.max(0, Math.min(255, Math.round(rgb.r))),
+      g: Math.max(0, Math.min(255, Math.round(rgb.g))),
+      b: Math.max(0, Math.min(255, Math.round(rgb.b))),
+    };
+    return { rgb: clean, css: rgbToHex(clean), int: rgbToInt(clean) };
+  }
+
+  function relativeLuminance(rgb) {
+    const lin = (v) => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * lin(rgb.r) + 0.7152 * lin(rgb.g) + 0.0722 * lin(rgb.b);
+  }
+
+  function contrastRatio(a, b) {
+    const la = relativeLuminance(a);
+    const lb = relativeLuminance(b);
+    const hi = Math.max(la, lb);
+    const lo = Math.min(la, lb);
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  function mixRgb(a, b, t) {
+    const u = Math.max(0, Math.min(1, t));
+    return {
+      r: a.r + (b.r - a.r) * u,
+      g: a.g + (b.g - a.g) * u,
+      b: a.b + (b.b - a.b) * u,
+    };
+  }
+
+  function liftContrast(fgCss, bgRgb, targetRgb, minRatio) {
+    const fgRgb = parseColor(fgCss);
+    if (contrastRatio(fgRgb, bgRgb) >= minRatio) {
+      return toColor(fgRgb);
+    }
+    let lo = 0;
+    let hi = 1;
+    for (let i = 0; i < 8; i += 1) {
+      const mid = (lo + hi) * 0.5;
+      if (contrastRatio(mixRgb(fgRgb, targetRgb, mid), bgRgb) >= minRatio) {
+        hi = mid;
+      } else {
+        lo = mid;
+      }
+    }
+    return toColor(mixRgb(fgRgb, targetRgb, hi));
+  }
+
+  function resolveTheme() {
+    const cs = getComputedStyle(document.documentElement);
+    const read = (name, fallback) => cs.getPropertyValue(name).trim() || fallback;
+
+    const bg = toColor(parseColor(read("--bg", "#1a1b26")));
+    const surface = toColor(parseColor(read("--surface", "#24283b")));
+    const surfaceAlt = toColor(parseColor(read("--surface-alt", "#292e42")));
+    const rawBorder = read("--border", "#3b4261");
+    const rawDim = read("--dim", "#565f89");
+    const rawText = read("--text", "#a9b1d6");
+    const rawStrong = read("--strong", "#c0caf5");
+
+    const isLight = relativeLuminance(bg.rgb) > 0.40;
+    const liftTarget = isLight ? { r: 17, g: 17, b: 27 } : { r: 248, g: 250, b: 255 };
+
+    // Light-theme safeguard (e.g. Catppuccin Latte where --strong is bright):
+    const strongRgb = parseColor(rawStrong);
+    const textRgb = parseColor(rawText);
+    const inkSource = contrastRatio(strongRgb, bg.rgb) >= contrastRatio(textRgb, bg.rgb)
+      ? rawStrong
+      : rawText;
+    const ink = liftContrast(inkSource, bg.rgb, liftTarget, 7.0);
+
+    const border = liftContrast(rawBorder, bg.rgb, liftTarget, 3.0);
+    const muted = liftContrast(rawDim, bg.rgb, liftTarget, 4.5);
+    const text = liftContrast(rawText, bg.rgb, liftTarget, 4.5);
+    const accent = liftContrast(read("--accent", "#7aa2f7"), bg.rgb, liftTarget, 4.5);
+    const accentAlt = liftContrast(read("--accent-alt", "#7dcfff"), bg.rgb, liftTarget, 4.5);
+    const ok = liftContrast(read("--ok", "#9ece6a"), bg.rgb, liftTarget, 4.5);
+    const warn = liftContrast(read("--warn", "#e0af68"), bg.rgb, liftTarget, 4.5);
+    const danger = liftContrast(read("--danger", "#f7768e"), bg.rgb, liftTarget, 4.5);
+    const info = liftContrast(read("--info", "#7aa2f7"), bg.rgb, liftTarget, 4.5);
+    const gridDot = toColor(mixRgb(bg.rgb, border.rgb, isLight ? 0.24 : 0.30));
+
+    return {
+      isLight,
+      reducedMotion: Boolean(
+        window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ),
+      bg,
+      surface,
+      surfaceAlt,
+      border,
+      muted,
+      text,
+      ink,
+      accent,
+      accentAlt,
+      ok,
+      warn,
+      danger,
+      info,
+      gridDot,
+      glowBlur: isLight ? 0 : 6,
+      glowAlpha: isLight ? 0 : 0.34,
+      mix(colorA, colorB, t) {
+        return toColor(mixRgb(colorA.rgb, colorB.rgb, t));
+      },
+      fill(roleColor) {
+        return toColor(mixRgb(surface.rgb, roleColor.rgb, isLight ? 0.14 : 0.20));
+      },
+    };
+  }
+
+  /* ── Phaser 3.90 Config & DPR-Aware ASCII Texture Pipeline ────────────── */
+
+  function createPhaserConfig({ width, height, parent = "ha-canvas-mount", scene, theme }) {
+    const t = theme || resolveTheme();
+    return {
+      type: Phaser.AUTO,
+      parent,
+      width,
+      height,
+      backgroundColor: t.bg.css,
+      roundPixels: true,
+      antialias: true,
+      scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH,
+        width,
+        height,
+      },
+      render: {
+        antialias: true,
+        roundPixels: true,
+        powerPreference: "high-performance",
+      },
+      fps: {
+        target: 60,
+        smoothStep: true,
+      },
+      audio: {
+        noAudio: true,
+      },
+      scene,
+    };
+  }
+
+  function fontsReady(timeoutMs = 350) {
+    if (!document.fonts || !document.fonts.ready) {
+      return Promise.resolve();
+    }
+    return Promise.race([
+      document.fonts.ready,
+      new Promise((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
+  }
+
+  function bakeCanvasTexture(scene, key, logicalW, logicalH, drawFn) {
+    if (scene.textures.exists(key)) {
+      scene.textures.remove(key);
+    }
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const pw = Math.max(1, Math.ceil(logicalW * dpr));
+    const ph = Math.max(1, Math.ceil(logicalH * dpr));
+    const tex = scene.textures.createCanvas(key, pw, ph);
+    const ctx = tex.getContext();
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    drawFn(ctx, logicalW, logicalH);
+    ctx.restore();
+    tex.refresh();
+    return tex;
+  }
+
+  function stampGlyphRow(
+    ctx,
+    str,
+    originX,
+    centerY,
+    cellW,
+    fontPx,
+    colorCss,
+    weight = 700,
+    glowCss = null,
+    glowBlur = 0
+  ) {
+    ctx.font = `${weight} ${fontPx}px ${FONT_STACK}`;
+    ctx.fillStyle = colorCss;
+    if (glowCss && glowBlur > 0) {
+      ctx.shadowColor = glowCss;
+      ctx.shadowBlur = glowBlur;
+    } else {
+      ctx.shadowBlur = 0;
+    }
+    const chars = Array.from(str);
+    for (let i = 0; i < chars.length; i += 1) {
+      const ch = chars[i];
+      if (ch === " ") continue;
+      const cx = Math.round(originX + i * cellW + cellW * 0.5);
+      ctx.fillText(ch, cx, Math.round(centerY));
+    }
+    ctx.shadowBlur = 0;
+  }
+
+  function drawRoundedRect(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, w * 0.5, h * 0.5);
+    ctx.beginPath();
+    if (rad <= 0) {
+      ctx.rect(x, y, w, h);
+    } else if (ctx.roundRect) {
+      ctx.roundRect(x, y, w, h, rad);
+    } else {
+      ctx.moveTo(x + rad, y);
+      ctx.arcTo(x + w, y, x + w, y + h, rad);
+      ctx.arcTo(x + w, y + h, x, y + h, rad);
+      ctx.arcTo(x, y + h, x, y, rad);
+      ctx.arcTo(x, y, x + w, y, rad);
+    }
+    ctx.closePath();
+  }
+
+  function bakeSparkBank(scene) {
+    const specs = [
+      ["fx:star", "*", 14],
+      ["fx:plus", "+", 14],
+      ["fx:cross", "×", 14],
+      ["fx:dot", "·", 16],
+      ["fx:shade", "░", 13],
+      ["fx:chunk", "▪", 13],
+      ["fx:slash", "/", 13],
+      ["fx:bslash", "\\", 13],
+    ];
+    for (const [key, glyph, fontPx] of specs) {
+      bakeCanvasTexture(scene, key, 16, 16, (ctx) => {
+        ctx.font = `700 ${fontPx}px ${FONT_STACK}`;
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(glyph, 8, 8.5);
+      });
+    }
+    return specs.map(([key]) => key);
+  }
+
+  /* ── Zero-Asset Web Audio Retro Synth ─────────────────────────────────── */
+
+  function createAudio() {
+    let ctx = null;
+    let master = null;
+    let muted = false;
+    try {
+      muted = localStorage.getItem(MUTE_KEY) === "1";
+    } catch (_) {
+      muted = false;
+    }
+
+    function ensure() {
+      if (muted) return null;
+      if (!ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return null;
+        try {
+          ctx = new AudioCtx();
+          const comp = ctx.createDynamicsCompressor();
+          master = ctx.createGain();
+          master.gain.value = 0.18;
+          master.connect(comp);
+          comp.connect(ctx.destination);
+        } catch (_) {
+          return null;
+        }
+      }
+      if (ctx.state === "suspended") {
+        ctx.resume().catch(() => {});
+      }
+      return ctx;
+    }
+
+    function tone({ wave = "triangle", freq = 440, freqEnd = null, duration = 0.06, gain = 0.7, delay = 0 }) {
+      const ac = ensure();
+      if (!ac || !master) return;
+      const now = ac.currentTime + delay;
+      const osc = ac.createOscillator();
+      const env = ac.createGain();
+      osc.type = wave;
+      osc.frequency.setValueAtTime(Math.max(40, freq), now);
+      if (freqEnd !== null && freqEnd > 0) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + duration);
+      }
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(gain, now + 0.005);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+      osc.connect(env);
+      env.connect(master);
+      osc.start(now);
+      osc.stop(now + duration + 0.01);
+    }
+
+    return {
+      unlock() {
+        ensure();
+      },
+      isMuted() {
+        return muted;
+      },
+      toggleMute() {
+        muted = !muted;
+        try {
+          localStorage.setItem(MUTE_KEY, muted ? "1" : "0");
+        } catch (_) {
+          /* ignore */
+        }
+        return muted;
+      },
+      tone,
+      paddleHit(offsetNorm = 0) {
+        const base = 240 + Math.abs(offsetNorm) * 110;
+        tone({ wave: "triangle", freq: base, freqEnd: base * 1.18, duration: 0.055, gain: 0.75 });
+      },
+      wallHit() {
+        tone({ wave: "square", freq: 175, freqEnd: 155, duration: 0.028, gain: 0.35 });
+      },
+      steelHit() {
+        tone({ wave: "square", freq: 620, freqEnd: 410, duration: 0.045, gain: 0.42 });
+      },
+      brickCrack() {
+        tone({ wave: "triangle", freq: 440, freqEnd: 260, duration: 0.048, gain: 0.65 });
+      },
+      brickBreak(tier = 1, combo = 1) {
+        const semi = Math.min(12, Math.max(0, combo - 1));
+        const base = (310 + tier * 48) * Math.pow(2, semi / 12);
+        tone({ wave: "triangle", freq: base, freqEnd: base * 1.12, duration: 0.075, gain: 0.72 });
+      },
+      launch() {
+        tone({ wave: "square", freq: 220, freqEnd: 520, duration: 0.09, gain: 0.45 });
+      },
+      lifeLost() {
+        tone({ wave: "sawtooth", freq: 310, freqEnd: 105, duration: 0.28, gain: 0.65 });
+      },
+      stageClear() {
+        const notes = [523.25, 659.25, 783.99, 1046.5];
+        notes.forEach((f, idx) => {
+          tone({ wave: "triangle", freq: f, duration: 0.11, gain: 0.68, delay: idx * 0.08 });
+        });
+      },
+      gameOver() {
+        const notes = [261.63, 220.0, 164.81];
+        notes.forEach((f, idx) => {
+          tone({ wave: "sawtooth", freq: f, duration: 0.15, gain: 0.55, delay: idx * 0.12 });
+        });
+      },
+      uiTick() {
+        tone({ wave: "sine", freq: 580, duration: 0.018, gain: 0.35 });
+      },
+    };
+  }
+
+  /* ── Unified Keyboard + Gamepad + Pointer Input (Zero Alt Conflicts) ──── */
+
+  function createInput(audio) {
+    const held = new Set();
+    const pressed = new Set();
+    const prevPad = new Map();
+    let pointerX = null;
+    let pointerActive = false;
+
+    const codeAction = (code) => {
+      switch (code) {
+        case "ArrowLeft":
+        case "KeyA":
+          return "left";
+        case "ArrowRight":
+        case "KeyD":
+          return "right";
+        case "ArrowUp":
+        case "KeyW":
+          return "up";
+        case "ArrowDown":
+        case "KeyS":
+          return "down";
+        case "Space":
+        case "Enter":
+          return "action";
+        case "KeyP":
+          return "pause";
+        case "KeyR":
+          return "restart";
+        case "KeyM":
+          return "mute";
+        case "Escape":
+          return "escape";
+        default:
+          return null;
+      }
+    };
+
+    const onKeyDown = (e) => {
+      // Sway owns Alt ($mod): never swallow Alt chords!
+      if (e.altKey || e.metaKey) return;
+      if (e.ctrlKey && (e.key === "q" || e.key === "Q")) return;
+      const act = codeAction(e.code);
+      if (!act) return;
+      e.preventDefault();
+      if (audio) audio.unlock();
+      if (act === "left" || act === "right" || act === "up" || act === "down") {
+        pointerActive = false;
+      }
+      if (!held.has(act)) {
+        pressed.add(act);
+      }
+      held.add(act);
+    };
+
+    const onKeyUp = (e) => {
+      const act = codeAction(e.code);
+      if (!act) return;
+      held.delete(act);
+    };
+
+    const onBlur = () => {
+      held.clear();
+      pointerActive = false;
+    };
+
+    window.addEventListener("keydown", onKeyDown, { passive: false });
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+
+    function enablePointerX(canvasEl, logicalW) {
+      const mapX = (clientX) => {
+        const rect = canvasEl.getBoundingClientRect();
+        if (rect.width <= 0) return null;
+        const norm = (clientX - rect.left) / rect.width;
+        return Math.max(0, Math.min(logicalW, norm * logicalW));
+      };
+      const onDown = (e) => {
+        if (audio) audio.unlock();
+        pointerX = mapX(e.clientX);
+        pointerActive = true;
+      };
+      const onMove = (e) => {
+        if (e.pointerType === "mouse" && e.buttons === 0 && !pointerActive) return;
+        pointerX = mapX(e.clientX);
+        pointerActive = true;
+      };
+      canvasEl.addEventListener("pointerdown", onDown);
+      canvasEl.addEventListener("pointermove", onMove);
+    }
+
+    function poll() {
+      const just = {
+        action: pressed.has("action"),
+        pause: pressed.has("pause"),
+        restart: pressed.has("restart"),
+        mute: pressed.has("mute"),
+        escape: pressed.has("escape"),
+        left: pressed.has("left"),
+        right: pressed.has("right"),
+        up: pressed.has("up"),
+        down: pressed.has("down"),
+      };
+      pressed.clear();
+
+      let axisX = (held.has("right") ? 1 : 0) - (held.has("left") ? 1 : 0);
+      let axisY = (held.has("down") ? 1 : 0) - (held.has("up") ? 1 : 0);
+
+      if (navigator.getGamepads) {
+        const pads = navigator.getGamepads();
+        for (let i = 0; i < pads.length; i += 1) {
+          const pad = pads[i];
+          if (!pad) continue;
+          const prev = prevPad.get(i) || {};
+          const btn = (idx) => Boolean(pad.buttons && pad.buttons[idx] && pad.buttons[idx].pressed);
+          const selectHeld = btn(8);
+          const startHeld = btn(9);
+          // Guard host.js Select+Start 600ms exit combo from triggering pause flicker
+          const exitChord = selectHeld && startHeld;
+
+          const stickX = pad.axes && Math.abs(pad.axes[0] || 0) > 0.2 ? pad.axes[0] : 0;
+          const stickY = pad.axes && Math.abs(pad.axes[1] || 0) > 0.2 ? pad.axes[1] : 0;
+          const dpadX = (btn(15) ? 1 : 0) - (btn(14) ? 1 : 0);
+          const dpadY = (btn(13) ? 1 : 0) - (btn(12) ? 1 : 0);
+          const padX = dpadX !== 0 ? dpadX : stickX;
+          const padY = dpadY !== 0 ? dpadY : stickY;
+
+          if (Math.abs(padX) > 0.01) {
+            axisX = padX;
+            pointerActive = false;
+          }
+          if (Math.abs(padY) > 0.01) {
+            axisY = padY;
+            pointerActive = false;
+          }
+
+          if (!exitChord) {
+            const curA = btn(0);
+            const curB = btn(1);
+            const curY = btn(3);
+            if (curA && !prev.a) {
+              if (audio) audio.unlock();
+              just.action = true;
+            }
+            if (curB && !prev.b) just.escape = true;
+            if (curY && !prev.y) just.restart = true;
+            if (startHeld && !prev.start) just.pause = true;
+            prevPad.set(i, { a: curA, b: curB, y: curY, start: startHeld });
+          } else {
+            prevPad.set(i, { a: btn(0), b: btn(1), y: btn(3), start: true });
+          }
+        }
+      }
+
+      return {
+        axisX,
+        axisY,
+        pointerX: pointerActive ? pointerX : null,
+        justPressed: just,
+      };
+    }
+
+    return { poll, enablePointerX };
+  }
+
+  /* ── Cyberdeck HUD & Modal Shell ──────────────────────────────────────── */
+
+  function createShell({ title, kpis = [], keys = [], onToggleMute }) {
+    const root = document.getElementById("ha-root");
+    const titleEl = document.getElementById("ha-title");
+    const stageEl = document.getElementById("ha-stage");
+    const kpisEl = document.getElementById("ha-kpis");
+    const livesEl = document.getElementById("ha-lives");
+    const soundBtn = document.getElementById("ha-sound-btn");
+    const overlayEl = document.getElementById("ha-overlay");
+    const keysLeftEl = document.getElementById("ha-keys-left");
+
+    if (titleEl && title) titleEl.textContent = title;
+
+    const kpiNodes = new Map();
+    if (kpisEl) {
+      kpisEl.textContent = "";
+      for (const spec of kpis) {
+        const wrap = document.createElement("span");
+        wrap.className = "ha-kpi";
+        if (spec.tone) wrap.dataset.tone = spec.tone;
+        const lblFull = document.createElement("span");
+        lblFull.className = "ha-kpi-label ha-kpi-full";
+        lblFull.textContent = spec.label;
+        const lblShort = document.createElement("span");
+        lblShort.className = "ha-kpi-label ha-kpi-short";
+        lblShort.textContent = spec.short || spec.label;
+        const val = document.createElement("span");
+        val.className = "ha-kpi-val";
+        val.textContent = spec.initial || "0";
+        wrap.append(lblFull, lblShort, val);
+        kpisEl.append(wrap);
+        kpiNodes.set(spec.id, { wrap, val, last: val.textContent, tone: spec.tone || "" });
+      }
+    }
+
+    if (keysLeftEl) {
+      keysLeftEl.textContent = "";
+      for (const k of keys) {
+        const span = document.createElement("span");
+        span.className = k.optional ? "ha-key ha-key-optional" : "ha-key";
+        const kbd = document.createElement("kbd");
+        kbd.textContent = k.key;
+        const txt = document.createTextNode(k.label);
+        span.append(kbd, txt);
+        keysLeftEl.append(span);
+      }
+    }
+
+    if (soundBtn && onToggleMute) {
+      soundBtn.addEventListener("click", () => {
+        onToggleMute();
+        soundBtn.blur();
+      });
+    }
+
+    let lastStage = "";
+    let lastLives = "";
+    let lastMuted = null;
+    let lastPhase = "";
+
+    function setHud({ stage, values = {}, tones = {}, livesText, livesLow = false, muted, phase }) {
+      if (root && phase && phase !== lastPhase) {
+        root.dataset.phase = phase;
+        lastPhase = phase;
+      }
+      if (stageEl && stage !== undefined && stage !== lastStage) {
+        stageEl.textContent = stage;
+        lastStage = stage;
+      }
+      for (const [id, nextVal] of Object.entries(values)) {
+        const node = kpiNodes.get(id);
+        if (!node) continue;
+        const s = String(nextVal);
+        if (s !== node.last) {
+          node.val.textContent = s;
+          node.last = s;
+        }
+      }
+      for (const [id, tone] of Object.entries(tones)) {
+        const node = kpiNodes.get(id);
+        if (!node || node.tone === tone) continue;
+        node.tone = tone;
+        if (tone) node.wrap.dataset.tone = tone;
+        else delete node.wrap.dataset.tone;
+      }
+      if (livesEl && livesText !== undefined && livesText !== lastLives) {
+        livesEl.textContent = livesText;
+        livesEl.dataset.low = livesLow ? "true" : "false";
+        lastLives = livesText;
+      }
+      if (soundBtn && muted !== undefined && muted !== lastMuted) {
+        soundBtn.textContent = muted ? "× MUTE" : "♪ ON";
+        soundBtn.setAttribute("aria-pressed", muted ? "true" : "false");
+        lastMuted = muted;
+      }
+    }
+
+    function showOverlay({ badge, asciiArt, title: heading, subtitle, stats = [], actions = [] }) {
+      if (!overlayEl) return;
+      overlayEl.textContent = "";
+      const card = document.createElement("div");
+      card.className = "ha-card";
+
+      if (badge) {
+        const b = document.createElement("div");
+        b.className = "ha-card-badge";
+        b.textContent = badge;
+        card.append(b);
+      }
+      if (asciiArt) {
+        const pre = document.createElement("pre");
+        pre.className = "ha-card-ascii";
+        pre.textContent = asciiArt;
+        card.append(pre);
+      }
+      if (heading) {
+        const h1 = document.createElement("h1");
+        h1.className = "ha-card-title";
+        h1.textContent = heading;
+        card.append(h1);
+      }
+      if (subtitle) {
+        const p = document.createElement("p");
+        p.className = "ha-card-sub";
+        p.textContent = subtitle;
+        card.append(p);
+      }
+      if (stats.length > 0) {
+        const grid = document.createElement("div");
+        grid.className = "ha-card-stats";
+        for (const [k, v, tone] of stats) {
+          const dk = document.createElement("span");
+          dk.className = "ha-stat-k";
+          dk.textContent = k;
+          const dv = document.createElement("span");
+          dv.className = "ha-stat-v";
+          if (tone) dv.dataset.tone = tone;
+          dv.textContent = String(v);
+          grid.append(dk, dv);
+        }
+        card.append(grid);
+      }
+      if (actions.length > 0) {
+        const row = document.createElement("div");
+        row.className = "ha-card-actions";
+        for (const act of actions) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = act.primary ? "ha-btn ha-btn-primary" : "ha-btn";
+          if (act.key) {
+            const kbd = document.createElement("kbd");
+            kbd.textContent = act.key;
+            btn.append(kbd);
+          }
+          btn.append(document.createTextNode(act.label));
+          if (act.onClick) {
+            btn.addEventListener("click", () => {
+              act.onClick();
+              btn.blur();
+            });
+          }
+          row.append(btn);
+        }
+        card.append(row);
+      }
+      overlayEl.append(card);
+      overlayEl.hidden = false;
+    }
+
+    function hideOverlay() {
+      if (overlayEl) {
+        overlayEl.hidden = true;
+      }
+    }
+
+    return { setHud, showOverlay, hideOverlay };
+  }
+
+  /* ── Persistence, Seeded PRNG & Native Host Exit ──────────────────────── */
+
+  function quitToLibrary(shell) {
+    if (window.Hayato && typeof window.Hayato.quit === "function") {
+      window.Hayato.quit();
+      return;
+    }
+    if (shell) {
+      shell.showOverlay({
+        badge: "HAYATO // ARCADE",
+        title: "RETURNED TO LIBRARY",
+        subtitle: "Standalone preview mode — close this browser tab to exit.",
+      });
+    }
+  }
+
+  const storage = {
+    getBest(gameId) {
+      try {
+        return Math.max(0, Number(localStorage.getItem(`hayato.arcade.${gameId}.best`) || "0") || 0);
+      } catch (_) {
+        return 0;
+      }
+    },
+    setBest(gameId, score) {
+      const clean = Math.max(0, Math.floor(Number(score) || 0));
+      try {
+        localStorage.setItem(`hayato.arcade.${gameId}.best`, String(clean));
+      } catch (_) {
+        /* ignore */
+      }
+      return clean;
+    },
+  };
+
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  const api = Object.freeze({
+    FONT_STACK,
+    resolveTheme,
+    createPhaserConfig,
+    fontsReady,
+    ascii: Object.freeze({
+      bakeCanvasTexture,
+      stampGlyphRow,
+      drawRoundedRect,
+      bakeSparkBank,
+    }),
+    createAudio,
+    createInput,
+    createShell,
+    quitToLibrary,
+    storage,
+    mulberry32,
+  });
+
+  Object.defineProperty(window, "HayatoArcade", {
+    value: api,
+    writable: false,
+    configurable: false,
+  });
+})();
