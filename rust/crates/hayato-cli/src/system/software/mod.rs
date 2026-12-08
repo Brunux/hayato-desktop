@@ -3623,6 +3623,95 @@ pub fn menu_pkg_alias(
     crate::run_screen(terminal, design, "Software", &mut screen)
 }
 
+/// Word-wrap `text` into lines fitting within `max_width` display columns,
+/// hard-breaking only single tokens longer than `max_width`.
+fn wrap_text(text: &str, max_width: u16) -> Vec<String> {
+    let width = max_width as usize;
+    if width == 0 || text.is_empty() {
+        return Vec::new();
+    }
+    let mut lines = Vec::new();
+    let mut current = String::new();
+    let mut cur_w = 0usize;
+    for word in text.split_whitespace() {
+        let word_w = word.chars().count();
+        if cur_w == 0 {
+            if word_w <= width {
+                current.push_str(word);
+                cur_w = word_w;
+            } else {
+                let mut chunk = String::new();
+                let mut chunk_w = 0usize;
+                for ch in word.chars() {
+                    if chunk_w == width {
+                        lines.push(std::mem::take(&mut chunk));
+                        chunk_w = 0;
+                    }
+                    chunk.push(ch);
+                    chunk_w += 1;
+                }
+                current = chunk;
+                cur_w = chunk_w;
+            }
+        } else if cur_w + 1 + word_w <= width {
+            current.push(' ');
+            current.push_str(word);
+            cur_w += 1 + word_w;
+        } else {
+            lines.push(std::mem::take(&mut current));
+            if word_w <= width {
+                current.push_str(word);
+                cur_w = word_w;
+            } else {
+                let mut chunk = String::new();
+                let mut chunk_w = 0usize;
+                for ch in word.chars() {
+                    if chunk_w == width {
+                        lines.push(std::mem::take(&mut chunk));
+                        chunk_w = 0;
+                    }
+                    chunk.push(ch);
+                    chunk_w += 1;
+                }
+                current = chunk;
+                cur_w = chunk_w;
+            }
+        }
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    lines
+}
+
+/// Draw `text` word-wrapped within `width`, stopping before `max_y` (exclusive).
+/// Truncates with `…` only if lines genuinely exceed `max_y`.
+fn put_wrapped(
+    buf: &mut Buffer,
+    x: u16,
+    mut y: u16,
+    max_y: u16,
+    text: &str,
+    width: u16,
+    style: Style,
+) -> u16 {
+    if y >= max_y || width == 0 {
+        return y;
+    }
+    let lines = wrap_text(text, width);
+    let avail = (max_y - y) as usize;
+    for (i, line) in lines.iter().take(avail).enumerate() {
+        if i + 1 == avail && lines.len() > avail {
+            let with_more = format!("{line} \u{2026}");
+            put_trunc(buf, x, y, &with_more, width, style);
+        } else {
+            put(buf, x, y, line, width, style);
+        }
+        y += 1;
+    }
+    y
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3833,93 +3922,4 @@ mod tests {
         assert!(preview.contains("video."), "{preview}");
         assert!(!preview.contains("effe\u{2026}"), "{preview}");
     }
-}
-
-/// Word-wrap `text` into lines fitting within `max_width` display columns,
-/// hard-breaking only single tokens longer than `max_width`.
-fn wrap_text(text: &str, max_width: u16) -> Vec<String> {
-    let width = max_width as usize;
-    if width == 0 || text.is_empty() {
-        return Vec::new();
-    }
-    let mut lines = Vec::new();
-    let mut current = String::new();
-    let mut cur_w = 0usize;
-    for word in text.split_whitespace() {
-        let word_w = word.chars().count();
-        if cur_w == 0 {
-            if word_w <= width {
-                current.push_str(word);
-                cur_w = word_w;
-            } else {
-                let mut chunk = String::new();
-                let mut chunk_w = 0usize;
-                for ch in word.chars() {
-                    if chunk_w == width {
-                        lines.push(std::mem::take(&mut chunk));
-                        chunk_w = 0;
-                    }
-                    chunk.push(ch);
-                    chunk_w += 1;
-                }
-                current = chunk;
-                cur_w = chunk_w;
-            }
-        } else if cur_w + 1 + word_w <= width {
-            current.push(' ');
-            current.push_str(word);
-            cur_w += 1 + word_w;
-        } else {
-            lines.push(std::mem::take(&mut current));
-            if word_w <= width {
-                current.push_str(word);
-                cur_w = word_w;
-            } else {
-                let mut chunk = String::new();
-                let mut chunk_w = 0usize;
-                for ch in word.chars() {
-                    if chunk_w == width {
-                        lines.push(std::mem::take(&mut chunk));
-                        chunk_w = 0;
-                    }
-                    chunk.push(ch);
-                    chunk_w += 1;
-                }
-                current = chunk;
-                cur_w = chunk_w;
-            }
-        }
-    }
-    if !current.is_empty() {
-        lines.push(current);
-    }
-    lines
-}
-
-/// Draw `text` word-wrapped within `width`, stopping before `max_y` (exclusive).
-/// Truncates with `…` only if lines genuinely exceed `max_y`.
-fn put_wrapped(
-    buf: &mut Buffer,
-    x: u16,
-    mut y: u16,
-    max_y: u16,
-    text: &str,
-    width: u16,
-    style: Style,
-) -> u16 {
-    if y >= max_y || width == 0 {
-        return y;
-    }
-    let lines = wrap_text(text, width);
-    let avail = (max_y - y) as usize;
-    for (i, line) in lines.iter().take(avail).enumerate() {
-        if i + 1 == avail && lines.len() > avail {
-            let with_more = format!("{line} \u{2026}");
-            put_trunc(buf, x, y, &with_more, width, style);
-        } else {
-            put(buf, x, y, line, width, style);
-        }
-        y += 1;
-    }
-    y
 }

@@ -12,9 +12,9 @@ pixel art. See [`brand/README.md`](brand/README.md) and [`AGENTS.md`](AGENTS.md)
 ## Desktop Highlights
 
 - **SwayFX + Waybar + `foot`**: Keyboard-first Wayland session with 17 light/dark themes (`hayato theme`), dual-density rendering (compact keyboard + tablet touch spacing), and low idle RAM.
-- **Hayato Software (`hayato menu software`)**: 22 curated intent sections with **180+ tools** across Debian Forky `arm64` APT packages and **33 zero-root `~/.local/bin` installer scripts** (`uis/sway/files/usr/share/hayato/software/installers/`, SHA-256 verified when published upstream), wrapped in `pkg_guard` kernel/boot safety checks.
+- **Hayato Software (`hayato menu software`)**: 22 curated intent sections with **190+ tools** across Debian Forky `arm64` APT packages and **33 zero-root `~/.local/bin` installer scripts** (`uis/sway/files/usr/share/hayato/software/installers/`, SHA-256 verified when published upstream), wrapped in `pkg_guard` kernel/boot safety checks.
 - **Unified Tabbed Hubs**: `Software`, `Files`, `Capture`, `Share`, `Agents`, and `Help` all share consistent `Ctrl+1..N`, `Ctrl+Tab` / `Ctrl+Shift+Tab`, and `Ctrl+PgDn` / `Ctrl+PgUp` wraparound navigation (plus plain `Tab` / `Shift+Tab` in `Software` and `Agents`).
-- **AI Harness & Agents (`Alt+` `` ` `` / `Alt+Shift+A`)**: Quake-style local AI console (`agent_console`) with web search/fetch, zero-idle-cost OS tools, and MCP integration, plus launchers for Claude Code, Codex, OpenCode, Gemini CLI, and GitHub Copilot.
+- **AI Harness & Agents (`` Alt+` `` / `Alt+Shift+A`)**: Quake-style local AI console (`agent_console`) with web search/fetch, zero-idle-cost OS tools, and MCP integration, plus launchers for Claude Code, Codex, OpenCode, Gemini CLI, and GitHub Copilot.
 - **Standalone Apps**:
   - `hayato-cassette` (`Alt+M`) — Local + Spotify Connect music player with modular setup wizard (`--setup`).
   - `hayato-filer` (`Alt+Shift+F`) — Lightweight native GTK4 file manager paired with the `hayato-files` TUI hub.
@@ -36,7 +36,7 @@ pixel art. See [`brand/README.md`](brand/README.md) and [`AGENTS.md`](AGENTS.md)
   - `spike-sixel` — Sixel image rendering spike/tool
 - `packages/` — Curated manifests (`software/catalog.json`, `tools.list`, `games.list`)
 - `uis/sway/` — SwayFX configs (`etc/sway/`), Waybar panels, software `~/.local/bin` installers, Plymouth theme, icons, and the 12-chapter user manual (`files/usr/share/doc/hayato/01`–`12`)
-- `compositors/swayfx/` & `tools/` — Pinned SwayFX, SceneFX, Workstyle, OpenCode, RetroArch, and Mupen64Plus-Next build versions and hashes
+- `compositors/swayfx/` & `tools/` — Pinned SwayFX, SceneFX, Workstyle, OpenCode, RetroArch, FBNeo, and Mupen64Plus-Next build versions and hashes
 - `brand/` — Master artwork and generated brand assets
 - `scripts/` — Build & `.deb` packaging (`build-hayato.sh`, `stage-desktop.sh`), asset generators (`make-glyphs.sh`, `make-icons.sh`, `make-brand.sh`, `make-theme.sh`, `make-plymouth.py`, `make-screensaver.py`), Python tests (`scripts/tests/`), and runtime health witness (`check-desktop.sh`)
 
