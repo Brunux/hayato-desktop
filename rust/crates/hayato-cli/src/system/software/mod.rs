@@ -149,6 +149,8 @@ impl AppRef {
 enum PendingAction {
     Install(String),
     Remove(String),
+    InstallScript(usize),
+    RemoveScript(usize),
     UpdatePackages(Vec<String>),
     UpdatePackageLists,
     RunCleanup {
@@ -288,6 +290,7 @@ enum DetailBtn {
 pub struct SoftwareScreen {
     catalog: Catalog,
     installed: HashMap<String, InstalledPkg>,
+    script_installed: HashSet<String>,
     manual: HashSet<String>,
     meta: HashMap<String, PackageMeta>,
     updates: Vec<UpdateEntry>,
@@ -325,12 +328,14 @@ impl SoftwareScreen {
     pub fn new(initial_tab: Tab, initial_query: Option<&str>) -> Self {
         let catalog = Catalog::load();
         let installed = apt::dpkg_installed();
+        let script_installed = Self::scan_script_installed(&catalog);
         let manual = apt::manual_packages();
         let (bg_tx, bg_rx) = mpsc::channel();
 
         let mut screen = Self {
             catalog,
             installed,
+            script_installed,
             manual,
             meta: HashMap::new(),
             updates: Vec::new(),
@@ -517,8 +522,66 @@ impl SoftwareScreen {
         changed
     }
 
+    fn scan_script_installed(catalog: &Catalog) -> HashSet<String> {
+        catalog
+            .apps
+            .iter()
+            .filter(|a| a.is_script_app() && a.is_script_installed())
+            .map(|a| a.id.clone())
+            .collect()
+    }
+
+    fn catalog_app(&self, app: &AppRef) -> Option<&catalog::CatalogApp> {
+        match app {
+            AppRef::Catalog(i) => self.catalog.apps.get(*i),
+            AppRef::Debian { .. } => None,
+        }
+    }
+
+    fn is_catalog_installed(&self, app: &catalog::CatalogApp) -> bool {
+        if app.is_script_app() {
+            self.script_installed.contains(&app.id)
+        } else {
+            self.installed.contains_key(&app.package)
+        }
+    }
+
+    fn is_app_ref_installed(&self, app: &AppRef) -> bool {
+        match app {
+            AppRef::Catalog(i) => self
+                .catalog
+                .apps
+                .get(*i)
+                .is_some_and(|a| self.is_catalog_installed(a)),
+            AppRef::Debian { package, .. } => self.installed.contains_key(package),
+        }
+    }
+
+    fn propose_app_install(&mut self, app: &AppRef) {
+        if let AppRef::Catalog(i) = app
+            && self.catalog.apps[*i].is_script_app()
+        {
+            self.propose_transaction(PendingAction::InstallScript(*i));
+            return;
+        }
+        let pkg = app.package_name(&self.catalog).to_string();
+        self.propose_transaction(PendingAction::Install(pkg));
+    }
+
+    fn propose_app_remove(&mut self, app: &AppRef) {
+        if let AppRef::Catalog(i) = app
+            && self.catalog.apps[*i].is_script_app()
+        {
+            self.propose_transaction(PendingAction::RemoveScript(*i));
+            return;
+        }
+        let pkg = app.package_name(&self.catalog).to_string();
+        self.propose_transaction(PendingAction::Remove(pkg));
+    }
+
     fn reload_local_packages(&mut self) {
         self.installed = apt::dpkg_installed();
+        self.script_installed = Self::scan_script_installed(&self.catalog);
         self.manual = apt::manual_packages();
         self.detail_access.clear();
         self.detail_preview.clear();
@@ -673,6 +736,7 @@ impl SoftwareScreen {
         Self {
             catalog,
             installed,
+            script_installed: HashSet::new(),
             manual,
             meta,
             updates,
@@ -776,7 +840,7 @@ impl SoftwareScreen {
                         apps.iter().take(3).map(|(_, a)| a.name.as_str()).collect();
                     let installed_cnt = apps
                         .iter()
-                        .filter(|(_, a)| self.installed.contains_key(&a.package))
+                        .filter(|(_, a)| self.is_catalog_installed(a))
                         .count();
                     let val = if installed_cnt > 0 {
                         format!("{installed_cnt}/{} on disk", apps.len())
@@ -794,8 +858,9 @@ impl SoftwareScreen {
             }
             Phase::Category { intent_idx } => {
                 for (app_idx, app) in self.catalog.apps_for_intent(*intent_idx) {
-                    let is_inst = self.installed.contains_key(&app.package);
-                    let has_upd = self.updates.iter().any(|u| u.package == app.package);
+                    let is_inst = self.is_catalog_installed(app);
+                    let has_upd = !app.is_script_app()
+                        && self.updates.iter().any(|u| u.package == app.package);
                     let glyph = if has_upd {
                         Glyph::Sync
                     } else if is_inst {
@@ -803,8 +868,20 @@ impl SoftwareScreen {
                     } else {
                         Glyph::Box
                     };
-                    let val = self.update_badge_value(&app.package, Some(app.weight));
-                    let detail = format!("{} · {}", app.weight.label(), app.summary);
+                    let val = if app.is_script_app() {
+                        if is_inst {
+                            "installed".to_string()
+                        } else {
+                            "script".to_string()
+                        }
+                    } else {
+                        self.update_badge_value(&app.package, Some(app.weight))
+                    };
+                    let detail = if app.is_script_app() {
+                        format!("~/.local/bin · {}", app.summary)
+                    } else {
+                        format!("{} · {}", app.weight.label(), app.summary)
+                    };
                     rows.push(Row::new(&app.name).detail(detail).glyph(glyph).value(val));
                     tags.push(RowTag::App(AppRef::Catalog(app_idx)));
                 }
@@ -830,8 +907,16 @@ impl SoftwareScreen {
                     tags.push(RowTag::Heading);
                     for ra in &res.apps {
                         let app = &self.catalog.apps[ra.app_idx];
-                        let is_inst = self.installed.contains_key(&app.package);
-                        let val = self.update_badge_value(&app.package, Some(app.weight));
+                        let is_inst = self.is_catalog_installed(app);
+                        let val = if app.is_script_app() {
+                            if is_inst {
+                                "installed".to_string()
+                            } else {
+                                "script".to_string()
+                            }
+                        } else {
+                            self.update_badge_value(&app.package, Some(app.weight))
+                        };
                         rows.push(
                             Row::new(&app.name)
                                 .detail(&app.summary)
@@ -874,7 +959,17 @@ impl SoftwareScreen {
                 rows.push(Row::heading("Installed Applications"));
                 tags.push(RowTag::Heading);
                 for (app_idx, app) in self.catalog.apps.iter().enumerate() {
-                    if let Some(inst) = self.installed.get(&app.package) {
+                    if app.is_script_app() {
+                        if self.script_installed.contains(&app.id) {
+                            rows.push(
+                                Row::new(&app.name)
+                                    .detail(&app.summary)
+                                    .glyph(Glyph::Check)
+                                    .value("~/.local/bin"),
+                            );
+                            tags.push(RowTag::App(AppRef::Catalog(app_idx)));
+                        }
+                    } else if let Some(inst) = self.installed.get(&app.package) {
                         added_pkgs.insert(app.package.clone());
                         let val = format!("{} · {}", inst.version, format_kb(inst.installed_kb));
                         rows.push(
@@ -1174,8 +1269,9 @@ impl SoftwareScreen {
             }
             Phase::Detail { app, .. } => {
                 let pkg = app.package_name(&self.catalog);
-                let is_inst = self.installed.contains_key(pkg);
-                let has_upd = self.updates.iter().any(|u| u.package == pkg);
+                let is_script = self.catalog_app(app).is_some_and(|a| a.is_script_app());
+                let is_inst = self.is_app_ref_installed(app);
+                let has_upd = !is_script && self.updates.iter().any(|u| u.package == pkg);
                 let mut hints = Vec::new();
                 if !is_inst {
                     hints.push(KeyHint::new("i", "install"));
@@ -1285,16 +1381,25 @@ impl SoftwareScreen {
     }
 
     fn open_detail(&mut self, app: AppRef) {
+        let is_script = self.catalog_app(&app).is_some_and(|a| a.is_script_app());
         let pkg = app.package_name(&self.catalog).to_string();
-        let is_inst = self.installed.contains_key(&pkg);
+        let is_inst = self.is_app_ref_installed(&app);
         self.leave_search();
         let return_to = self.take_phase();
-        self.loading_detail = Some(pkg.clone());
-        self.set_phase(Phase::Detail {
-            app,
-            from: Box::new(return_to),
-        });
-        self.spawn_detail_probe(pkg, is_inst, !is_inst);
+        if is_script {
+            self.loading_detail = None;
+            self.set_phase(Phase::Detail {
+                app,
+                from: Box::new(return_to),
+            });
+        } else {
+            self.loading_detail = Some(pkg.clone());
+            self.set_phase(Phase::Detail {
+                app,
+                from: Box::new(return_to),
+            });
+            self.spawn_detail_probe(pkg, is_inst, !is_inst);
+        }
         self.sync_chrome();
     }
 
@@ -1371,6 +1476,32 @@ impl SoftwareScreen {
                         outcome: Box::new(SimOutcome::Remove { pkg, preview }),
                     });
                 });
+            }
+            PendingAction::InstallScript(idx) => {
+                let app = &self.catalog.apps[idx];
+                let script_name = app.install_script.as_deref().unwrap_or("installer.sh");
+                let bin = app.bin_name();
+                let msg = format!(
+                    "Run {script_name} to install `{bin}` into ~/.local/bin (official release, no root required)?"
+                );
+                self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Ask {
+                    confirm: Confirm::new(format!("Install {}?", app.name), msg)
+                        .with_options(&["Cancel", "Install"]),
+                    action: PendingAction::InstallScript(idx),
+                    return_to,
+                })));
+            }
+            PendingAction::RemoveScript(idx) => {
+                let app = &self.catalog.apps[idx];
+                let bin = app.bin_name();
+                let msg = format!("Remove `{bin}` from ~/.local/bin?");
+                self.set_phase(Phase::Confirm(Box::new(ConfirmKind::Ask {
+                    confirm: Confirm::new(format!("Remove {}?", app.name), msg)
+                        .with_options(&["Cancel", "Remove"])
+                        .destructive(true),
+                    action: PendingAction::RemoveScript(idx),
+                    return_to,
+                })));
             }
             PendingAction::UpdatePackages(pkgs) => {
                 if pkgs.is_empty() {
@@ -1607,6 +1738,49 @@ impl SoftwareScreen {
 
         let (tag, title, labels, steps): (String, String, Vec<String>, Vec<Vec<String>>) =
             match action {
+                PendingAction::InstallScript(idx) => {
+                    let app = &self.catalog.apps[idx];
+                    let script = app
+                        .resolve_install_script()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_default();
+                    let tag = format!("sw-script-install-{}", std::process::id());
+                    let title = format!("Install {} (~/.local/bin)", app.name);
+                    let labels = vec![format!(
+                        "Download & install {} into ~/.local/bin",
+                        app.bin_name()
+                    )];
+                    let steps = vec![vec!["bash".into(), script]];
+                    if let Ok(task) = hayato_ui::Task::start_steps(tag, title, labels, true, steps)
+                    {
+                        self.set_phase(Phase::Running {
+                            task: Box::new(TaskView::new(task)),
+                            return_to,
+                        });
+                        self.sync_chrome();
+                    }
+                    return;
+                }
+                PendingAction::RemoveScript(idx) => {
+                    let app = &self.catalog.apps[idx];
+                    let script = app
+                        .resolve_install_script()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_default();
+                    let tag = format!("sw-script-remove-{}", std::process::id());
+                    let title = format!("Remove {} (~/.local/bin)", app.name);
+                    let labels = vec![format!("Remove ~/.local/bin/{}", app.bin_name())];
+                    let steps = vec![vec!["bash".into(), script, "--remove".into()]];
+                    if let Ok(task) = hayato_ui::Task::start_steps(tag, title, labels, false, steps)
+                    {
+                        self.set_phase(Phase::Running {
+                            task: Box::new(TaskView::new(task)),
+                            return_to,
+                        });
+                        self.sync_chrome();
+                    }
+                    return;
+                }
                 PendingAction::Install(pkg) => (
                     format!("sw-install-{}", std::process::id()),
                     format!("Install {pkg}"),
@@ -1961,19 +2135,17 @@ impl SoftwareScreen {
                     if y >= inner.bottom().saturating_sub(2) {
                         break;
                     }
-                    let is_inst = self.installed.contains_key(&app.package);
+                    let is_inst = self.is_catalog_installed(app);
                     let mark = if is_inst { "\u{25cf}" } else { "\u{25cb}" };
                     let mst = if is_inst { ok } else { dim };
                     put(buf, x, y, mark, 1, mst);
                     put_trunc(buf, x + 2, y, &app.name, 20, body);
-                    put_trunc(
-                        buf,
-                        x + 23,
-                        y,
-                        app.weight.short(),
-                        w.saturating_sub(23),
-                        dim,
-                    );
+                    let tag_str = if app.is_script_app() {
+                        "script"
+                    } else {
+                        app.weight.short()
+                    };
+                    put_trunc(buf, x + 23, y, tag_str, w.saturating_sub(23), dim);
                     y += 1;
                     put_trunc(buf, x + 2, y, &app.summary, w.saturating_sub(2), dim);
                     y += 1;
@@ -2089,8 +2261,9 @@ impl SoftwareScreen {
     ) {
         let pkg = app.package_name(&self.catalog);
         let name = app.display_name(&self.catalog);
-        let is_inst = self.installed.contains_key(pkg);
-        let has_upd = self.updates.iter().any(|u| u.package == pkg);
+        let script_app = self.catalog_app(app).filter(|a| a.is_script_app());
+        let is_inst = self.is_app_ref_installed(app);
+        let has_upd = script_app.is_none() && self.updates.iter().any(|u| u.package == pkg);
 
         let inner = draw_card_with(
             buf,
@@ -2135,128 +2308,171 @@ impl SoftwareScreen {
         y += 2;
 
         // Metadata lines
-        let detail_loading = self.loading_detail.as_deref() == Some(pkg);
-        let sp = self.spinner_frame();
-        if detail_loading {
-            put_trunc(
-                buf,
-                x,
-                y,
-                &format!("{sp} Loading package metadata & install preview…"),
-                w,
-                accent,
-            );
-            y += 1;
-        }
-        let inst_ver = self
-            .installed
-            .get(pkg)
-            .map(|i| i.version.as_str())
-            .unwrap_or("—");
-        let cand_ver = self
-            .meta
-            .get(pkg)
-            .map(|m| m.candidate.as_str())
-            .unwrap_or(if detail_loading { "loading…" } else { "—" });
-        put_trunc(buf, x, y, "Package", 12, dim);
-        put_trunc(
-            buf,
-            x + 12,
-            y,
-            &format!("{pkg} · installed: {inst_ver} · candidate: {cand_ver}"),
-            w.saturating_sub(12),
-            body,
-        );
-        y += 1;
-
-        let (dl, disk) = self
-            .meta
-            .get(pkg)
-            .map(|m| (format_bytes(m.download_bytes), format_kb(m.installed_kb)))
-            .unwrap_or_else(|| ("…".to_string(), "…".to_string()));
-        let delta = self
-            .detail_preview
-            .get(pkg)
-            .map(|p| {
-                format!(
-                    " · +{} deps (+{})",
-                    p.plan.installs.len(),
-                    format_kb(p.net_disk_kb.max(0) as u64)
-                )
-            })
-            .unwrap_or_default();
-        put_trunc(buf, x, y, "Size", 12, dim);
-        put_trunc(
-            buf,
-            x + 12,
-            y,
-            &format!("Download {dl} · On disk {disk}{delta}"),
-            w.saturating_sub(12),
-            body,
-        );
-        y += 1;
-
-        if let Some(m) = self.meta.get(pkg) {
-            let (badge, reason) = m.source_badge();
-            put_trunc(buf, x, y, "Source", 12, dim);
+        if let Some(sa) = script_app {
+            let script_name = sa.install_script.as_deref().unwrap_or("installer.sh");
+            let bin = sa.bin_name();
+            put_trunc(buf, x, y, "Binary", 12, dim);
             put_trunc(
                 buf,
                 x + 12,
                 y,
-                &format!("{badge} ({reason})"),
+                &format!("~/.local/bin/{bin} (no root required)"),
                 w.saturating_sub(12),
                 body,
             );
             y += 1;
-            if !m.homepage.is_empty() {
-                put_trunc(buf, x, y, "Home", 12, dim);
-                put_trunc(buf, x + 12, y, &m.homepage, w.saturating_sub(12), dim);
+            put_trunc(buf, x, y, "Installer", 12, dim);
+            put_trunc(
+                buf,
+                x + 12,
+                y,
+                &format!("/usr/share/hayato/software/installers/{script_name}"),
+                w.saturating_sub(12),
+                dim,
+            );
+            y += 2;
+            put_trunc(buf, x, y, "ACCESS & TRUST (USER-LOCAL SCRIPT)", w, accent);
+            y += 1;
+            put_trunc(
+                buf,
+                x,
+                y,
+                "Downloads the official arm64 GitHub release, verifies SHA-256, and installs to ~/.local/bin.",
+                w,
+                body,
+            );
+            y += 1;
+            put_trunc(
+                buf,
+                x,
+                y,
+                "Zero sudo required · Remove deletes ~/.local/bin/<tool> cleanly.",
+                w,
+                dim,
+            );
+        } else {
+            let detail_loading = self.loading_detail.as_deref() == Some(pkg);
+            let sp = self.spinner_frame();
+            if detail_loading {
+                put_trunc(
+                    buf,
+                    x,
+                    y,
+                    &format!("{sp} Loading package metadata & install preview…"),
+                    w,
+                    accent,
+                );
                 y += 1;
             }
-        }
-        y += 1;
+            let inst_ver = self
+                .installed
+                .get(pkg)
+                .map(|i| i.version.as_str())
+                .unwrap_or("—");
+            let cand_ver = self
+                .meta
+                .get(pkg)
+                .map(|m| m.candidate.as_str())
+                .unwrap_or(if detail_loading { "loading…" } else { "—" });
+            put_trunc(buf, x, y, "Package", 12, dim);
+            put_trunc(
+                buf,
+                x + 12,
+                y,
+                &format!("{pkg} · installed: {inst_ver} · candidate: {cand_ver}"),
+                w.saturating_sub(12),
+                body,
+            );
+            y += 1;
 
-        // Honest APT Permissions / System Impact section
-        put_trunc(buf, x, y, "ACCESS & TRUST (APT)", w, accent);
-        y += 1;
-        put_trunc(
-            buf,
-            x,
-            y,
-            "! Runs with your full user permissions (system package · no sandbox)",
-            w,
-            Style::default().fg(design.color(ColorRole::Warn)),
-        );
-        y += 1;
-        let facts_line = match self.detail_access.get(pkg) {
-            Some(f) if f.installed => format!(
-                "services: {} · setuid: {} · conffiles: {}",
-                if f.services.is_empty() {
-                    "none".to_string()
-                } else {
-                    f.services.join(", ")
-                },
-                if f.has_setuid { "yes" } else { "no" },
-                f.conffiles_count
-            ),
-            _ => {
-                "services / setuid / /etc files: unknown until installed (no AppStream)".to_string()
-            }
-        };
-        put_trunc(buf, x, y, &facts_line, w, dim);
-        y += 2;
+            let (dl, disk) = self
+                .meta
+                .get(pkg)
+                .map(|m| (format_bytes(m.download_bytes), format_kb(m.installed_kb)))
+                .unwrap_or_else(|| ("…".to_string(), "…".to_string()));
+            let delta = self
+                .detail_preview
+                .get(pkg)
+                .map(|p| {
+                    format!(
+                        " · +{} deps (+{})",
+                        p.plan.installs.len(),
+                        format_kb(p.net_disk_kb.max(0) as u64)
+                    )
+                })
+                .unwrap_or_default();
+            put_trunc(buf, x, y, "Size", 12, dim);
+            put_trunc(
+                buf,
+                x + 12,
+                y,
+                &format!("Download {dl} · On disk {disk}{delta}"),
+                w.saturating_sub(12),
+                body,
+            );
+            y += 1;
 
-        // Description lines if space allows
-        if let Some(m) = self.meta.get(pkg) {
-            for para in m.description.iter().take(4) {
-                if y >= inner.bottom().saturating_sub(3) {
-                    break;
-                }
-                if para.is_empty() {
-                    continue;
-                }
-                put_trunc(buf, x, y, para, w, body);
+            if let Some(m) = self.meta.get(pkg) {
+                let (badge, reason) = m.source_badge();
+                put_trunc(buf, x, y, "Source", 12, dim);
+                put_trunc(
+                    buf,
+                    x + 12,
+                    y,
+                    &format!("{badge} ({reason})"),
+                    w.saturating_sub(12),
+                    body,
+                );
                 y += 1;
+                if !m.homepage.is_empty() {
+                    put_trunc(buf, x, y, "Home", 12, dim);
+                    put_trunc(buf, x + 12, y, &m.homepage, w.saturating_sub(12), dim);
+                    y += 1;
+                }
+            }
+            y += 1;
+
+            // Honest APT Permissions / System Impact section
+            put_trunc(buf, x, y, "ACCESS & TRUST (APT)", w, accent);
+            y += 1;
+            put_trunc(
+                buf,
+                x,
+                y,
+                "! Runs with your full user permissions (system package · no sandbox)",
+                w,
+                Style::default().fg(design.color(ColorRole::Warn)),
+            );
+            y += 1;
+            let facts_line = match self.detail_access.get(pkg) {
+                Some(f) if f.installed => format!(
+                    "services: {} · setuid: {} · conffiles: {}",
+                    if f.services.is_empty() {
+                        "none".to_string()
+                    } else {
+                        f.services.join(", ")
+                    },
+                    if f.has_setuid { "yes" } else { "no" },
+                    f.conffiles_count
+                ),
+                _ => "services / setuid / /etc files: unknown until installed (no AppStream)"
+                    .to_string(),
+            };
+            put_trunc(buf, x, y, &facts_line, w, dim);
+            y += 2;
+
+            // Description lines if space allows
+            if let Some(m) = self.meta.get(pkg) {
+                for para in m.description.iter().take(4) {
+                    if y >= inner.bottom().saturating_sub(3) {
+                        break;
+                    }
+                    if para.is_empty() {
+                        continue;
+                    }
+                    put_trunc(buf, x, y, para, w, body);
+                    y += 1;
+                }
             }
         }
 
@@ -2874,8 +3090,8 @@ impl Screen for SoftwareScreen {
             if key.modifiers.is_empty() {
                 match key.code {
                     KeyCode::Char('i') | KeyCode::Enter => {
-                        if !self.installed.contains_key(&pkg) {
-                            self.propose_transaction(PendingAction::Install(pkg));
+                        if !self.is_app_ref_installed(&app_clone) {
+                            self.propose_app_install(&app_clone);
                         } else {
                             self.open_app(&app_clone);
                         }
@@ -2892,8 +3108,8 @@ impl Screen for SoftwareScreen {
                         return Outcome::Consumed;
                     }
                     KeyCode::Char('r') => {
-                        if self.installed.contains_key(&pkg) {
-                            self.propose_transaction(PendingAction::Remove(pkg));
+                        if self.is_app_ref_installed(&app_clone) {
+                            self.propose_app_remove(&app_clone);
                         }
                         return Outcome::Consumed;
                     }
@@ -2961,18 +3177,16 @@ impl Screen for SoftwareScreen {
                     return Outcome::Consumed;
                 }
                 KeyCode::Char('r') => {
-                    if let Some(RowTag::App(app)) = self.selected_tag().cloned() {
-                        let pkg = app.package_name(&self.catalog).to_string();
-                        if self.installed.contains_key(&pkg) {
-                            self.propose_transaction(PendingAction::Remove(pkg));
-                        }
+                    if let Some(RowTag::App(app)) = self.selected_tag().cloned()
+                        && self.is_app_ref_installed(&app)
+                    {
+                        self.propose_app_remove(&app);
                     }
                     return Outcome::Consumed;
                 }
                 KeyCode::Char('i') => {
                     if let Some(RowTag::App(app)) = self.selected_tag().cloned() {
-                        let pkg = app.package_name(&self.catalog).to_string();
-                        self.propose_transaction(PendingAction::Install(pkg));
+                        self.propose_app_install(&app);
                     }
                     return Outcome::Consumed;
                 }
@@ -3112,14 +3326,14 @@ impl Screen for SoftwareScreen {
                     let pkg = app_c.package_name(&self.catalog).to_string();
                     match btn {
                         DetailBtn::Install => {
-                            self.propose_transaction(PendingAction::Install(pkg));
+                            self.propose_app_install(&app_c);
                         }
                         DetailBtn::Update => {
                             self.propose_transaction(PendingAction::UpdatePackages(vec![pkg]));
                         }
                         DetailBtn::Open => self.open_app(&app_c),
                         DetailBtn::Remove => {
-                            self.propose_transaction(PendingAction::Remove(pkg));
+                            self.propose_app_remove(&app_c);
                         }
                         DetailBtn::Back => {
                             let Phase::Detail { from, .. } = self.take_phase() else {

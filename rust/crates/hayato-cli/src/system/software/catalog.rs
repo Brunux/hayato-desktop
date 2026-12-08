@@ -84,6 +84,53 @@ pub struct CatalogApp {
     pub keywords: Vec<String>,
     #[serde(default)]
     pub launch: Option<String>,
+    /// Optional user-local installer script under `/usr/share/hayato/software/installers/`
+    /// for top tools not available in Debian APT (installs into `~/.local/bin`, zero root).
+    #[serde(default)]
+    pub install_script: Option<String>,
+    /// Binary installed into `~/.local/bin/<bin>` by `install_script`.
+    #[serde(default)]
+    pub installed_bin: Option<String>,
+}
+
+impl CatalogApp {
+    pub fn is_script_app(&self) -> bool {
+        self.install_script.is_some()
+    }
+
+    pub fn bin_name(&self) -> &str {
+        self.installed_bin.as_deref().unwrap_or(&self.id)
+    }
+
+    /// Resolve the user-local binary path (`~/.local/bin/<bin>`).
+    pub fn local_bin_path(&self) -> Option<PathBuf> {
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/bin").join(self.bin_name()))
+    }
+
+    /// True if the script-managed binary exists in `~/.local/bin` or on `PATH`.
+    pub fn is_script_installed(&self) -> bool {
+        if self.local_bin_path().is_some_and(|p| p.is_file()) {
+            return true;
+        }
+        crate::system::have(self.bin_name())
+    }
+
+    /// Locate the shipped installer script (`/usr/share/hayato/software/installers/<name>`),
+    /// with a repo-local fallback when running directly from a source checkout.
+    pub fn resolve_install_script(&self) -> Option<PathBuf> {
+        let script = self.install_script.as_deref()?;
+        let system_path = PathBuf::from("/usr/share/hayato/software/installers").join(script);
+        if system_path.is_file() {
+            return Some(system_path);
+        }
+        let repo_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../uis/sway/files/usr/share/hayato/software/installers")
+            .join(script);
+        if repo_path.is_file() {
+            return Some(repo_path);
+        }
+        Some(system_path)
+    }
 }
 
 fn default_weight() -> AppWeight {
@@ -306,11 +353,33 @@ mod tests {
     #[test]
     fn builtin_catalog_validates_cleanly() {
         let cat = Catalog::from_json(BUILTIN_CATALOG_JSON).unwrap();
-        assert!(cat.intents.len() >= 12);
-        assert!(cat.apps.len() >= 45);
+        assert!(cat.intents.len() >= 14);
+        assert!(cat.apps.len() >= 70);
         for intent in &cat.intents {
             assert!(!intent.apps.is_empty(), "empty intent: {}", intent.id);
         }
+        assert!(cat.intents.iter().any(|i| i.id == "offense-security"));
+        assert!(cat.intents.iter().any(|i| i.id == "defense-security"));
+        // Every script-backed app must point to a real shipped installer script.
+        let mut script_count = 0usize;
+        for app in &cat.apps {
+            if let Some(script) = &app.install_script {
+                script_count += 1;
+                let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../../uis/sway/files/usr/share/hayato/software/installers")
+                    .join(script);
+                assert!(
+                    path.is_file(),
+                    "catalog app `{}` references missing installer script {}",
+                    app.id,
+                    path.display()
+                );
+            }
+        }
+        assert!(
+            script_count >= 6,
+            "expected script installers for non-APT security tools"
+        );
     }
 
     #[test]

@@ -262,7 +262,12 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
    via channel (`Phase::Simulating` in `software/mod.rs`, `PkgStage::Working` in `pkg.rs`) with
    live `BRAILLE_SPINNER` indicators (`80 ms` tick only while working, `0 Hz` idle), key disk
    cache (`$XDG_CACHE_HOME/hayato/software/meta/`) by `/var/lib/apt/lists` mtime, and route every
-   install/update/remove/cleanup through `pkg_guard`. Keep `bar-updates` and `hayato menu pkg`
+   APT install/update/remove/cleanup through `pkg_guard`. Catalog entries that are not packaged in
+   Debian APT (e.g. `nuclei`, `subfinder`, `feroxbuster`, `trivy`, `gitleaks`, `syft` under
+   *Offense security* and *Defense security*) declare `install_script` + `installed_bin` pointing to
+   zero-root user-local scripts under `/usr/share/hayato/software/installers/` that verify SHA-256
+   and install into `~/.local/bin` via `Task::start_steps` (supporting `--remove`), validated by
+   `catalog::tests::builtin_catalog_validates_cleanly`. Keep `bar-updates` and `hayato menu pkg`
    intact as the low-level package fallback.
 13. **A file card opens its folder**: a notification about a written file carries the
    `x-hayato-open-path` hint (`Card::open_path`, `hayato notify --open`, or `BUSY_OPEN` for a

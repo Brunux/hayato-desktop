@@ -96,6 +96,22 @@
       "glyph": "code",
       "keywords": ["dev", "developer", "git", "compile", "build", "c", "c++", "neovim", "vim", "editor"],
       "apps": ["git", "build-essential", "neovim", "geany"]
+    },
+    {
+      "id": "offense-security",
+      "title": "Offense security",
+      "blurb": "Authorized pentesting, recon, web fuzzing, packet & binary analysis",
+      "glyph": "target",
+      "keywords": ["offense", "offensive", "security", "pentest", "redteam", "red", "recon", "scanner", "fuzz", "ctf", "audit"],
+      "apps": ["nmap", "ffuf", "gobuster", "nuclei", "subfinder", "feroxbuster", "sqlmap", "nikto", "hydra", "john", "hashcat", "masscan", "aircrack-ng", "tshark", "gdb-multiarch"]
+    },
+    {
+      "id": "defense-security",
+      "title": "Defense security",
+      "blurb": "Hardening audits, firewalls, IDS, malware/secret scanning & SBOMs",
+      "glyph": "shield",
+      "keywords": ["defense", "defensive", "security", "blueteam", "blue", "hardening", "firewall", "ids", "malware", "forensics", "sbom", "secrets", "audit"],
+      "apps": ["lynis", "ufw", "fail2ban", "trivy", "gitleaks", "syft", "suricata", "clamav", "rkhunter", "aide", "yara", "wireshark", "tcpdump", "age"]
     }
   ],
   "apps": [
@@ -575,6 +591,279 @@
       "weight": "light",
       "keywords": ["vim", "neovim", "editor", "code"],
       "launch": "foot -e nvim"
+    },
+    {
+      "id": "nmap",
+      "name": "Nmap",
+      "package": "nmap",
+      "summary": "Industry-standard network discovery, port scanning and NSE security auditing.",
+      "weight": "light",
+      "keywords": ["offense", "security", "network", "scanner", "ports", "recon", "pentest"],
+      "launch": null
+    },
+    {
+      "id": "ffuf",
+      "name": "ffuf",
+      "package": "ffuf",
+      "summary": "Fast Go web fuzzer for content, parameter and virtual-host discovery.",
+      "weight": "light",
+      "keywords": ["offense", "security", "fuzz", "web", "recon", "pentest"],
+      "launch": null
+    },
+    {
+      "id": "gobuster",
+      "name": "Gobuster",
+      "package": "gobuster",
+      "summary": "Directory, DNS subdomain and virtual host brute-forcing CLI.",
+      "weight": "light",
+      "keywords": ["offense", "security", "web", "dns", "recon", "pentest"],
+      "launch": null
+    },
+    {
+      "id": "nuclei",
+      "name": "Nuclei",
+      "package": "nuclei",
+      "summary": "ProjectDiscovery fast YAML-template vulnerability scanner (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["offense", "security", "scanner", "cve", "templates", "web", "pentest"],
+      "launch": null,
+      "install_script": "install-nuclei.sh",
+      "installed_bin": "nuclei"
+    },
+    {
+      "id": "subfinder",
+      "name": "Subfinder",
+      "package": "subfinder",
+      "summary": "ProjectDiscovery passive subdomain discovery tool (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["offense", "security", "recon", "dns", "subdomains", "pentest"],
+      "launch": null,
+      "install_script": "install-subfinder.sh",
+      "installed_bin": "subfinder"
+    },
+    {
+      "id": "feroxbuster",
+      "name": "Feroxbuster",
+      "package": "feroxbuster",
+      "summary": "Fast Rust recursive web content and directory discovery (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["offense", "security", "web", "fuzz", "recon", "rust"],
+      "launch": null,
+      "install_script": "install-feroxbuster.sh",
+      "installed_bin": "feroxbuster"
+    },
+    {
+      "id": "sqlmap",
+      "name": "sqlmap",
+      "package": "sqlmap",
+      "summary": "Automated SQL injection detection and authorized database security testing.",
+      "weight": "light",
+      "keywords": ["offense", "security", "sqli", "web", "database", "pentest"],
+      "launch": null
+    },
+    {
+      "id": "nikto",
+      "name": "Nikto",
+      "package": "nikto",
+      "summary": "Web server scanner for dangerous files, outdated software and headers.",
+      "weight": "light",
+      "keywords": ["offense", "security", "web", "scanner", "http", "pentest"],
+      "launch": null
+    },
+    {
+      "id": "hydra",
+      "name": "Hydra",
+      "package": "hydra",
+      "summary": "Parallelized network login auditing across SSH, HTTP, SMB and more.",
+      "weight": "light",
+      "keywords": ["offense", "security", "auth", "credentials", "audit", "pentest"],
+      "launch": null
+    },
+    {
+      "id": "john",
+      "name": "John the Ripper",
+      "package": "john",
+      "summary": "Classic password strength auditing and hash cracking toolkit.",
+      "weight": "light",
+      "keywords": ["offense", "security", "password", "hash", "audit", "ctf"],
+      "launch": null
+    },
+    {
+      "id": "hashcat",
+      "name": "Hashcat",
+      "package": "hashcat",
+      "summary": "High-performance password recovery and hash strength benchmarking.",
+      "weight": "medium",
+      "keywords": ["offense", "security", "hash", "password", "audit", "ctf"],
+      "launch": null
+    },
+    {
+      "id": "masscan",
+      "name": "Masscan",
+      "package": "masscan",
+      "summary": "High-speed asynchronous TCP port scanner for large authorized ranges.",
+      "weight": "light",
+      "keywords": ["offense", "security", "network", "ports", "scanner", "recon"],
+      "launch": null
+    },
+    {
+      "id": "aircrack-ng",
+      "name": "Aircrack-ng",
+      "package": "aircrack-ng",
+      "summary": "Complete 802.11 Wi-Fi monitoring, capture and security auditing suite.",
+      "weight": "light",
+      "keywords": ["offense", "security", "wifi", "wireless", "wpa", "audit"],
+      "launch": null
+    },
+    {
+      "id": "tshark",
+      "name": "TShark",
+      "package": "tshark",
+      "summary": "Terminal Wireshark packet capture and deep network protocol dissector.",
+      "weight": "light",
+      "keywords": ["offense", "defense", "security", "packets", "pcap", "network"],
+      "launch": null
+    },
+    {
+      "id": "gdb-multiarch",
+      "name": "GDB Multiarch",
+      "package": "gdb-multiarch",
+      "summary": "GNU debugger supporting ARM64, x86_64 and MIPS binaries for reverse engineering.",
+      "weight": "medium",
+      "keywords": ["offense", "security", "reverse", "binary", "debug", "ctf"],
+      "launch": null
+    },
+    {
+      "id": "lynis",
+      "name": "Lynis",
+      "package": "lynis",
+      "summary": "Linux security auditing, compliance checking and hardening recommendations.",
+      "weight": "light",
+      "keywords": ["defense", "security", "audit", "hardening", "compliance", "blueteam"],
+      "launch": null
+    },
+    {
+      "id": "ufw",
+      "name": "UFW Firewall",
+      "package": "ufw",
+      "summary": "Uncomplicated host firewall integrated with Hayato Settings.",
+      "weight": "light",
+      "keywords": ["defense", "security", "firewall", "iptables", "nftables", "hardening"],
+      "launch": null
+    },
+    {
+      "id": "fail2ban",
+      "name": "Fail2ban",
+      "package": "fail2ban",
+      "summary": "Intrusion prevention service banning repeated SSH and auth failures.",
+      "weight": "light",
+      "keywords": ["defense", "security", "ids", "ips", "ssh", "hardening", "blueteam"],
+      "launch": null
+    },
+    {
+      "id": "trivy",
+      "name": "Trivy",
+      "package": "trivy",
+      "summary": "Aqua Security vulnerability, misconfiguration & SBOM scanner (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["defense", "security", "cve", "sbom", "container", "iac", "blueteam"],
+      "launch": null,
+      "install_script": "install-trivy.sh",
+      "installed_bin": "trivy"
+    },
+    {
+      "id": "gitleaks",
+      "name": "Gitleaks",
+      "package": "gitleaks",
+      "summary": "Fast Git repository secret, API key and credential leak detector (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["defense", "security", "secrets", "git", "credentials", "devsecops"],
+      "launch": null,
+      "install_script": "install-gitleaks.sh",
+      "installed_bin": "gitleaks"
+    },
+    {
+      "id": "syft",
+      "name": "Syft",
+      "package": "syft",
+      "summary": "Anchore Software Bill of Materials (SBOM) generator for filesystems & images (~/.local/bin).",
+      "weight": "light",
+      "keywords": ["defense", "security", "sbom", "supply-chain", "audit", "devsecops"],
+      "launch": null,
+      "install_script": "install-syft.sh",
+      "installed_bin": "syft"
+    },
+    {
+      "id": "suricata",
+      "name": "Suricata",
+      "package": "suricata",
+      "summary": "High-performance network IDS/IPS and protocol security monitoring engine.",
+      "weight": "medium",
+      "keywords": ["defense", "security", "ids", "ips", "network", "monitoring", "blueteam"],
+      "launch": null
+    },
+    {
+      "id": "clamav",
+      "name": "ClamAV",
+      "package": "clamav",
+      "summary": "Open-source antivirus engine for scanning files, downloads and archives.",
+      "weight": "medium",
+      "keywords": ["defense", "security", "antivirus", "malware", "scanner", "blueteam"],
+      "launch": null
+    },
+    {
+      "id": "rkhunter",
+      "name": "rkhunter",
+      "package": "rkhunter",
+      "summary": "Rootkit, backdoor and suspicious local binary integrity scanner.",
+      "weight": "light",
+      "keywords": ["defense", "security", "rootkit", "malware", "audit", "hardening"],
+      "launch": null
+    },
+    {
+      "id": "aide",
+      "name": "AIDE",
+      "package": "aide",
+      "summary": "Advanced Intrusion Detection Environment for cryptographic file integrity checks.",
+      "weight": "light",
+      "keywords": ["defense", "security", "fim", "integrity", "intrusion", "blueteam"],
+      "launch": null
+    },
+    {
+      "id": "yara",
+      "name": "YARA",
+      "package": "yara",
+      "summary": "Pattern-matching rule engine for malware classification and threat hunting.",
+      "weight": "light",
+      "keywords": ["defense", "security", "malware", "forensics", "rules", "blueteam"],
+      "launch": null
+    },
+    {
+      "id": "wireshark",
+      "name": "Wireshark",
+      "package": "wireshark",
+      "summary": "Graphical network packet capture and deep protocol forensics analyzer.",
+      "weight": "medium",
+      "keywords": ["defense", "offense", "security", "packets", "pcap", "forensics", "network"],
+      "launch": "org.wireshark.Wireshark"
+    },
+    {
+      "id": "tcpdump",
+      "name": "tcpdump",
+      "package": "tcpdump",
+      "summary": "Lightweight command-line packet capture and traffic diagnostics.",
+      "weight": "light",
+      "keywords": ["defense", "security", "packets", "network", "pcap", "forensics"],
+      "launch": null
+    },
+    {
+      "id": "age",
+      "name": "age",
+      "package": "age",
+      "summary": "Simple, modern audited file encryption CLI with small explicit keys.",
+      "weight": "light",
+      "keywords": ["defense", "security", "encrypt", "crypto", "privacy", "keys"],
+      "launch": null
     }
   ]
 }

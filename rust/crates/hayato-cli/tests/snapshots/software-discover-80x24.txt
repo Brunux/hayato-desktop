@@ -14,8 +14,8 @@ Hayato · Software                          3 installed · 3 updates (1 security
 │     Browse & sync  Chromium, Firefox ESR, qBittorrent         1/4 on disk   │
 │     Organize & edit photos  Shotwell, darktable, imv               3 apps   │
 │     Build software  Git, C/C++ Build Tools, Neovim                 4 apps   │
-│                                                                              │
-│                                                                              │
+│     Offense security  Nmap, ffuf, Gobuster                        15 apps   │
+│     Defense security  Lynis, UFW Firewall, Fail2ban               14 apps   │
 │                                                                              │
 │                                                                              │
 │                                                                              │

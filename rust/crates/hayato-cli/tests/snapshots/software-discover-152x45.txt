@@ -14,8 +14,8 @@ Hayato · Software                                                              
 │     Browse & sync  Chromium, Firefox ESR, qBittorrent        1/4 on disk   │ │  ○ HandBrake            medium                                       │
 │     Organize & edit photos  Shotwell, darktable, imv              3 apps   │ │    GUI video transcoder with device presets and batch queue.         │
 │     Build software  Git, C/C++ Build Tools, Neovim                4 apps   │ │  ○ FFmpeg               light                                        │
-│                                                                             │ │    Fast command-line converter, trimmer and muxer for audio & vide…  │
-│                                                                             │ │                                                                      │
+│     Offense security  Nmap, ffuf, Gobuster                       15 apps   │ │    Fast command-line converter, trimmer and muxer for audio & vide…  │
+│     Defense security  Lynis, UFW Firewall, Fail2ban              14 apps   │ │                                                                      │
 │                                                                             │ │                                                                      │
 │                                                                             │ │                                                                      │
 │                                                                             │ │                                                                      │
