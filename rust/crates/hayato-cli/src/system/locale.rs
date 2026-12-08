@@ -51,13 +51,7 @@ pub fn set(locale: &str) -> Result<(), String> {
     if locale.is_empty() || locale.contains(char::is_whitespace) {
         return Err("that is not a locale name".to_string());
     }
-    let req = super::privileged::PrivRequest::new(
-        "Settings",
-        format!("Set the language to {locale}"),
-        "The system language is shared by every user (it applies at the next login).",
-    )
-    .run(format!("localectl set-locale LANG={locale}"))
-    .run(format!("locale-gen {locale}"));
+    let req = locale_request(locale);
     super::privileged::ensure(&req)?;
     run_cached(&["localectl", "set-locale", &format!("LANG={locale}")])?;
     // Debian keeps locale generation separate. A missing helper is not fatal:
@@ -66,6 +60,51 @@ pub fn set(locale: &str) -> Result<(), String> {
         let _ = run_cached(&["/usr/sbin/locale-gen", locale]);
     }
     Ok(())
+}
+
+/// Interactive `TaskView` wrapper for setting and generating a locale so the
+/// multi-second `locale-gen` step streams live progress instead of freezing the UI.
+pub fn set_task(locale: &str) -> Result<hayato_ui::TaskView, String> {
+    if locale.is_empty() || locale.contains(char::is_whitespace) {
+        return Err("that is not a locale name".to_string());
+    }
+    let req = locale_request(locale);
+    let mut labels = vec![format!("Set system locale to {locale}")];
+    let mut cmds = vec![vec![
+        "sudo".into(),
+        "-n".into(),
+        "localectl".into(),
+        "set-locale".into(),
+        format!("LANG={locale}"),
+    ]];
+    if std::path::Path::new("/usr/sbin/locale-gen").is_file() {
+        labels.push(format!("Generate {locale} locale data"));
+        cmds.push(vec![
+            "sudo".into(),
+            "-n".into(),
+            "/usr/sbin/locale-gen".into(),
+            locale.to_string(),
+        ]);
+    }
+    super::privileged::start_task(
+        &req,
+        "locale-set",
+        format!("Language & region \u{00b7} {locale}"),
+        labels,
+        false,
+        cmds,
+    )
+    .map_err(|e| format!("could not start locale task: {e}"))
+}
+
+fn locale_request(locale: &str) -> super::privileged::PrivRequest {
+    super::privileged::PrivRequest::new(
+        "Settings",
+        format!("Set the language to {locale}"),
+        "The system language is shared by every user (it applies at the next login).",
+    )
+    .run(format!("localectl set-locale LANG={locale}"))
+    .run(format!("locale-gen {locale}"))
 }
 
 #[cfg(test)]

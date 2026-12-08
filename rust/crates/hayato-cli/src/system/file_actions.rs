@@ -429,30 +429,36 @@ pub fn menu_for_path(
                     .unwrap_or_else(|| base.clone());
                 let out = parent.join(format!("{stem}-signed.pdf"));
                 if crate::system::have("xournalpp") {
-                    match Command::new("xournalpp")
-                        .arg(format!("--create-pdf={}", out.display()))
-                        .arg(&target)
-                        .status()
-                    {
-                        Ok(status) if status.success() && out.exists() => {
-                            crate::system::say_open(
-                                "Signed PDF",
-                                format!("Exported {}", out.display()),
-                                Urgency::Normal,
-                                Glyph::Pdf,
-                                &out,
-                            );
-                        }
-                        Ok(status) => {
-                            status_note = Some(format!(
-                                "xournalpp exited {status} without writing {}",
-                                out.display()
-                            ));
-                        }
-                        Err(error) => {
-                            status_note = Some(format!("Cannot run xournalpp: {error}"));
-                        }
+                    let title = format!("Export {stem} to PDF");
+                    let tag = format!("export-ink-{}", std::process::id());
+                    let cmd = vec![
+                        "xournalpp".to_string(),
+                        format!("--create-pdf={}", out.display()),
+                        target.to_string_lossy().to_string(),
+                    ];
+                    let task = Task::start_steps(
+                        &tag,
+                        title.clone(),
+                        vec![format!("Export {}", out.display())],
+                        true,
+                        vec![cmd],
+                    )
+                    .map_err(|e| {
+                        crate::Failure::new("Export PDF", format!("Cannot run xournalpp: {e}"))
+                    })?;
+                    let mut view = TaskView::new(task);
+                    let code = crate::run_screen(terminal, design, &title, &mut view)?;
+                    if out.exists() {
+                        crate::system::say_open(
+                            "Signed PDF",
+                            format!("Exported {}", out.display()),
+                            Urgency::Normal,
+                            Glyph::Pdf,
+                            &out,
+                        );
+                        return Ok(code);
                     }
+                    status_note = Some(format!("Did not write {}", out.display()));
                 } else {
                     status_note =
                         Some("xournalpp is not installed (apt install xournalpp)".to_string());

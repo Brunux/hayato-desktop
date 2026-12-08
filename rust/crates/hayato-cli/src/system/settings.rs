@@ -1116,6 +1116,7 @@ fn build_rows(section: Section) -> (Vec<hayato_ui::Row>, Vec<String>) {
 const HIT_SECTION_BASE: usize = 20_000;
 
 type SectionProbe = (usize, Vec<hayato_ui::Row>, Vec<String>);
+type InlineAction = (String, std::sync::mpsc::Receiver<(Option<String>, usize)>);
 
 /// Master-Detail Settings Control Center.
 ///
@@ -1139,6 +1140,7 @@ pub struct SettingsScreen {
     static_mode: bool,
     probe_rx: Option<std::sync::mpsc::Receiver<SectionProbe>>,
     pending_probes: usize,
+    action_rx: Option<InlineAction>,
     spinner_idx: usize,
 }
 
@@ -1207,6 +1209,7 @@ impl SettingsScreen {
             static_mode: false,
             probe_rx: Some(rx),
             pending_probes: total_sections,
+            action_rx: None,
             spinner_idx: 0,
         };
         if resume.filter.is_empty() {
@@ -1261,6 +1264,7 @@ impl SettingsScreen {
             static_mode: true,
             probe_rx: None,
             pending_probes: 0,
+            action_rx: None,
             spinner_idx: 0,
         };
         screen.load_section(0);
@@ -1354,7 +1358,9 @@ impl SettingsScreen {
         if done {
             self.probe_rx = None;
             self.pending_probes = 0;
-            self.header = Header::new("Hayato").subtitle("Settings");
+            if self.action_rx.is_none() {
+                self.header = Header::new("Hayato").subtitle("Settings");
+            }
         }
         if changed {
             let prev_key = self.current_selected_key();
@@ -1375,6 +1381,66 @@ impl SettingsScreen {
             }
         }
         changed
+    }
+
+    fn spawn_section_refresh(&mut self, idx: usize) {
+        if idx >= Section::ALL.len() {
+            return;
+        }
+        let section = Section::ALL[idx];
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = std::thread::Builder::new()
+            .name("hayato-settings-refresh".into())
+            .spawn(move || {
+                let (rows, keys) = build_rows(section);
+                let _ = tx.send((idx, rows, keys));
+            });
+        self.probe_rx = Some(rx);
+        self.pending_probes = 1;
+    }
+
+    fn poll_action(&mut self) -> bool {
+        let Some((_, rx)) = &self.action_rx else {
+            return false;
+        };
+        match rx.try_recv() {
+            Ok((banner, refresh_idx)) => {
+                self.action_rx = None;
+                self.banner = banner;
+                if self.probe_rx.is_none() {
+                    self.header = Header::new("Hayato").subtitle("Settings");
+                }
+                self.spawn_section_refresh(refresh_idx);
+                true
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => false,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.action_rx = None;
+                if self.probe_rx.is_none() {
+                    self.header = Header::new("Hayato").subtitle("Settings");
+                }
+                true
+            }
+        }
+    }
+
+    fn start_inline_action<F>(&mut self, label: &str, refresh_idx: usize, work: F)
+    where
+        F: FnOnce() -> Option<String> + Send + 'static,
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = std::thread::Builder::new()
+            .name("hayato-settings-action".into())
+            .spawn(move || {
+                let msg = work();
+                let _ = tx.send((msg, refresh_idx));
+            });
+        self.spinner_idx = 0;
+        let sp = BRAILLE_SPINNER[0];
+        let status = format!("{sp} {label}");
+        self.banner = Some(status.clone());
+        self.header = Header::new("Hayato").subtitle("Settings").status(status);
+        self.action_rx = Some((label.to_string(), rx));
     }
 
     fn load_section(&mut self, idx: usize) {
@@ -1506,10 +1572,52 @@ impl SettingsScreen {
     }
 
     fn activate_selected(&mut self) -> Outcome {
+        if self.action_rx.is_some() {
+            return Outcome::Consumed;
+        }
         if let Some(index) = self.list.selected_index()
-            && let Some(key) = self.keys.get(index)
+            && let Some(key) = self.keys.get(index).cloned()
         {
-            self.selected_key = Some(key.clone());
+            if !self.static_mode {
+                match key.as_str() {
+                    "wifi-radio" => {
+                        self.start_inline_action("Toggling Wi-Fi radio\u{2026}", 0, || {
+                            let on = wifi_on();
+                            let action = if on { "off" } else { "on" };
+                            if checked(&["nmcli", "radio", "wifi", action]).is_err() {
+                                Some(format!("Could not turn Wi-Fi radio {action}"))
+                            } else {
+                                Some(format!("Wi-Fi radio turned {action}"))
+                            }
+                        });
+                        return Outcome::Consumed;
+                    }
+                    "bt-radio" => {
+                        self.start_inline_action("Toggling Bluetooth radio\u{2026}", 0, || {
+                            let on = bt_on();
+                            let action = if on { "off" } else { "on" };
+                            if checked(&["bluetoothctl", "power", action]).is_err() {
+                                Some(format!("Could not power Bluetooth controller {action}"))
+                            } else {
+                                super::bluetooth::signal_bar();
+                                Some(format!("Bluetooth controller powered {action}"))
+                            }
+                        });
+                        return Outcome::Consumed;
+                    }
+                    "portal" => {
+                        self.start_inline_action("Opening network sign-in\u{2026}", 0, || {
+                            match super::portal::open() {
+                                Ok(url) => Some(format!("Opened the sign-in page: {url}")),
+                                Err(reason) => Some(reason),
+                            }
+                        });
+                        return Outcome::Consumed;
+                    }
+                    _ => {}
+                }
+            }
+            self.selected_key = Some(key);
             return Outcome::Done(hayato_ui::app::exit::OK);
         }
         Outcome::Continue
@@ -1518,13 +1626,21 @@ impl SettingsScreen {
 
 impl Screen for SettingsScreen {
     fn needs_tick(&self) -> Option<std::time::Duration> {
-        self.probe_rx
-            .is_some()
+        (self.probe_rx.is_some() || self.action_rx.is_some())
             .then_some(std::time::Duration::from_millis(80))
     }
 
     fn tick(&mut self) -> Outcome {
+        let mut changed = self.poll_action();
         if self.poll_probes() {
+            changed = true;
+        }
+        if let Some((label, _)) = &self.action_rx {
+            self.spinner_idx = (self.spinner_idx + 1) % BRAILLE_SPINNER.len();
+            let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+            let status = format!("{sp} {label}");
+            self.banner = Some(status.clone());
+            self.header = Header::new("Hayato").subtitle("Settings").status(status);
             return Outcome::Consumed;
         }
         if self.probe_rx.is_some() {
@@ -1541,10 +1657,15 @@ impl Screen for SettingsScreen {
             }
             return Outcome::Consumed;
         }
-        Outcome::Continue
+        if changed {
+            Outcome::Consumed
+        } else {
+            Outcome::Continue
+        }
     }
 
     fn draw(&mut self, ctx: &mut BodyCtx) {
+        self.poll_action();
         self.poll_probes();
         let (left, right) = Self::split_panes(ctx.area);
         let was_dual = self.dual_pane.replace(right.is_some());
@@ -2452,10 +2573,21 @@ fn dispatch_key(
                 if code == 0
                     && let Some(locale) = picker.answers().first()
                 {
-                    match super::locale::set(locale) {
-                        Ok(()) => {
-                            banner =
-                                Some(format!("Language & region: {locale} (log out and back in)"));
+                    match super::locale::set_task(locale) {
+                        Ok(mut view) => {
+                            let _ = crate::run_screen(
+                                terminal,
+                                design,
+                                "Language & region",
+                                &mut view,
+                            )?;
+                            if view.task().state == hayato_ui::TaskState::Done {
+                                banner = Some(format!(
+                                    "Language & region: {locale} (log out and back in)"
+                                ));
+                            } else if let Some(msg) = view.task().result.clone() {
+                                banner = Some(msg);
+                            }
                         }
                         Err(error) => banner = Some(format!("Could not set locale: {error}")),
                     }
@@ -3001,20 +3133,49 @@ fn dispatch_key(
             let _ = super::vpn::menu(terminal, design)?;
         }
         "firewall" => match firewall_enabled() {
-            Some(true) => match gated(
-                &firewall_request("Turn off the firewall", "ufw disable"),
-                &["ufw", "disable"],
-            ) {
-                Ok(_) => banner = Some("Firewall (UFW) disabled".to_string()),
-                Err(e) => banner = Some(format!("Could not disable firewall: {e}")),
-            },
-            Some(false) => match gated(
-                &firewall_request("Turn on the firewall", "ufw --force enable"),
-                &["ufw", "--force", "enable"],
-            ) {
-                Ok(_) => banner = Some("Firewall (UFW) enabled".to_string()),
-                Err(e) => banner = Some(format!("Could not enable firewall: {e}")),
-            },
+            Some(enabled) => {
+                let (req, title, step, cmd, ok_msg) = if enabled {
+                    (
+                        firewall_request("Turn off the firewall", "ufw disable"),
+                        "Disable firewall",
+                        "Disable UFW firewall",
+                        vec!["sudo".into(), "-n".into(), "ufw".into(), "disable".into()],
+                        "Firewall (UFW) disabled",
+                    )
+                } else {
+                    (
+                        firewall_request("Turn on the firewall", "ufw --force enable"),
+                        "Enable firewall",
+                        "Enable UFW firewall",
+                        vec![
+                            "sudo".into(),
+                            "-n".into(),
+                            "ufw".into(),
+                            "--force".into(),
+                            "enable".into(),
+                        ],
+                        "Firewall (UFW) enabled",
+                    )
+                };
+                match super::privileged::start_task(
+                    &req,
+                    "firewall",
+                    title,
+                    vec![step.to_string()],
+                    false,
+                    vec![cmd],
+                ) {
+                    Ok(mut view) => {
+                        let _ = crate::run_screen(terminal, design, "Firewall", &mut view)?;
+                        if view.task().state == hayato_ui::TaskState::Done {
+                            banner = Some(ok_msg.to_string());
+                        } else if let Some(msg) = view.task().result.clone() {
+                            banner = Some(msg);
+                        }
+                    }
+                    Err(e) => banner = Some(format!("Could not update firewall: {e}")),
+                }
+            }
             None => {
                 banner = Some("Install ufw to manage the firewall".to_string());
             }

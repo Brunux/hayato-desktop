@@ -29,7 +29,7 @@ use hayato_theme::{Theme, builtin};
 use hayato_ui::widgets::put_trunc;
 use hayato_ui::{
     BodyCtx, ColorRole, Design, Glyph, Header, Input, KeyHint, ListAction, ListState, Outcome, Row,
-    Screen, TextStyle, Urgency, draw_badge, draw_card, draw_filter_bar,
+    Screen, Task, TaskView, TextStyle, Urgency, draw_badge, draw_card, draw_filter_bar,
 };
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
@@ -1768,30 +1768,32 @@ fn export_ink(
         return Ok(());
     }
     let out = unique_path(&out_dir, &stem(&path), "pdf");
-    let status = Command::new("xournalpp")
-        .arg(format!("--create-pdf={}", out.display()))
-        .arg(&path)
-        .status();
-    match status {
-        Ok(status) if status.success() && out.exists() => {
-            crate::system::say_open(
-                "Signed PDF",
-                format!("Exported {}", out.display()),
-                Urgency::Normal,
-                Glyph::File,
-                &out,
-            );
-        }
-        Ok(status) => {
-            crate::system::say(
-                "Export an ink note",
-                format!(
-                    "xournalpp exited {status} without writing {}",
-                    out.display()
-                ),
-                Urgency::Critical,
-                Glyph::Warning,
-            );
+    let title = format!("Export {} to PDF", stem(&path));
+    let tag = format!("ink-pdf-{}", std::process::id());
+    let cmd = vec![
+        "xournalpp".to_string(),
+        format!("--create-pdf={}", out.display()),
+        path.to_string_lossy().to_string(),
+    ];
+    match Task::start_steps(
+        &tag,
+        title.clone(),
+        vec![format!("Export {}", out.display())],
+        true,
+        vec![cmd],
+    ) {
+        Ok(task) => {
+            let mut view = TaskView::new(task);
+            let _ = crate::run_screen(terminal, design, &title, &mut view)?;
+            if out.exists() {
+                crate::system::say_open(
+                    "Signed PDF",
+                    format!("Exported {}", out.display()),
+                    Urgency::Normal,
+                    Glyph::File,
+                    &out,
+                );
+            }
         }
         Err(error) => {
             crate::system::say(

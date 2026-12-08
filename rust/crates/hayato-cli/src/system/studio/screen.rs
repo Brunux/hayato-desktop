@@ -8,10 +8,11 @@
 
 use std::cell::RefCell;
 use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use hayato_ui::recording::{self, Options};
-use hayato_ui::widgets::{put, put_trunc};
+use hayato_ui::widgets::{BRAILLE_SPINNER, put, put_trunc};
 use hayato_ui::{
     BodyCtx, ColorRole, Confirm, ConfirmAction, Design, Header, KeyHint, Outcome, Screen,
     TextStyle, draw_badge, draw_card,
@@ -62,6 +63,8 @@ pub struct StudioScreen {
     last_snap: Option<PathBuf>,
     recent: Vec<RecentItem>,
     status_line: String,
+    snap_rx: Option<Receiver<Result<PathBuf, String>>>,
+    spinner_idx: usize,
     hits: RefCell<StudioHits>,
     header: Header,
     keybar: Vec<KeyHint>,
@@ -107,6 +110,8 @@ impl StudioScreen {
             last_snap: None,
             recent,
             status_line,
+            snap_rx: None,
+            spinner_idx: 0,
             hits: RefCell::new(StudioHits::default()),
             header: Header::new("Hayato").subtitle("Studio"),
             keybar: Vec::new(),
@@ -137,6 +142,8 @@ impl StudioScreen {
             last_snap: None,
             recent: Vec::new(),
             status_line: "Ready".to_string(),
+            snap_rx: None,
+            spinner_idx: 0,
             hits: RefCell::new(StudioHits::default()),
             header: Header::new("Hayato").subtitle("Studio"),
             keybar: Vec::new(),
@@ -150,9 +157,13 @@ impl StudioScreen {
     }
 
     fn sync_chrome(&mut self) {
-        self.header = Header::new("Hayato")
-            .subtitle("Studio")
-            .status(format!("● READY · {}", self.webcam_label));
+        let status = if self.snap_rx.is_some() {
+            let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+            format!("{sp} Capturing photo\u{2026}")
+        } else {
+            format!("● READY · {}", self.webcam_label)
+        };
+        self.header = Header::new("Hayato").subtitle("Studio").status(status);
         self.keybar = match self.mode {
             StudioMode::Screen => {
                 let mut k = Vec::new();
@@ -213,20 +224,18 @@ impl StudioScreen {
     }
 
     fn do_snap(&mut self) {
-        match super::snap_photo(self.options.mirror) {
-            Ok(path) => {
-                let name = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                self.last_snap = Some(path);
-                self.recent = scan_recent();
-                self.status_line = format!("Snapped {name} · ^S shares · ^O opens folder");
-            }
-            Err(e) => {
-                self.status_line = format!("Snap failed: {e}");
-            }
+        if self.snap_rx.is_some() {
+            return;
         }
+        let mirror = self.options.mirror;
+        let (tx, rx) = mpsc::channel();
+        self.snap_rx = Some(rx);
+        self.spinner_idx = 0;
+        self.status_line = format!("{} Capturing photo\u{2026}", BRAILLE_SPINNER[0]);
+        self.sync_chrome();
+        std::thread::spawn(move || {
+            let _ = tx.send(super::snap_photo(mirror));
+        });
     }
 
     fn toggle_viewfinder(&mut self, reduced_motion: bool) {
@@ -301,6 +310,9 @@ impl Screen for StudioScreen {
     }
 
     fn needs_tick(&self) -> Option<Duration> {
+        if self.snap_rx.is_some() {
+            return Some(Duration::from_millis(80));
+        }
         match self.phase {
             StudioPhase::Countdown { .. } => Some(Duration::from_millis(100)),
             _ => None,
@@ -308,6 +320,41 @@ impl Screen for StudioScreen {
     }
 
     fn tick(&mut self) -> Outcome {
+        let mut snap_done = None;
+        if let Some(rx) = &self.snap_rx {
+            match rx.try_recv() {
+                Ok(res) => snap_done = Some(Ok(res)),
+                Err(mpsc::TryRecvError::Disconnected) => snap_done = Some(Err(())),
+                Err(mpsc::TryRecvError::Empty) => {
+                    self.spinner_idx = (self.spinner_idx + 1) % BRAILLE_SPINNER.len();
+                    let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+                    self.status_line = format!("{sp} Capturing photo\u{2026}");
+                    self.sync_chrome();
+                    return Outcome::Consumed;
+                }
+            }
+        }
+        if let Some(done) = snap_done {
+            self.snap_rx = None;
+            if let Ok(res) = done {
+                match res {
+                    Ok(path) => {
+                        let name = path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        self.last_snap = Some(path);
+                        self.recent = scan_recent();
+                        self.status_line = format!("Snapped {name} · ^S shares · ^O opens folder");
+                    }
+                    Err(e) => {
+                        self.status_line = format!("Snap failed: {e}");
+                    }
+                }
+            }
+            self.sync_chrome();
+            return Outcome::Consumed;
+        }
         if let StudioPhase::Countdown { remaining, started } = self.phase {
             let elapsed = started.elapsed().as_secs() as u8;
             if elapsed >= remaining {

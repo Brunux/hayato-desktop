@@ -10,9 +10,10 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant};
 
-use hayato_ui::widgets::{put, put_trunc};
+use hayato_ui::widgets::{BRAILLE_SPINNER, put, put_trunc};
 use hayato_ui::{
     BodyCtx, Border, ColorRole, Design, Glyph, Header, Input, KeyHint, ListAction, ListState,
     Outcome, Row, Screen, TextStyle, draw_card_with, draw_filter_bar, draw_gauge_with,
@@ -147,6 +148,8 @@ struct ReaderRects {
     content: Rect,
 }
 
+type ManLoad = (String, Receiver<(PathBuf, Option<CachedDoc>)>);
+
 /// Interactive Field Manual & Terminal Encyclopedia screen.
 pub struct LearnScreen {
     tab: SidebarTab,
@@ -169,6 +172,11 @@ pub struct LearnScreen {
     search_input: Input,
     search_results: Vec<SearchResult>,
     search_list: ListState,
+    apropos_seq: u64,
+    apropos_pending: Option<(String, Instant)>,
+    apropos_rx: Option<Receiver<(u64, Vec<SearchResult>)>>,
+    man_rx: Option<ManLoad>,
+    spinner_idx: usize,
     sidebar_keyhints: Vec<KeyHint>,
     filter_keyhints: Vec<KeyHint>,
     search_keyhints: Vec<KeyHint>,
@@ -217,6 +225,11 @@ impl LearnScreen {
             search_list: ListState::new()
                 .with_empty("type a query above to search")
                 .ranked(),
+            apropos_seq: 0,
+            apropos_pending: None,
+            apropos_rx: None,
+            man_rx: None,
+            spinner_idx: 0,
             sidebar_keyhints: vec![
                 KeyHint::new("1/2/3", "mode"),
                 KeyHint::new("/", "filter"),
@@ -469,18 +482,26 @@ impl LearnScreen {
             return;
         }
 
-        let output = std::process::Command::new("man")
-            .env("MANWIDTH", PAGE_WRAP_WIDTH.to_string())
-            .env("MAN_KEEP_FORMATTING", "0")
-            .args([section, page])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
-            .output();
-
-        if let Ok(output) = output {
-            if output.status.success() {
-                let content = String::from_utf8_lossy(&output.stdout).to_string();
+        let page_owned = page.to_string();
+        let section_owned = section.to_string();
+        let label = format!("Loading man {page_owned}({section_owned})\u{2026}");
+        let (tx, rx) = mpsc::channel();
+        self.spinner_idx = 0;
+        self.header = Header::new("Hayato")
+            .subtitle("Learn · Field Manual")
+            .status(format!("{} {label}", BRAILLE_SPINNER[0]));
+        self.man_rx = Some((label, rx));
+        std::thread::spawn(move || {
+            let output = std::process::Command::new("man")
+                .env("MANWIDTH", PAGE_WRAP_WIDTH.to_string())
+                .env("MAN_KEEP_FORMATTING", "0")
+                .args([section_owned.as_str(), page_owned.as_str()])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null())
+                .output();
+            let doc = output.ok().filter(|o| o.status.success()).map(|o| {
+                let content = String::from_utf8_lossy(&o.stdout).to_string();
                 let rendered = Self::render_man(&content);
                 let sections = extract_man_sections(&rendered);
                 let lines = rendered
@@ -494,21 +515,16 @@ impl LearnScreen {
                         vec![DocSpan { text: l, style }]
                     })
                     .collect();
-                let doc = CachedDoc {
-                    title: format!("{page}({section})"),
-                    chapter: Some(format!("man({section})")),
+                CachedDoc {
+                    title: format!("{page_owned}({section_owned})"),
+                    chapter: Some(format!("man({section_owned})")),
                     read_minutes: Some(estimate_read_minutes(&content).max(1)),
                     lines,
                     sections,
-                };
-                self.doc_cache.insert(cache_key.clone(), doc.clone());
-                self.active_path = Some(cache_key);
-                self.active_doc = Some(doc);
-                self.wrapped_doc = None;
-                self.content_scroll.set(0);
-                self.set_phase(FocusPane::Reader);
-            }
-        }
+                }
+            });
+            let _ = tx.send((cache_key, doc));
+        });
     }
 
     fn refresh_search_manuals(&mut self) {
@@ -570,50 +586,63 @@ impl LearnScreen {
     }
 
     fn refresh_apropos(&mut self) {
-        let query = self.search_input.text().trim();
-        let mut results = Vec::new();
-        if !query.is_empty() {
+        let query = self.search_input.text().trim().to_string();
+        if query.is_empty() {
+            self.apropos_pending = None;
+            self.apropos_rx = None;
+            self.search_results.clear();
+            self.search_list.set_rows(Vec::new());
+            self.header = Header::new("Hayato").subtitle("Learn · Field Manual");
+            return;
+        }
+        self.apropos_pending = Some((query, Instant::now()));
+        self.spinner_idx = 0;
+        let sp = BRAILLE_SPINNER[0];
+        self.header = Header::new("Hayato")
+            .subtitle("Learn · Field Manual")
+            .status(format!("{sp} Searching man pages\u{2026}"));
+    }
+
+    fn spawn_apropos(&mut self, query: String) {
+        self.apropos_seq = self.apropos_seq.wrapping_add(1);
+        let seq = self.apropos_seq;
+        let (tx, rx) = mpsc::channel();
+        self.apropos_rx = Some(rx);
+        std::thread::spawn(move || {
+            let mut results = Vec::new();
             let output = std::process::Command::new("apropos")
-                .args(["--", query])
+                .args(["--", &query])
                 .stdin(std::process::Stdio::null())
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::null())
                 .output();
-
-            if let Ok(output) = output {
-                if output.status.success() {
-                    let stdout = String::from_utf8_lossy(&output.stdout);
-                    for line in stdout.lines().take(60) {
-                        if let Some(dash_pos) = line.find(" - ") {
-                            let left = &line[..dash_pos];
-                            let desc = &line[dash_pos + 3..];
-                            if let Some(paren) = left.rfind('(') {
-                                let name = left[..paren].trim();
-                                let section = left[paren + 1..].trim_end_matches(')').trim();
-                                if !name.is_empty() && !section.is_empty() {
-                                    results.push(SearchResult {
-                                        title: format!("{name}({section})"),
-                                        detail: desc.to_string(),
-                                        action: SearchAction::OpenManPage(
-                                            name.to_string(),
-                                            section.to_string(),
-                                        ),
-                                    });
-                                }
+            if let Ok(output) = output
+                && output.status.success()
+            {
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                for line in stdout.lines().take(60) {
+                    if let Some(dash_pos) = line.find(" - ") {
+                        let left = &line[..dash_pos];
+                        let desc = &line[dash_pos + 3..];
+                        if let Some(paren) = left.rfind('(') {
+                            let name = left[..paren].trim();
+                            let section = left[paren + 1..].trim_end_matches(')').trim();
+                            if !name.is_empty() && !section.is_empty() {
+                                results.push(SearchResult {
+                                    title: format!("{name}({section})"),
+                                    detail: desc.to_string(),
+                                    action: SearchAction::OpenManPage(
+                                        name.to_string(),
+                                        section.to_string(),
+                                    ),
+                                });
                             }
                         }
                     }
                 }
             }
-        }
-
-        self.search_results = results;
-        let rows = self
-            .search_results
-            .iter()
-            .map(|r| Self::search_row(r, Glyph::Terminal))
-            .collect();
-        self.search_list.set_rows(rows);
+            let _ = tx.send((seq, results));
+        });
     }
 
     fn activate_list_row(&mut self, index: usize) {
@@ -1617,7 +1646,9 @@ impl Screen for LearnScreen {
     }
 
     fn needs_tick(&self) -> Option<Duration> {
-        if self.reduced_motion.get() {
+        if self.apropos_pending.is_some() || self.apropos_rx.is_some() || self.man_rx.is_some() {
+            Some(Duration::from_millis(80))
+        } else if self.reduced_motion.get() {
             None
         } else {
             Some(Duration::from_millis(650))
@@ -1625,8 +1656,80 @@ impl Screen for LearnScreen {
     }
 
     fn tick(&mut self) -> Outcome {
+        let mut changed = false;
+        if let Some((_, at)) = &self.apropos_pending
+            && at.elapsed() >= Duration::from_millis(180)
+            && let Some((q, _)) = self.apropos_pending.take()
+        {
+            self.spawn_apropos(q);
+            changed = true;
+        }
+        let mut apropos_done = None;
+        if let Some(rx) = &self.apropos_rx {
+            match rx.try_recv() {
+                Ok(res) => apropos_done = Some(Ok(res)),
+                Err(mpsc::TryRecvError::Disconnected) => apropos_done = Some(Err(())),
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        if let Some(done) = apropos_done {
+            self.apropos_rx = None;
+            if let Ok((seq, results)) = done
+                && seq == self.apropos_seq
+            {
+                self.search_results = results;
+                let rows = self
+                    .search_results
+                    .iter()
+                    .map(|r| Self::search_row(r, Glyph::Terminal))
+                    .collect();
+                self.search_list.set_rows(rows);
+            }
+            if self.apropos_pending.is_none() && self.man_rx.is_none() {
+                self.header = Header::new("Hayato").subtitle("Learn · Field Manual");
+            }
+            changed = true;
+        }
+        let mut man_done = None;
+        if let Some((_, rx)) = &self.man_rx {
+            match rx.try_recv() {
+                Ok(res) => man_done = Some(Ok(res)),
+                Err(mpsc::TryRecvError::Disconnected) => man_done = Some(Err(())),
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        if let Some(done) = man_done {
+            self.man_rx = None;
+            self.header = Header::new("Hayato").subtitle("Learn · Field Manual");
+            if let Ok((cache_key, Some(doc))) = done {
+                self.doc_cache.insert(cache_key.clone(), doc.clone());
+                self.active_path = Some(cache_key);
+                self.active_doc = Some(doc);
+                self.wrapped_doc = None;
+                self.content_scroll.set(0);
+                self.set_phase(FocusPane::Reader);
+            }
+            changed = true;
+        }
+        if self.apropos_pending.is_some() || self.apropos_rx.is_some() || self.man_rx.is_some() {
+            self.spinner_idx = (self.spinner_idx + 1) % BRAILLE_SPINNER.len();
+            let sp = BRAILLE_SPINNER[self.spinner_idx % BRAILLE_SPINNER.len()];
+            let label = if let Some((lbl, _)) = &self.man_rx {
+                lbl.as_str()
+            } else {
+                "Searching man pages\u{2026}"
+            };
+            self.header = Header::new("Hayato")
+                .subtitle("Learn · Field Manual")
+                .status(format!("{sp} {label}"));
+            return Outcome::Consumed;
+        }
         self.pulse_phase = self.pulse_phase.wrapping_add(1);
-        Outcome::Continue
+        if changed {
+            Outcome::Consumed
+        } else {
+            Outcome::Continue
+        }
     }
 }
 

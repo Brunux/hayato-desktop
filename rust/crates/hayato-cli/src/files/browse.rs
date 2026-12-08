@@ -20,9 +20,12 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::time::Duration;
 
 use hayato_ui::{
-    BodyCtx, Design, Glyph, Header, KeyHint, ListAction, ListState, Outcome, Row, Screen,
+    BRAILLE_SPINNER, BodyCtx, Design, Glyph, Header, KeyHint, ListAction, ListState, Outcome, Row,
+    Screen,
 };
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
@@ -268,6 +271,8 @@ pub struct FilesScreen {
     header: Header,
     keybar: Vec<KeyHint>,
     rows_height: Cell<u16>,
+    search_rx: Option<Receiver<Result<Vec<Item>, String>>>,
+    spinner_idx: usize,
     pub chosen: Option<Chosen>,
 }
 
@@ -288,6 +293,8 @@ impl FilesScreen {
             header: Header::new("Hayato"),
             keybar,
             rows_height: Cell::new(10),
+            search_rx: None,
+            spinner_idx: 0,
             chosen: None,
         };
         screen.load();
@@ -301,6 +308,7 @@ impl FilesScreen {
     /// The state the rows are built from, once per change and never per
     /// frame.
     fn load(&mut self) {
+        self.search_rx = None;
         let (items, status) = match self.setup.mode {
             Mode::Browse => match list_dir(&self.setup.dir, self.setup.hidden) {
                 Ok(items) => {
@@ -335,7 +343,78 @@ impl FilesScreen {
                     Vec::new(),
                     "fd is missing (package fd-find): there is nothing to search with".to_string(),
                 ),
-                Some(fd) => match search(&self.setup.home, self.setup.hidden, fd) {
+                Some(fd) => {
+                    let home = self.setup.home.clone();
+                    let hidden = self.setup.hidden;
+                    let (tx, rx) = mpsc::channel();
+                    let _ = std::thread::Builder::new()
+                        .name("hayato-files-search".into())
+                        .spawn(move || {
+                            let _ = tx.send(search(&home, hidden, fd).map_err(|e| e.to_string()));
+                        });
+                    self.search_rx = Some(rx);
+                    self.spinner_idx = 0;
+                    let sp = BRAILLE_SPINNER[0];
+                    let status = format!("{sp} Searching files\u{2026}");
+                    self.header = Header::new("Hayato")
+                        .subtitle("Files \u{00b7} Search")
+                        .status(status);
+                    self.items = Vec::new();
+                    self.list = ListState::new().with_empty("Searching files\u{2026}");
+                    self.list.set_filter("");
+                    self.list.set_rows(Vec::new());
+                    return;
+                }
+            },
+        };
+        self.apply_items(items, status, false);
+    }
+
+    fn apply_items(&mut self, items: Vec<Item>, status: String, keep_filter: bool) {
+        let title = match self.setup.mode {
+            Mode::Browse => shown(&self.setup.dir, &self.setup.home),
+            Mode::Search => "Search".to_string(),
+        };
+        let prev_filter = if keep_filter {
+            self.list.filter().to_string()
+        } else {
+            String::new()
+        };
+        self.header = Header::new("Hayato")
+            .subtitle(format!("Files \u{00b7} {title}"))
+            .status(status.clone());
+        let empty = if items.is_empty() {
+            status
+        } else {
+            "nothing matches - Enter opens it as a path".to_string()
+        };
+        self.list = ListState::new().with_empty(empty);
+        let rows = items
+            .iter()
+            .map(|item| row(item, &self.setup.mode, &self.setup.home))
+            .collect();
+        self.items = items;
+        self.list.set_rows(rows);
+        self.list.set_filter(&prev_filter);
+        // The parent row is first, so the cursor starts on the first entry -
+        // not on the sentence that says the folder is empty.
+        if prev_filter.is_empty()
+            && matches!(self.items.first(), Some(Item::Parent(_)))
+            && self.items.len() > 2
+            && !matches!(self.items.get(1), Some(Item::Empty))
+        {
+            self.list.set_cursor(1);
+        }
+    }
+
+    fn poll_search(&mut self) -> bool {
+        let Some(rx) = &self.search_rx else {
+            return false;
+        };
+        match rx.try_recv() {
+            Ok(result) => {
+                self.search_rx = None;
+                let (items, status) = match result {
                     Ok(items) => {
                         let found = items.len().saturating_sub(1);
                         let status = if found >= SEARCH_LIMIT {
@@ -346,33 +425,16 @@ impl FilesScreen {
                         (items, status)
                     }
                     Err(error) => (Vec::new(), format!("fd did not run: {error}")),
-                },
-            },
-        };
-        let title = match self.setup.mode {
-            Mode::Browse => shown(&self.setup.dir, &self.setup.home),
-            Mode::Search => "Search".to_string(),
-        };
-        self.header = Header::new("Hayato")
-            .subtitle(format!("Files \u{00b7} {title}"))
-            .status(status.clone());
-        if items.is_empty() {
-            self.list = ListState::new().with_empty(status);
-        }
-        let rows = items
-            .iter()
-            .map(|item| row(item, &self.setup.mode, &self.setup.home))
-            .collect();
-        self.items = items;
-        self.list.set_filter("");
-        self.list.set_rows(rows);
-        // The parent row is first, so the cursor starts on the first entry -
-        // not on the sentence that says the folder is empty.
-        if matches!(self.items.first(), Some(Item::Parent(_)))
-            && self.items.len() > 2
-            && !matches!(self.items.get(1), Some(Item::Empty))
-        {
-            self.list.set_cursor(1);
+                };
+                self.apply_items(items, status, true);
+                true
+            }
+            Err(TryRecvError::Empty) => false,
+            Err(TryRecvError::Disconnected) => {
+                self.search_rx = None;
+                self.apply_items(Vec::new(), "search worker stopped".to_string(), true);
+                true
+            }
         }
     }
 
@@ -466,6 +528,7 @@ fn plural(n: usize) -> &'static str {
 
 impl Screen for FilesScreen {
     fn draw(&mut self, ctx: &mut BodyCtx) {
+        self.poll_search();
         let selected = self.selected().and_then(Item::path).map(Path::to_path_buf);
         let title = match self.setup.mode {
             Mode::Browse => "This folder",
@@ -572,14 +635,37 @@ impl Screen for FilesScreen {
     }
 
     fn needs_tick(&self) -> Option<std::time::Duration> {
-        self.previewer.as_ref().and_then(Previewer::needs_tick)
+        let preview = self.previewer.as_ref().and_then(Previewer::needs_tick);
+        let search = self
+            .search_rx
+            .is_some()
+            .then_some(Duration::from_millis(80));
+        match (preview, search) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        }
     }
 
     fn tick(&mut self) -> Outcome {
+        let mut changed = self.poll_search();
+        if self.search_rx.is_some() {
+            self.spinner_idx = (self.spinner_idx + 1) % BRAILLE_SPINNER.len();
+            let sp = BRAILLE_SPINNER[self.spinner_idx];
+            self.header = Header::new("Hayato")
+                .subtitle("Files \u{00b7} Search")
+                .status(format!("{sp} Searching files\u{2026}"));
+            changed = true;
+        }
         if let Some(previewer) = self.previewer.as_mut() {
             previewer.tick();
         }
-        Outcome::Continue
+        if changed {
+            Outcome::Consumed
+        } else {
+            Outcome::Continue
+        }
     }
 }
 
