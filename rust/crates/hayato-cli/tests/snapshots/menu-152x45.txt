@@ -1,4 +1,4 @@
-Hayato · Menu                                                                                                                                  17 tools
+Hayato · Menu                                                                                                                                  19 tools
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ╭ Commands ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │  Type a tool, a setting, an app or a question                                                                                                       │
@@ -11,6 +11,7 @@ Hayato · Menu                                                                  
 │     Files  folders, search, drives                                                                                                           work   │
 │     Filer  folders, drag and drop, trash, devices                                                                                            work   │
 │     Notes  notes, ink, sign a PDF                                                                                                            work   │
+│     Reminders  write it now, be told later                                                                                                   work   │
 │  Capture & Share  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────   │
 │     Capture  shot, record, camera, scan, colour                                                                                           capture   │
 │     Share  send, receive, phone, QR                                                                                                       capture   │
@@ -21,6 +22,7 @@ Hayato · Menu                                                                  
 │  AI  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────   │
 │     Agents  Claude Code, Codex, local model                                                                                                    ai   │
 │     Ask  one question, answered here                                                                                                           ai   │
+│     Dictation  speak, and it is typed                                                                                                          ai   │
 │  System  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────   │
 │     Settings  network, sound, look, input…                                                                                                 system   │
 │     Software  apps, updates, packages                                                                                                      system   │
@@ -28,8 +30,6 @@ Hayato · Menu                                                                  
 │  Session  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────   │
 │   ⏻  Power  lock, sleep, log out, shut down                                                                                                session   │
 │     All tools ›  every tool, by group                                                                                                               │
-│                                                                                                                                                      │
-│                                                                                                                                                      │
 │                                                                                                                                                      │
 │                                                                                                                                                      │
 │                                                                                                                                                      │

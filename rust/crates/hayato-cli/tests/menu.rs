@@ -140,10 +140,14 @@ fn design() -> Design {
 /// outcome. Each event draws first, so a hit region or a page size is the one
 /// the person saw.
 fn drive(screen: &mut MenuScreen, events: &[Event]) -> Outcome {
+    drive_at(screen, 152, 45, events)
+}
+
+fn drive_at(screen: &mut MenuScreen, width: u16, height: u16, events: &[Event]) -> Outcome {
     let mut app = App::new(Header::new("Hayato"))
         .design(design())
         .screen(screen);
-    let mut terminal = Terminal::new(TestBackend::new(152, 45)).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     let mut outcome = Outcome::Continue;
     for event in events {
         terminal.draw(|frame| app.render(frame)).unwrap();
@@ -801,9 +805,11 @@ fn rows_lists_the_table_without_a_window() {
         .lines()
         .map(|l| l.split('\t').next().unwrap())
         .collect();
-    assert_eq!(keys.len(), 17);
+    assert_eq!(keys.len(), 19);
     assert_eq!(keys.first(), Some(&"terminal"));
     assert!(keys.contains(&"files-window"));
+    assert!(keys.contains(&"remind"));
+    assert!(keys.contains(&"dictate"));
     assert!(keys.contains(&"ask"));
     assert!(keys.contains(&"power"));
     assert_eq!(keys.last(), Some(&"all"));
@@ -1045,20 +1051,37 @@ fn curated_root_fits_80x24_without_scroll_and_recent_never_duplicates_root() {
 
     let home = Home::new("r21-curated");
 
-    // 1. Cold start at 80x24 normal: shows all 17 fixed rows (including Filer) with NO scrollbar;
-    //    wide grid (152x45) also renders the cold-start tip line above Work.
+    // 1. Cold start at 80x24 normal: the curated root is two rows taller than
+    //    this grid can show, so it scrolls; the wide grid (152x45) shows all
+    //    nineteen rows plus the cold-start tip line above Work.
     let mut screen = MenuScreen::new(setup(&home, Surface::Root, None));
     let compact = render(&mut screen, 80, 24);
     assert!(compact.contains("Terminal"), "{compact}");
     assert!(compact.contains("Filer"), "{compact}");
-    assert!(compact.contains("All tools ›"), "{compact}");
+    assert!(compact.contains("Reminders"), "{compact}");
+    assert!(compact.contains("Dictation"), "{compact}");
     assert!(
-        !compact.contains('█'),
-        "80x24 normal curated root must fit without scrolling:\n{compact}"
+        !compact.contains("All tools ›"),
+        "nineteen rows cannot all fit 80x24:\n{compact}"
+    );
+    assert!(
+        compact.contains('█'),
+        "80x24 scrolls the last rows, so the list draws a scrollbar:\n{compact}"
+    );
+    assert_eq!(
+        drive_at(&mut screen, 80, 24, &[press(KeyCode::End)]),
+        Outcome::Continue
+    );
+    let scrolled = render(&mut screen, 80, 24);
+    assert!(
+        scrolled.contains("All tools ›"),
+        "End must reach the nineteenth row at 80x24:\n{scrolled}"
     );
     let cold_wide = render(&mut screen, 152, 45);
     assert!(cold_wide.contains("Tip: type anything"), "{cold_wide}");
     assert!(cold_wide.contains("Filer"), "{cold_wide}");
+    assert!(cold_wide.contains("Power"), "{cold_wide}");
+    assert!(cold_wide.contains("All tools ›"), "{cold_wide}");
 
     // 2. Tip line is never a cursor stop: pressing Enter immediately launches Terminal.
     assert_eq!(

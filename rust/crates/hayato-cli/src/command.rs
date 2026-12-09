@@ -97,6 +97,12 @@ pub fn initial_size(resolved: &Resolved) -> Option<(u16, u16)> {
 /// The same decision with the live-session answer supplied, so a test can
 /// cover both branches without a recorder on the machine.
 fn initial_size_with(resolved: &Resolved, live_studio: bool) -> Option<(u16, u16)> {
+    // `menu --power` is the session-end confirm, not the root list: its card is
+    // one short question, so it keeps the Pick window even though the plain
+    // menu now opens at Studio size for the curated 19 rows.
+    if resolved.spec.path == "menu" && resolved.args.iter().any(|a| a == "--power") {
+        return Shape::Pick.size();
+    }
     // `--hud` is the live recorder's quick controls: it only has a small HUD
     // when a session exists. Without one the command falls back to the full
     // Studio screen, which needs the Studio window, not a 580x390 box.
@@ -138,7 +144,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         // UI tree (~/.config/bin), so the binding and the bar did not change.
         path: "menu",
         summary: "the session menu: open, ai, system, session (spec 007)",
-        shape: Shape::Pick,
+        shape: Shape::Studio,
         symlinks: &["hayato-menu", "bar-menu"],
         installed: &["hayato-menu", "bar-menu"],
     },
@@ -1025,7 +1031,7 @@ mod tests {
     }
 
     #[test]
-    fn the_live_hud_is_the_one_submode_with_its_own_size() {
+    fn the_live_hud_keeps_its_own_size() {
         let hud = resolve("hayato", &args(&["menu", "studio", "--hud"])).unwrap();
         assert_eq!(initial_size_with(&hud, true), Some((580, 390)));
         // No live session: `menu studio --hud` falls back to the full Studio
@@ -1034,6 +1040,16 @@ mod tests {
         let full = resolve("hayato", &args(&["menu", "studio"])).unwrap();
         assert_eq!(initial_size_with(&full, true), Shape::Studio.size());
         assert_eq!(initial_size_with(&full, false), Shape::Studio.size());
+    }
+
+    #[test]
+    fn the_root_menu_is_a_studio_window_and_the_power_confirm_is_not() {
+        // The curated 19 rows need the Studio height; the Power confirm is one
+        // short card and keeps the Pick window it has always had.
+        let root = resolve("hayato", &args(&["menu"])).unwrap();
+        assert_eq!(initial_size(&root), Shape::Studio.size());
+        let power = resolve("hayato", &args(&["menu", "--power", "reboot"])).unwrap();
+        assert_eq!(initial_size_with(&power, false), Shape::Pick.size());
     }
 
     #[test]

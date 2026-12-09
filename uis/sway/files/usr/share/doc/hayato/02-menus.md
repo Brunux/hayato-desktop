@@ -50,18 +50,20 @@ window.
 
 ## The root menu, the palette and Ask
 
-**The root menu (`Alt+Space`)** is a curated 17-row window arranged into six
-groups (*Work* — including both **Files** and **Filer** — *Capture & Share*, *Play*,
-*AI*, *System*, *Session*) plus a trailing **All tools ›** row and an adaptive **Recent**
-slot at the top. At 80×24 normal density, group names move into a muted left gutter (`work`,
-`capture`, `play`, `ai`, `system`, `session`) so all 17 fixed rows fit in one screen
-without scrolling; on wider grids (152×45 and the default `900×600` menu window), each
+**The root menu (`Alt+Space`)** is a curated 19-row window arranged into six
+groups (*Work* — including both **Files** and **Filer**, and **Reminders** — *Capture & Share*, *Play*,
+*AI* — including **Dictation** — *System*, *Session*) plus a trailing **All tools ›** row and an
+adaptive **Recent** slot at the top. The root menu opens at `1140×740` and `152×45` shows all
+nineteen rows with section headings; at 80×24 normal density group names move into a muted left
+gutter (`work`, `capture`, `play`, `ai`, `system`, `session`), the list scrolls two rows, and
+that grid has no room left for the Recent slot. On wider grids each
 group draws its full section heading (`Row::heading`) alongside the adaptive **Recent** slot. The **Recent** slot shows
-`Install Hayato` on live media, `Stop dictation` / `Stop recording` while
+`Install Hayato` on live media, `Stop recording` while a Studio recording is
 active, and up to 5 promoted non-root tools from frecency (`~/.local/state/hayato/frecency.json`,
 promoted from the 3rd launch and never duplicating a fixed root row). On a cold
 start it displays a non-selectable tip line that disappears as soon as anything
-is promoted. **Type to narrow it** — case does not matter — and the best match
+is promoted. While dictation records, the fixed **Dictation** row becomes
+**Stop dictation**, so the state is one row, not a duplicate. **Type to narrow it** — case does not matter — and the best match
 moves to the top so `wifi` Enter opens Wi-Fi and `lock` Enter locks. Arrows
 move, **Enter** opens, **Escape** clears the filter or closes and changes
 nothing. A row starts its program directly, never through a shell, after the

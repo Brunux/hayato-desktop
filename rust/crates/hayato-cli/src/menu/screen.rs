@@ -312,7 +312,7 @@ impl MenuScreen {
     /// Build the curated root list for `capacity` visible row lines:
     /// - Wide (`rows + headings <= capacity`): section heading lines + up to 5 Recent slots.
     /// - Compact (`rows + headings > capacity`, e.g. 80×24): muted left gutter labels on each
-    ///   group's first row so all 16 fixed rows + 1 adaptive/tip slot fit without scrolling.
+    ///   group's first row; the 19 curated rows overflow by two and scroll.
     fn rebuild_root(&mut self, capacity: usize) {
         let fixed_count = self.entries.len();
         let recent_cap = capacity.saturating_sub(fixed_count).min(5);
@@ -323,13 +323,16 @@ impl MenuScreen {
             root_keys.insert(crate::tools::canonical_key(&entry.key).to_string());
         }
 
-        // Adaptive rows (highest priority first): live installer, active dictation/recording,
-        // then promoted frecency entries not already in the fixed root.
+        // Adaptive rows (highest priority first): live installer, active recording,
+        // then promoted frecency entries not already in the fixed root. A tool that
+        // owns a curated row carries its live state there (`Dictation` becomes
+        // `Stop dictation` through `apply_context_details`), so it never appears twice.
         let mut adaptive: Vec<(String, String, String, Glyph, Choice)> = Vec::new();
         let mut seen_adaptive: HashSet<String> = HashSet::new();
         let mut push_indexed =
             |key: &str, label_override: Option<&str>, detail_override: Option<&str>| {
                 if let Some(item) = self.indexed.iter().find(|i| i.key == key)
+                    && !root_keys.contains(item.key.as_str())
                     && seen_adaptive.insert(item.key.clone())
                 {
                     adaptive.push((

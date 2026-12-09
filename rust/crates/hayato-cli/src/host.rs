@@ -222,9 +222,9 @@ mod tests {
             panic!("from sway the host must spawn a window, got {launch:?}");
         };
         assert_eq!(program, "foot");
-        assert_eq!(app_id, "hayato-pick");
-        assert_eq!(args[0], "--app-id=hayato-pick");
-        assert_eq!(args[1], "--window-size-pixels=900x600");
+        assert_eq!(app_id, "hayato-studio");
+        assert_eq!(args[0], "--app-id=hayato-studio");
+        assert_eq!(args[1], "--window-size-pixels=1140x740");
         assert_eq!(args[2], "--log-level=error");
         assert_eq!(args[3], "-e");
         assert_eq!(args[4], "/usr/bin/hayato");
