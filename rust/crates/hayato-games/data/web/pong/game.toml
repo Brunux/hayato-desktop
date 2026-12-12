@@ -1,6 +1,6 @@
 id = "pong"
 title = "Pong"
 author = "Hayato"
-description = "Cyberdeck ASCII paddle duel with 1P vs 3-tier CPU and 2P local mode, rally heat, spin deflection, and giant block-ASCII court score."
+description = "NETCAT // PACKET DUEL: Cyberdeck Hacker Pong with timed SYN-FLOOD smashes, mid-court Kernel Nodes ([MTU], [FW], [LAG], [SYN]), 1P Daemon Gauntlet & 2P Local, Pure Classic toggle, and live NET_LOG telemetry."
 entry = "index.html"
 art = "art.svg"

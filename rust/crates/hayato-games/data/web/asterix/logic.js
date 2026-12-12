@@ -1,8 +1,9 @@
-/* Asterix — Pure Deterministic 4-Way Arena Simulation
+/* Asterix — Pure Deterministic 4-Way Daemon Sweep Arena Simulation (v2)
  *
- * Zero DOM or Phaser dependencies so every movement normalization, bounded
- * entity cap, spawn telegraph invariant, collectible magnetism & combo rule,
- * shield absorb, safe sanctuary respawn, and Phase transition is verified
+ * Zero DOM or Phaser dependencies so 4-way normalized movement, Phase Blink
+ * (`kill -9` Dash) with pickup cooldown refund & Phantom Graze, bounded
+ * tactical exploits ([EMP], [MAG], [FRZ]), spawn telegraph safety, Tier
+ * Checkpoint Continuation (`continueTier`), and hard entity caps are verified
  * headlessly under `node --test`.
  */
 ((root, factory) => {
@@ -34,6 +35,33 @@
     GRAZE_COOLDOWN_SEC: 0.55,
     GRAZE_POINTS: 25,
 
+    // Phase Blink (`kill -9` Dash)
+    BLINK_DURATION_SEC: 0.16,
+    BLINK_SPEED_MULT: 3.15,
+    BLINK_COOLDOWN_SEC: 2.2,
+    BLINK_REFUND_SEC: 0.5,
+    BLINK_POST_INVULN_SEC: 0.06,
+    PHANTOM_GRAZE_R: 38,
+    PHANTOM_GRAZE_POINTS: 50,
+
+    // Tactical Hacker Drops (bounded inside MAX_COLLECTIBLES_HARD = 5)
+    DROP_LIFESPAN_SEC: 10.5,
+    DROP_BASE_SCORE: 150,
+    DROP_MIN_INTERVAL_SEC: 14.0,
+    DROP_MAX_INTERVAL_SEC: 19.0,
+    DROP_COMBO_COOLDOWN_SEC: 12.0,
+    MAX_TACTICAL_DROPS: 1,
+
+    EMP_RADIUS: 260,
+    EMP_SHARD_BASE: 75,
+
+    MAG_DURATION_SEC: 8.0,
+    MAG_RADIUS: 340,
+    MAG_SPEED: 420,
+
+    FRZ_DURATION_SEC: 6.0,
+    FRZ_SPEED_MULT: 0.5,
+
     RESPAWN_SEC: 0.85,
     INVULN_RESPAWN_SEC: 2.0,
     INVULN_SHIELD_SEC: 1.0,
@@ -45,6 +73,7 @@
     MAX_COMBO: 5,
     MAX_ENEMIES_HARD: 14,
     MAX_COLLECTIBLES_HARD: 5,
+    MAX_START_TIER: 12,
 
     FIXED_DT: 1 / 120,
     MAX_FRAME_DT: 0.05,
@@ -88,19 +117,26 @@
   });
 
   const COLLECTIBLE_SPECS = Object.freeze({
-    relic: { kind: "relic", baseScore: 100, tierCredit: 1, r: 12, lifespan: 0 },
-    artifact: { kind: "artifact", baseScore: 350, tierCredit: 2, r: 14, lifespan: 8.5 },
-    prism: { kind: "prism", baseScore: 250, tierCredit: 1, r: 15, lifespan: 9.0 },
+    relic: { kind: "relic", tactical: false, baseScore: 100, tierCredit: 1, r: 12, lifespan: 0 },
+    artifact: { kind: "artifact", tactical: false, baseScore: 350, tierCredit: 2, r: 14, lifespan: 8.5 },
+    prism: { kind: "prism", tactical: false, baseScore: 250, tierCredit: 1, r: 15, lifespan: 9.0 },
+    emp: { kind: "emp", tactical: true, baseScore: 150, tierCredit: 0, r: 15, lifespan: 10.5 },
+    mag: { kind: "mag", tactical: true, baseScore: 150, tierCredit: 0, r: 15, lifespan: 10.5 },
+    frz: { kind: "frz", tactical: true, baseScore: 150, tierCredit: 0, r: 15, lifespan: 10.5 },
   });
 
   const ENEMY_SPECS = Object.freeze({
-    sweeper: { kind: "sweeper", baseSpeed: 165, hw: 11, hh: 7, r: 11, maxLife: 12.0 },
-    bouncer: { kind: "bouncer", baseSpeed: 135, r: 9, maxLife: 16.0, maxBounces: 10 },
-    seeker: { kind: "seeker", baseSpeed: 112, maxSpeed: 185, turnRate: 1.9, r: 9, maxLife: 13.0 },
+    sweeper: { kind: "sweeper", tag: "WORM", baseSpeed: 165, hw: 11, hh: 7, r: 11, maxLife: 12.0 },
+    bouncer: { kind: "bouncer", tag: "FORK", baseSpeed: 135, r: 9, maxLife: 16.0, maxBounces: 10 },
+    seeker: { kind: "seeker", tag: "CRON", baseSpeed: 112, maxSpeed: 185, turnRate: 1.9, r: 9, maxLife: 13.0 },
   });
 
   function clamp(v, lo, hi) {
     return Math.max(lo, Math.min(hi, v));
+  }
+
+  function clampInt(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, Math.floor(Number(v) || lo)));
   }
 
   function nextRand(state) {
@@ -166,6 +202,15 @@
     return n;
   }
 
+  function countTacticalDrops(list) {
+    let n = 0;
+    for (let i = 0; i < list.length; i += 1) {
+      const spec = COLLECTIBLE_SPECS[list[i].kind];
+      if (spec && spec.tactical) n += 1;
+    }
+    return n;
+  }
+
   function dist(ax, ay, bx, by) {
     return Math.hypot(ax - bx, ay - by);
   }
@@ -173,28 +218,42 @@
   function createInitialState(opts = {}) {
     const pace = PACES[opts.pace] ? opts.pace : "classic";
     const startLives = LIVES_OPTIONS.includes(opts.startLives) ? opts.startLives : 3;
+    const unlockedTier = clampInt(opts.unlockedTier || 1, 1, CONST.MAX_START_TIER);
+    const startTier = clampInt(opts.startTier || 1, 1, unlockedTier);
     const seed = (opts.seed >>> 0) || 0x41535458;
 
     const state = {
       phase: "title", // title | playing | respawn | paused | game_over
       pausedFrom: null,
       rngState: seed,
-      config: { pace, startLives },
+      config: { pace, startLives, startTier },
 
       score: 0,
+      tierStartScore: 0,
       bestScore: Math.max(0, Math.floor(opts.bestScore || 0)),
       isNewBest: false,
       lives: startLives,
-      tier: 1,
+      tier: startTier,
+      unlockedTier,
       tierProgress: 0,
-      tierGoal: tierQuota(1),
+      tierGoal: tierQuota(startTier),
       combo: 1,
       maxComboReached: 1,
       comboTimer: 0,
       collectedTotal: 0,
       grazeCount: 0,
+      phantomGrazeCount: 0,
+      empKills: 0,
+      dropsCollected: 0,
+      blinkSeq: 0,
       elapsedSec: 0,
       accumulator: 0,
+
+      // Active Hacker exploit timers
+      magTimer: 0,
+      frzTimer: 0,
+      dropSpawnTimer: 14.0,
+      comboDropCooldown: 0,
 
       nextEntityId: 1,
       respawnTimer: 0,
@@ -212,6 +271,10 @@
         moving: false,
         shield: false,
         invulnTimer: 0,
+        blinkTimer: 0,
+        blinkCooldown: 0,
+        blinkDx: 0,
+        blinkDy: -1,
       },
       collectibles: [],
       enemies: [],
@@ -227,6 +290,17 @@
     }
     if (LIVES_OPTIONS.includes(partial.startLives)) {
       state.config.startLives = partial.startLives;
+    }
+    if (typeof partial.unlockedTier === "number" && Number.isFinite(partial.unlockedTier)) {
+      state.unlockedTier = clampInt(partial.unlockedTier, 1, CONST.MAX_START_TIER);
+      state.config.startTier = clampInt(state.config.startTier, 1, state.unlockedTier);
+    }
+    if (typeof partial.startTier === "number" && Number.isFinite(partial.startTier)) {
+      state.config.startTier = clampInt(partial.startTier, 1, state.unlockedTier);
+      if (state.phase === "title") {
+        state.tier = state.config.startTier;
+        state.tierGoal = tierQuota(state.tier);
+      }
     }
     if (typeof partial.bestScore === "number" && Number.isFinite(partial.bestScore)) {
       state.bestScore = Math.max(0, Math.floor(partial.bestScore));
@@ -263,20 +337,40 @@
     return best;
   }
 
+  function chooseTacticalKind(state) {
+    let activeEnemies = 0;
+    for (const e of state.enemies) {
+      if (e.state === "active") activeEnemies += 1;
+    }
+    const weights = [{ kind: "emp", w: 38 + (activeEnemies >= 5 ? 18 : 0) }];
+    if (state.magTimer <= 0) weights.push({ kind: "mag", w: 32 });
+    if (state.frzTimer <= 0) weights.push({ kind: "frz", w: 30 + (activeEnemies >= 5 ? 12 : 0) });
+
+    let total = 0;
+    for (const item of weights) total += item.w;
+    let roll = nextRand(state) * total;
+    for (const item of weights) {
+      roll -= item.w;
+      if (roll <= 0) return item.kind;
+    }
+    return "emp";
+  }
+
   function spawnCollectible(state, kind, events) {
     const caps = tierCaps(state.tier);
     if (state.collectibles.length >= caps.maxCollectibles || state.collectibles.length >= CONST.MAX_COLLECTIBLES_HARD) {
       return null;
     }
-    if (kind === "relic" && countByKind(state.collectibles, "relic") >= caps.maxRelics) return null;
-    if (kind === "artifact" && countByKind(state.collectibles, "artifact") >= 1) return null;
-    if (kind === "prism" && countByKind(state.collectibles, "prism") >= 1) return null;
-
     const spec = COLLECTIBLE_SPECS[kind];
     if (!spec) return null;
 
+    if (kind === "relic" && countByKind(state.collectibles, "relic") >= caps.maxRelics) return null;
+    if (kind === "artifact" && countByKind(state.collectibles, "artifact") >= 1) return null;
+    if (kind === "prism" && countByKind(state.collectibles, "prism") >= 1) return null;
+    if (spec.tactical && countTacticalDrops(state.collectibles) >= CONST.MAX_TACTICAL_DROPS) return null;
+
     const pace = PACES[state.config.pace] || PACES.classic;
-    const minPlayerDist = kind === "artifact" ? 220 : 130;
+    const minPlayerDist = kind === "artifact" || spec.tactical ? 200 : 130;
     const pos = pickSafeCollectiblePos(state, minPlayerDist, 85);
     const maxLife = kind === "artifact" ? pace.artifactLife : spec.lifespan;
 
@@ -291,7 +385,7 @@
     };
     state.collectibles.push(item);
     if (events) {
-      events.push({ type: "collectible_spawn", id: item.id, kind: item.kind, x: item.x, y: item.y });
+      events.push({ type: "collectible_spawn", id: item.id, kind: item.kind, tactical: spec.tactical, x: item.x, y: item.y });
     }
     return item;
   }
@@ -339,7 +433,6 @@
     if (kind === "sweeper") {
       const dir = nextRand(state) < 0.5 ? 1 : -1;
       const startX = dir > 0 ? CONST.ARENA_LEFT + 18 : CONST.ARENA_RIGHT - 18;
-      // Avoid spawning right on top of the player near an entry wall
       const safeRails = RAIL_YS.filter((ry) => {
         const nearEntry = Math.abs(state.player.x - startX) < 220;
         return !nearEntry || Math.abs(state.player.y - ry) >= 75;
@@ -366,6 +459,7 @@
         maxLife: ENEMY_SPECS.sweeper.maxLife,
         bounces: 0,
         grazeCd: 0,
+        lastBlinkGrazeSeq: -1,
         ricochetFlash: 0,
       };
       state.enemies.push(enemy);
@@ -374,7 +468,6 @@
     }
 
     if (kind === "bouncer") {
-      // Spawn near top/bottom gates or periphery >= 200px from player
       let sx = GATE_XS[Math.floor(nextRand(state) * GATE_XS.length)];
       let sy = nextRand(state) < 0.5 ? CONST.ARENA_TOP + 28 : CONST.ARENA_BOTTOM - 28;
       for (let attempt = 0; attempt < 16; attempt += 1) {
@@ -408,6 +501,7 @@
         maxLife: ENEMY_SPECS.bouncer.maxLife,
         bounces: 0,
         grazeCd: 0,
+        lastBlinkGrazeSeq: -1,
         ricochetFlash: 0,
       };
       state.enemies.push(enemy);
@@ -415,7 +509,6 @@
       return enemy;
     }
 
-    // Seeker: spawns near a corner/gate >= 220px from player
     const corners = [
       { x: CONST.ARENA_LEFT + 32, y: CONST.ARENA_TOP + 32 },
       { x: CONST.ARENA_RIGHT - 32, y: CONST.ARENA_TOP + 32 },
@@ -456,6 +549,7 @@
       maxLife: ENEMY_SPECS.seeker.maxLife,
       bounces: 0,
       grazeCd: 0,
+      lastBlinkGrazeSeq: -1,
       ricochetFlash: 0,
     };
     state.enemies.push(enemy);
@@ -466,6 +560,8 @@
   function seedAttractArena(state) {
     state.collectibles = [];
     state.enemies = [];
+    state.magTimer = 0;
+    state.frzTimer = 0;
     state.player.x = CONST.CENTER_X;
     state.player.y = CONST.CENTER_Y;
     state.player.vx = 0;
@@ -474,6 +570,8 @@
     state.player.moving = false;
     state.player.shield = false;
     state.player.invulnTimer = 0;
+    state.player.blinkTimer = 0;
+    state.player.blinkCooldown = 0;
 
     spawnCollectible(state, "relic", null);
     spawnCollectible(state, "relic", null);
@@ -500,23 +598,38 @@
     }
   }
 
-  function startRun(state) {
+  function startRun(state, overrideTier = null) {
     const pace = PACES[state.config.pace] || PACES.classic;
+    const targetTier =
+      overrideTier !== null && overrideTier !== undefined
+        ? clampInt(overrideTier, 1, state.unlockedTier)
+        : clampInt(state.config.startTier || 1, 1, state.unlockedTier);
+
     state.phase = "playing";
     state.pausedFrom = null;
     state.score = 0;
+    state.tierStartScore = 0;
     state.isNewBest = false;
     state.lives = state.config.startLives;
-    state.tier = 1;
+    state.tier = targetTier;
     state.tierProgress = 0;
-    state.tierGoal = tierQuota(1);
+    state.tierGoal = tierQuota(targetTier);
     state.combo = 1;
     state.maxComboReached = 1;
     state.comboTimer = 0;
     state.collectedTotal = 0;
     state.grazeCount = 0;
+    state.phantomGrazeCount = 0;
+    state.empKills = 0;
+    state.dropsCollected = 0;
+    state.blinkSeq = 0;
     state.elapsedSec = 0;
     state.accumulator = 0;
+
+    state.magTimer = 0;
+    state.frzTimer = 0;
+    state.dropSpawnTimer = randRange(state, 13, 17);
+    state.comboDropCooldown = 0;
 
     state.respawnTimer = 0;
     state.relicSpawnTimer = 0.25;
@@ -532,11 +645,56 @@
     state.player.moving = false;
     state.player.shield = false;
     state.player.invulnTimer = 1.1;
+    state.player.blinkTimer = 0;
+    state.player.blinkCooldown = 0;
+    state.player.blinkDx = 0;
+    state.player.blinkDy = -1;
 
     state.collectibles = [];
     state.enemies = [];
 
-    const events = [{ type: "run_start", pace: pace.id, lives: state.lives }];
+    const events = [{ type: "run_start", pace: pace.id, lives: state.lives, tier: state.tier }];
+    spawnCollectible(state, "relic", events);
+    spawnCollectible(state, "relic", events);
+    spawnEnemy(state, "sweeper", events);
+    return events;
+  }
+
+  function continueTier(state) {
+    state.phase = "playing";
+    state.pausedFrom = null;
+    state.score = state.tierStartScore;
+    state.lives = state.config.startLives;
+    state.tierProgress = 0;
+    state.tierGoal = tierQuota(state.tier);
+    state.combo = 1;
+    state.comboTimer = 0;
+    state.magTimer = 0;
+    state.frzTimer = 0;
+    state.dropSpawnTimer = randRange(state, 13, 17);
+    state.comboDropCooldown = 0;
+    state.respawnTimer = 0;
+    state.relicSpawnTimer = 0.25;
+    state.enemySpawnTimer = 0.75;
+    state.accumulator = 0;
+
+    state.player.x = CONST.CENTER_X;
+    state.player.y = CONST.CENTER_Y;
+    state.player.vx = 0;
+    state.player.vy = 0;
+    state.player.headingDeg = 0;
+    state.player.moving = false;
+    state.player.shield = false;
+    state.player.invulnTimer = CONST.INVULN_RESPAWN_SEC;
+    state.player.blinkTimer = 0;
+    state.player.blinkCooldown = 0;
+    state.player.blinkDx = 0;
+    state.player.blinkDy = -1;
+
+    state.collectibles = [];
+    state.enemies = [];
+
+    const events = [{ type: "tier_continue", tier: state.tier, score: state.score, lives: state.lives }];
     spawnCollectible(state, "relic", events);
     spawnCollectible(state, "relic", events);
     spawnEnemy(state, "sweeper", events);
@@ -637,6 +795,7 @@
     const maxX = CONST.ARENA_RIGHT - 14;
     const minY = CONST.ARENA_TOP + 14;
     const maxY = CONST.ARENA_BOTTOM - 14;
+    const moveDt = !isAttract && state.frzTimer > 0 ? dt * CONST.FRZ_SPEED_MULT : dt;
 
     for (let i = state.enemies.length - 1; i >= 0; i -= 1) {
       const e = state.enemies[i];
@@ -653,9 +812,9 @@
         continue;
       }
 
-      e.age += dt;
+      e.age += moveDt;
       if (e.kind === "sweeper") {
-        e.x += e.vx * dt;
+        e.x += e.vx * moveDt;
         if (isAttract) {
           if (e.dir > 0 && e.x > CONST.WIDTH + 24) e.x = -24;
           else if (e.dir < 0 && e.x < -24) e.x = CONST.WIDTH + 24;
@@ -663,8 +822,8 @@
           state.enemies.splice(i, 1);
         }
       } else if (e.kind === "bouncer") {
-        e.x += e.vx * dt;
-        e.y += e.vy * dt;
+        e.x += e.vx * moveDt;
+        e.y += e.vy * moveDt;
         let bounced = false;
         let bx = e.x;
         let by = e.y;
@@ -712,13 +871,13 @@
           let diff = desired - e.angle;
           while (diff > Math.PI) diff -= Math.PI * 2;
           while (diff < -Math.PI) diff += Math.PI * 2;
-          const maxTurn = ENEMY_SPECS.seeker.turnRate * dt;
+          const maxTurn = ENEMY_SPECS.seeker.turnRate * moveDt;
           e.angle += clamp(diff, -maxTurn, maxTurn);
           e.vx = Math.cos(e.angle) * e.speed;
           e.vy = Math.sin(e.angle) * e.speed;
         }
-        e.x = clamp(e.x + e.vx * dt, minX, maxX);
-        e.y = clamp(e.y + e.vy * dt, minY, maxY);
+        e.x = clamp(e.x + e.vx * moveDt, minX, maxX);
+        e.y = clamp(e.y + e.vy * moveDt, minY, maxY);
         if (!isAttract && e.age >= e.maxLife) {
           if (events) events.push({ type: "enemy_expire", id: e.id, kind: e.kind, x: e.x, y: e.y });
           state.enemies.splice(i, 1);
@@ -747,6 +906,7 @@
         state.player.vx = 0;
         state.player.vy = 0;
         state.player.moving = false;
+        state.player.blinkTimer = 0;
         state.player.invulnTimer = CONST.INVULN_RESPAWN_SEC;
         state.phase = "playing";
         events.push({ type: "respawn_done", x: state.player.x, y: state.player.y });
@@ -757,8 +917,21 @@
     if (state.phase !== "playing") return;
 
     state.elapsedSec += dt;
-    if (state.player.invulnTimer > 0) {
-      state.player.invulnTimer = Math.max(0, state.player.invulnTimer - dt);
+    const p = state.player;
+    if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+    if (p.blinkCooldown > 0) p.blinkCooldown = Math.max(0, p.blinkCooldown - dt);
+    if (state.comboDropCooldown > 0) state.comboDropCooldown = Math.max(0, state.comboDropCooldown - dt);
+
+    // Tick active Hacker buffs
+    if (state.magTimer > 0) {
+      const prev = state.magTimer;
+      state.magTimer = Math.max(0, state.magTimer - dt);
+      if (prev > 0 && state.magTimer === 0) events.push({ type: "mag_end" });
+    }
+    if (state.frzTimer > 0) {
+      const prev = state.frzTimer;
+      state.frzTimer = Math.max(0, state.frzTimer - dt);
+      if (prev > 0 && state.frzTimer === 0) events.push({ type: "frz_end" });
     }
 
     // Combo decay timer
@@ -770,7 +943,7 @@
       }
     }
 
-    // 1. Player 4-way + normalized diagonal movement
+    // 1. Player 4-way movement & Phase Blink (`kill -9` Dash)
     let ax = clamp(Number(input.axisX) || 0, -1, 1);
     let ay = clamp(Number(input.axisY) || 0, -1, 1);
     const mag = Math.hypot(ax, ay);
@@ -778,19 +951,53 @@
       ax /= mag;
       ay /= mag;
     }
-    const p = state.player;
-    p.vx = ax * pace.playerSpeed;
-    p.vy = ay * pace.playerSpeed;
-    p.moving = mag > 0.05;
-    if (p.moving) {
-      // Snap heading cleanly to 45-degree increments (0 = North/Up)
-      const deg = (Math.atan2(ay, ax) * 180) / Math.PI + 90;
-      p.headingDeg = Math.round(deg / 45) * 45;
-    }
-    p.x = clamp(p.x + p.vx * dt, CONST.ARENA_LEFT + CONST.PLAYER_MARGIN, CONST.ARENA_RIGHT - CONST.PLAYER_MARGIN);
-    p.y = clamp(p.y + p.vy * dt, CONST.ARENA_TOP + CONST.PLAYER_MARGIN, CONST.ARENA_BOTTOM - CONST.PLAYER_MARGIN);
 
-    // 2. Collectible timers, magnetism & collection
+    if ((input.blink || input.dash) && p.blinkTimer <= 0 && p.blinkCooldown <= 0) {
+      let bdx = ax;
+      let bdy = ay;
+      const bmag = Math.hypot(bdx, bdy);
+      if (bmag > 0.05) {
+        bdx /= bmag;
+        bdy /= bmag;
+      } else {
+        const rad = ((p.headingDeg - 90) * Math.PI) / 180;
+        bdx = Math.cos(rad);
+        bdy = Math.sin(rad);
+      }
+      p.blinkDx = bdx;
+      p.blinkDy = bdy;
+      p.blinkTimer = CONST.BLINK_DURATION_SEC;
+      p.blinkCooldown = CONST.BLINK_COOLDOWN_SEC;
+      state.blinkSeq += 1;
+      events.push({ type: "blink_start", x: p.x, y: p.y, dx: bdx, dy: bdy });
+    }
+
+    if (p.blinkTimer > 0) {
+      p.blinkTimer = Math.max(0, p.blinkTimer - dt);
+      const bSpd = pace.playerSpeed * CONST.BLINK_SPEED_MULT;
+      p.vx = p.blinkDx * bSpd;
+      p.vy = p.blinkDy * bSpd;
+      p.moving = true;
+      const deg = (Math.atan2(p.blinkDy, p.blinkDx) * 180) / Math.PI + 90;
+      p.headingDeg = Math.round(deg / 45) * 45;
+      p.x = clamp(p.x + p.vx * dt, CONST.ARENA_LEFT + CONST.PLAYER_MARGIN, CONST.ARENA_RIGHT - CONST.PLAYER_MARGIN);
+      p.y = clamp(p.y + p.vy * dt, CONST.ARENA_TOP + CONST.PLAYER_MARGIN, CONST.ARENA_BOTTOM - CONST.PLAYER_MARGIN);
+      if (p.blinkTimer === 0) {
+        p.invulnTimer = Math.max(p.invulnTimer, CONST.BLINK_POST_INVULN_SEC);
+      }
+    } else {
+      p.vx = ax * pace.playerSpeed;
+      p.vy = ay * pace.playerSpeed;
+      p.moving = mag > 0.05;
+      if (p.moving) {
+        const deg = (Math.atan2(ay, ax) * 180) / Math.PI + 90;
+        p.headingDeg = Math.round(deg / 45) * 45;
+      }
+      p.x = clamp(p.x + p.vx * dt, CONST.ARENA_LEFT + CONST.PLAYER_MARGIN, CONST.ARENA_RIGHT - CONST.PLAYER_MARGIN);
+      p.y = clamp(p.y + p.vy * dt, CONST.ARENA_TOP + CONST.PLAYER_MARGIN, CONST.ARENA_BOTTOM - CONST.PLAYER_MARGIN);
+    }
+
+    // 2. Collectible & Tactical Drop timers, magnetism & collection
     const caps = tierCaps(state.tier);
     const relicCount = countByKind(state.collectibles, "relic");
     if (relicCount < caps.maxRelics) {
@@ -815,6 +1022,15 @@
       }
     }
 
+    state.dropSpawnTimer -= dt;
+    if (state.dropSpawnTimer <= 0) {
+      spawnCollectible(state, chooseTacticalKind(state), events);
+      state.dropSpawnTimer = randRange(state, CONST.DROP_MIN_INTERVAL_SEC, CONST.DROP_MAX_INTERVAL_SEC);
+    }
+
+    const activeMagR = state.magTimer > 0 ? CONST.MAG_RADIUS : CONST.MAGNET_R;
+    const activeMagSpd = state.magTimer > 0 ? CONST.MAG_SPEED : CONST.MAGNET_SPEED;
+
     for (let i = state.collectibles.length - 1; i >= 0; i -= 1) {
       const c = state.collectibles[i];
       c.age += dt;
@@ -826,8 +1042,8 @@
       const dx = p.x - c.x;
       const dy = p.y - c.y;
       const d = Math.hypot(dx, dy);
-      if (d > 1e-3 && d < CONST.MAGNET_R) {
-        const pull = Math.min(d, CONST.MAGNET_SPEED * dt);
+      if (d > 1e-3 && d < activeMagR) {
+        const pull = Math.min(d, activeMagSpd * dt);
         c.x += (dx / d) * pull;
         c.y += (dy / d) * pull;
       }
@@ -837,6 +1053,9 @@
         state.collectibles.splice(i, 1);
         state.collectedTotal += 1;
         state.comboTimer = pace.comboSec;
+        // Every pickup refunds Phase Blink cooldown!
+        p.blinkCooldown = Math.max(0, p.blinkCooldown - CONST.BLINK_REFUND_SEC);
+
         const spec = COLLECTIBLE_SPECS[c.kind];
         let awarded = recordScore(state, spec.baseScore * state.combo * pace.scoreMult);
         let overcharge = false;
@@ -849,9 +1068,54 @@
             awarded += recordScore(state, CONST.OVERCHARGE_BONUS);
             pushEnemiesAway(state, p.x, p.y, 160, 185, true);
           }
+        } else if (c.kind === "emp") {
+          state.dropsCollected += 1;
+          // Purge all active daemons within EMP_RADIUS -> convert into chained score shards
+          const hits = [];
+          for (let ei = state.enemies.length - 1; ei >= 0; ei -= 1) {
+            const e = state.enemies[ei];
+            if (e.state !== "active") continue;
+            const ed = dist(e.x, e.y, c.x, c.y);
+            if (ed <= CONST.EMP_RADIUS) {
+              hits.push({ idx: ei, dist: ed, enemy: e });
+            }
+          }
+          hits.sort((a, b) => a.dist - b.dist);
+          const idxSet = new Set(hits.map((h) => h.idx));
+          const destroyed = [];
+          let totalEmpPts = 0;
+          for (let k = 0; k < hits.length; k += 1) {
+            const e = hits[k].enemy;
+            const chain = k + 1;
+            const pts = recordScore(state, CONST.EMP_SHARD_BASE * chain);
+            totalEmpPts += pts;
+            destroyed.push({ id: e.id, kind: e.kind, x: e.x, y: e.y, chain, points: pts });
+          }
+          for (let ei = state.enemies.length - 1; ei >= 0; ei -= 1) {
+            if (idxSet.has(ei)) state.enemies.splice(ei, 1);
+          }
+          state.empKills += destroyed.length;
+          events.push({
+            type: "emp_blast",
+            x: c.x,
+            y: c.y,
+            radius: CONST.EMP_RADIUS,
+            count: destroyed.length,
+            totalPoints: totalEmpPts,
+            destroyed,
+          });
+        } else if (c.kind === "mag") {
+          state.dropsCollected += 1;
+          state.magTimer = CONST.MAG_DURATION_SEC;
+          events.push({ type: "mag_start", x: c.x, y: c.y, duration: CONST.MAG_DURATION_SEC });
+        } else if (c.kind === "frz") {
+          state.dropsCollected += 1;
+          state.frzTimer = CONST.FRZ_DURATION_SEC;
+          events.push({ type: "frz_start", x: c.x, y: c.y, duration: CONST.FRZ_DURATION_SEC });
         }
 
         const usedCombo = state.combo;
+        const prevCombo = state.combo;
         state.combo = Math.min(CONST.MAX_COMBO, state.combo + 1);
         if (state.combo > state.maxComboReached) state.maxComboReached = state.combo;
 
@@ -859,6 +1123,7 @@
           type: "pickup",
           id: c.id,
           kind: c.kind,
+          tactical: spec.tactical,
           x: c.x,
           y: c.y,
           points: awarded,
@@ -867,16 +1132,33 @@
           shieldGranted: c.kind === "prism" && !overcharge,
         });
 
-        // Advance Tier progress
-        state.tierProgress += spec.tierCredit;
-        if (state.tierProgress >= state.tierGoal) {
-          state.tier += 1;
-          state.tierProgress -= state.tierGoal;
-          state.tierGoal = tierQuota(state.tier);
-          const bonus = recordScore(state, 250 * state.tier);
-          events.push({ type: "tier_up", tier: state.tier, bonus });
-          if (countByKind(state.collectibles, "artifact") === 0) {
-            spawnCollectible(state, "artifact", events);
+        // Combo milestone tactical drop when reaching MAX_COMBO
+        if (prevCombo < CONST.MAX_COMBO && state.combo === CONST.MAX_COMBO && state.comboDropCooldown <= 0) {
+          if (spawnCollectible(state, chooseTacticalKind(state), events)) {
+            state.comboDropCooldown = CONST.DROP_COMBO_COOLDOWN_SEC;
+          }
+        }
+
+        // Advance Tier progress (relics, artifacts, prisms)
+        if (spec.tierCredit > 0) {
+          state.tierProgress += spec.tierCredit;
+          if (state.tierProgress >= state.tierGoal) {
+            state.tier += 1;
+            state.tierProgress -= state.tierGoal;
+            state.tierGoal = tierQuota(state.tier);
+            const bonus = recordScore(state, 250 * state.tier);
+            state.tierStartScore = state.score;
+            state.unlockedTier = Math.max(state.unlockedTier, Math.min(CONST.MAX_START_TIER, state.tier));
+            events.push({
+              type: "tier_up",
+              tier: state.tier,
+              bonus,
+              checkpointScore: state.tierStartScore,
+              unlockedTier: state.unlockedTier,
+            });
+            if (countByKind(state.collectibles, "artifact") === 0) {
+              spawnCollectible(state, "artifact", events);
+            }
           }
         }
       }
@@ -891,10 +1173,33 @@
 
     stepEnemies(state, dt, events, false);
 
-    // 4. Collision & Graze checks against active enemies only
+    // 4. Collision, Phantom Blink Graze, & Near-Miss Graze checks against active enemies only
+    const isBlinking = p.blinkTimer > 0;
+
     for (let i = state.enemies.length - 1; i >= 0; i -= 1) {
       const e = state.enemies[i];
       if (e.state !== "active") continue;
+
+      if (isBlinking) {
+        if (e.lastBlinkGrazeSeq !== state.blinkSeq) {
+          const gap = enemyDistToPlayer(e, p);
+          if (gap <= CONST.PHANTOM_GRAZE_R) {
+            e.lastBlinkGrazeSeq = state.blinkSeq;
+            state.grazeCount += 1;
+            state.phantomGrazeCount += 1;
+            const pts = recordScore(state, CONST.PHANTOM_GRAZE_POINTS);
+            events.push({
+              type: "phantom_graze",
+              id: e.id,
+              x: (p.x + e.x) * 0.5,
+              y: (p.y + e.y) * 0.5,
+              points: pts,
+              phantom: true,
+            });
+          }
+        }
+        continue;
+      }
 
       if (p.invulnTimer <= 0 && enemyHitsPlayer(e, p)) {
         if (p.shield) {
@@ -924,6 +1229,7 @@
             score: state.score,
             bestScore: state.bestScore,
             tier: state.tier,
+            tierStartScore: state.tierStartScore,
             collected: state.collectedTotal,
             isNewBest: state.isNewBest,
           });
@@ -950,7 +1256,7 @@
           e.grazeCd = CONST.GRAZE_COOLDOWN_SEC;
           state.grazeCount += 1;
           const pts = recordScore(state, CONST.GRAZE_POINTS);
-          events.push({ type: "graze", x: (p.x + e.x) * 0.5, y: (p.y + e.y) * 0.5, points: pts });
+          events.push({ type: "graze", x: (p.x + e.x) * 0.5, y: (p.y + e.y) * 0.5, points: pts, phantom: false });
         }
       }
     }
@@ -962,10 +1268,12 @@
     if (state.phase === "paused" || state.phase === "game_over") {
       return events;
     }
+    let blinkPending = Boolean(input.blink || input.dash);
     state.accumulator += dt;
     while (state.accumulator >= CONST.FIXED_DT) {
       state.accumulator -= CONST.FIXED_DT;
-      stepFixed(state, input, CONST.FIXED_DT, events);
+      stepFixed(state, blinkPending ? { ...input, blink: true } : { ...input, blink: false, dash: false }, CONST.FIXED_DT, events);
+      blinkPending = false;
       if (state.phase === "paused" || state.phase === "game_over") {
         state.accumulator = 0;
         break;
@@ -991,6 +1299,7 @@
     createInitialState,
     setConfig,
     startRun,
+    continueTier,
     pauseGame,
     resumeGame,
     returnToTitle,

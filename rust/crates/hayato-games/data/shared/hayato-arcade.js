@@ -326,6 +326,124 @@
     }
   }
 
+  /* ── Shared Top-Shelf Phaser 3.90 Visual FX & Juice (WebGL + Canvas Safe) ── */
+
+  function isWebGL(scene) {
+    return Boolean(scene && scene.game && scene.game.renderer && scene.game.renderer.type === Phaser.WEBGL);
+  }
+
+  function applyCameraAtmosphere(scene, theme, opts = {}) {
+    if (!scene || !scene.cameras || !scene.cameras.main || !theme) return;
+    const cam = scene.cameras.main;
+    if (isWebGL(scene) && cam.postFX && !theme.isLight && !theme.reducedMotion) {
+      try {
+        const bloomStrength = opts.bloomStrength !== undefined ? opts.bloomStrength : 1.07;
+        const bloomBlur = opts.bloomBlur !== undefined ? opts.bloomBlur : 0.85;
+        cam.postFX.addBloom(0xffffff, 1, 1, bloomBlur, bloomStrength, 4);
+        if (opts.vignette !== false) {
+          cam.postFX.addVignette(0.5, 0.5, 0.94, opts.vignetteStrength !== undefined ? opts.vignetteStrength : 0.16);
+        }
+      } catch (_) {
+        /* graceful fallback on software / limited GL */
+      }
+    }
+  }
+
+  function applySpriteGlow(scene, sprite, colorInt, theme, strength = 2.0, distance = 8) {
+    if (!sprite || !theme || theme.isLight || theme.reducedMotion) return null;
+    if (!isWebGL(scene) || !sprite.postFX) return null;
+    try {
+      return sprite.postFX.addGlow(colorInt, strength, 0, false, 0.12, distance);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function applySpriteShine(scene, sprite, theme, speed = 0.55) {
+    if (!sprite || !theme || theme.reducedMotion) return null;
+    if (!isWebGL(scene) || !sprite.postFX) return null;
+    try {
+      return sprite.postFX.addShine(speed, 0.25, 4);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function createScanlineOverlay(scene, width, height, theme, depth = 40) {
+    if (!scene || !theme) return null;
+    const key = "fx:ha_scanlines";
+    if (!scene.textures.exists(key)) {
+      const tex = scene.textures.createCanvas(key, 4, 4);
+      const ctx = tex.getContext();
+      ctx.clearRect(0, 0, 4, 4);
+      ctx.fillStyle = theme.isLight ? "rgba(17, 17, 27, 0.03)" : "rgba(0, 0, 0, 0.14)";
+      ctx.fillRect(0, 2, 4, 1);
+      tex.refresh();
+    }
+    const alpha = theme.reducedMotion ? 0.45 : theme.isLight ? 0.55 : 0.72;
+    return scene.add.tileSprite(width * 0.5, height * 0.5, width, height, key).setAlpha(alpha).setDepth(depth);
+  }
+
+  function applySparkBlend(emitter, theme) {
+    if (!emitter || !theme) return emitter;
+    if (!theme.isLight && Phaser.BlendModes && Phaser.BlendModes.ADD !== undefined) {
+      emitter.setBlendMode(Phaser.BlendModes.ADD);
+    }
+    return emitter;
+  }
+
+  function cameraShake(scene, duration = 120, intensity = 0.0045, theme = null) {
+    if (!scene || !scene.cameras || !scene.cameras.main) return;
+    if (theme && theme.reducedMotion) return;
+    scene.cameras.main.shake(duration, intensity);
+  }
+
+  function cameraFlash(scene, color, duration = 90, theme = null) {
+    if (!scene || !scene.cameras || !scene.cameras.main || !color || !color.rgb) return;
+    if (theme && theme.reducedMotion) return;
+    const scale = theme && theme.isLight ? 0.25 : 0.35;
+    const r = Math.round(color.rgb.r * scale);
+    const g = Math.round(color.rgb.g * scale);
+    const b = Math.round(color.rgb.b * scale);
+    scene.cameras.main.flash(duration, r, g, b, false);
+  }
+
+  function cameraPunch(scene, zoom = 1.022, duration = 110, theme = null) {
+    if (!scene || !scene.cameras || !scene.cameras.main) return;
+    if (theme && theme.reducedMotion) return;
+    const cam = scene.cameras.main;
+    scene.tweens.killTweensOf(cam);
+    cam.setZoom(zoom);
+    scene.tweens.add({
+      targets: cam,
+      zoom: 1.0,
+      duration,
+      ease: "Quad.easeOut",
+    });
+  }
+
+  function spawnRing(scene, x, y, colorInt, { startR = 10, endR = 68, duration = 260, lineWidth = 2.2, depth = 9, theme = null } = {}) {
+    if (!scene || !scene.add) return null;
+    const r0 = theme && theme.reducedMotion ? startR * 1.4 : startR;
+    const r1 = theme && theme.reducedMotion ? endR * 0.65 : endR;
+    const dur = theme && theme.reducedMotion ? Math.round(duration * 0.65) : duration;
+    const ring = scene.add.circle(x, y, r0, colorInt, 0).setStrokeStyle(lineWidth, colorInt, 0.92).setDepth(depth);
+    if (theme && !theme.isLight && Phaser.BlendModes) {
+      ring.setBlendMode(Phaser.BlendModes.ADD);
+    }
+    scene.tweens.add({
+      targets: ring,
+      scale: r1 / Math.max(1, r0),
+      alpha: 0,
+      duration: dur,
+      ease: "Cubic.easeOut",
+      onComplete: () => {
+        if (ring && ring.active) ring.destroy();
+      },
+    });
+    return ring;
+  }
+
   /* ── Zero-Asset Web Audio Retro Synth ─────────────────────────────────── */
 
   function createAudio() {
@@ -1053,6 +1171,17 @@
       drawRoundedRect,
       bakeSparkBank,
       emitSparks,
+    }),
+    fx: Object.freeze({
+      applyCameraAtmosphere,
+      applySpriteGlow,
+      applySpriteShine,
+      createScanlineOverlay,
+      applySparkBlend,
+      cameraShake,
+      cameraFlash,
+      cameraPunch,
+      spawnRing,
     }),
     createAudio,
     createInput,

@@ -1,6 +1,6 @@
 id = "asterix"
-title = "Asterix"
+title = "Asterix // Daemon Sweep"
 author = "Hayato"
-description = "Cyberdeck ASCII 4-way arena collector with tiered relics, Aegis shield prisms, telegraphed sweeper/bouncer/seeker hazards, and escalating wave tiers."
+description = "Cyberdeck ASCII 4-way daemon sweeper with kill -9 Phase Blink, Phantom Graze, [EMP]/[MAG]/[FRZ] exploit chips, WORM/FORK/CRON daemons, and fair Tier Checkpoints."
 entry = "index.html"
 art = "art.svg"

@@ -1,10 +1,10 @@
-/* Asterix — Phaser 3.90 Cyberdeck ASCII Arena Renderer & Scene Controller
+/* Asterix — Phaser 3.90 Cyberdeck ASCII Daemon Sweep Arena Renderer (v2)
  *
  * Uses HayatoArcade (`_shared/hayato-arcade.js`) + AsterixLogic (`logic.js`).
- * Pre-bakes all DPR-aware Cyberdeck ASCII arena chrome, Winged Scout hero,
- * 3 joyful collectible silhouettes, 3 angular hostile archetypes, spawn
- * telegraphs, shockwave nova ring, last-life vignette, and spark bank at boot
- * for locked 60 FPS across all 17 dark & light Hayato themes.
+ * Features Phase Blink (`kill -9` Dash) with ghost afterimages & Phantom Graze,
+ * tactical Hacker drops ([EMP], [MAG], [FRZ]), WORM/FORK/CRON Linux daemon
+ * archetypes, fair Tier Checkpoint Continuation (`continueTier`), live
+ * AUDIT_LOG & hex memory gutters, and Phaser 3.90 postFX bloom/glow/shine/ring.
  */
 (() => {
   "use strict";
@@ -14,6 +14,7 @@
   const C = Logic.CONST;
 
   const PREFS_KEY = "hayato.arcade.asterix.prefs";
+  const UNLOCKED_KEY = "hayato.arcade.asterix.unlockedTier";
 
   const TITLE_ASCII = [
     "╔══╗ ╔═══ ══╦══ ╔═══ ╔══╗ ═╦═ ═╗╔═",
@@ -21,15 +22,48 @@
     "╩  ╩ ═══╝   ╩   ╚═══ ╩ ╚═ ═╩═ ═╝╚═",
   ].join("\n");
 
+  const HEX_ROWS = Object.freeze([
+    { y: 90, hex: "0x10", rail: true },
+    { y: 140, hex: "0x20", rail: false },
+    { y: 190, hex: "0x30", rail: true },
+    { y: 240, hex: "0x40", rail: false },
+    { y: 290, hex: "0x50", rail: true },
+    { y: 340, hex: "0x60", rail: false },
+    { y: 390, hex: "0x70", rail: true },
+    { y: 440, hex: "0x80", rail: false },
+    { y: 490, hex: "0x90", rail: true },
+  ]);
+
+  function loadUnlockedTier() {
+    try {
+      const n = Number(localStorage.getItem(UNLOCKED_KEY) || "1");
+      return Number.isFinite(n) ? Math.max(1, Math.min(C.MAX_START_TIER, Math.floor(n))) : 1;
+    } catch (_) {
+      return 1;
+    }
+  }
+
+  function saveUnlockedTier(tier) {
+    const clean = Math.max(1, Math.min(C.MAX_START_TIER, Math.floor(Number(tier) || 1)));
+    try {
+      localStorage.setItem(UNLOCKED_KEY, String(clean));
+    } catch (_) {
+      /* ignore */
+    }
+    return clean;
+  }
+
   function loadPrefs() {
+    const unlocked = loadUnlockedTier();
     try {
       const raw = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
       return {
         pace: Logic.PACES[raw.pace] ? raw.pace : "classic",
         startLives: Logic.LIVES_OPTIONS.includes(raw.startLives) ? raw.startLives : 3,
+        startTier: Math.max(1, Math.min(unlocked, Math.floor(Number(raw.startTier) || 1))),
       };
     } catch (_) {
-      return { pace: "classic", startLives: 3 };
+      return { pace: "classic", startLives: 3, startTier: 1 };
     }
   }
 
@@ -49,11 +83,27 @@
     return String(Math.max(1, Math.floor(t || 1))).padStart(2, "0");
   }
 
+  function rgbaCss(col, alpha) {
+    return `rgba(${col.rgb.r}, ${col.rgb.g}, ${col.rgb.b}, ${alpha})`;
+  }
+
+  function drawChipPath(ctx, x, y, w, h, c = 4) {
+    ctx.beginPath();
+    ctx.moveTo(x + c, y);
+    ctx.lineTo(x + w - c, y);
+    ctx.lineTo(x + w, y + c);
+    ctx.lineTo(x + w, y + h - c);
+    ctx.lineTo(x + w - c, y + h);
+    ctx.lineTo(x + c, y + h);
+    ctx.lineTo(x, y + h - c);
+    ctx.lineTo(x, y + c);
+    ctx.closePath();
+  }
+
   const theme = HA.resolveTheme();
   const audio = HA.createAudio();
   const input = HA.createInput(audio);
 
-  // Local Asterix Web Audio SFX (reusing shared audio.tone compressor/mute)
   const sfx = {
     lastTelegraphMs: 0,
     pickup(kind, combo = 1, overcharge = false) {
@@ -67,12 +117,29 @@
       } else if (kind === "artifact") {
         audio.tone({ wave: "triangle", freq: 523.25 * mult, duration: 0.07, gain: 0.6 });
         audio.tone({ wave: "triangle", freq: 783.99 * mult, duration: 0.11, gain: 0.64, delay: 0.055 });
+      } else if (kind === "emp") {
+        audio.tone({ wave: "sawtooth", freq: 420, freqEnd: 82, duration: 0.24, gain: 0.62 });
+        audio.tone({ wave: "triangle", freq: 880, freqEnd: 220, duration: 0.18, gain: 0.45, delay: 0.03 });
+      } else if (kind === "mag") {
+        audio.tone({ wave: "sine", freq: 340, freqEnd: 780, duration: 0.14, gain: 0.5 });
+        audio.tone({ wave: "triangle", freq: 520, freqEnd: 980, duration: 0.14, gain: 0.44, delay: 0.06 });
+      } else if (kind === "frz") {
+        audio.tone({ wave: "triangle", freq: 980, freqEnd: 460, duration: 0.16, gain: 0.5 });
+        audio.tone({ wave: "sine", freq: 740, freqEnd: 320, duration: 0.18, gain: 0.42, delay: 0.05 });
       } else {
         audio.tone({ wave: "triangle", freq: 440 * mult, freqEnd: 587.33 * mult, duration: 0.065, gain: 0.56 });
       }
     },
-    graze() {
-      audio.tone({ wave: "sine", freq: 860, freqEnd: 1120, duration: 0.032, gain: 0.24 });
+    blink() {
+      audio.tone({ wave: "sine", freq: 520, freqEnd: 1180, duration: 0.075, gain: 0.42 });
+      audio.tone({ wave: "triangle", freq: 840, freqEnd: 420, duration: 0.055, gain: 0.25, delay: 0.03 });
+    },
+    graze(phantom = false) {
+      if (phantom) {
+        audio.tone({ wave: "triangle", freq: 740, freqEnd: 1320, duration: 0.065, gain: 0.36 });
+      } else {
+        audio.tone({ wave: "sine", freq: 860, freqEnd: 1120, duration: 0.032, gain: 0.24 });
+      }
     },
     telegraph(nowMs) {
       if (nowMs - this.lastTelegraphMs < 170) return;
@@ -104,7 +171,8 @@
     { key: "M", label: "Sound", optional: true },
   ];
   const PLAY_KEYS = [
-    { key: "WASD/↑↓←→", label: "Move" },
+    { key: "WASD/Arrows", label: "Move" },
+    { key: "Space", label: "Blink" },
     { key: "P", label: "Pause" },
     { key: "R", label: "Restart", optional: true },
     { key: "M", label: "Sound", optional: true },
@@ -114,7 +182,7 @@
   const initBest = HA.storage.getBest(Logic.bestKey(initPrefs));
 
   const shell = HA.createShell({
-    title: "ASTERIX",
+    title: "DAEMON SWEEP",
     kpis: [
       { id: "score", label: "SCORE", short: "SCR", initial: "00000", tone: "ok" },
       { id: "tier", label: "TIER", short: "TR", initial: "01", tone: "warn" },
@@ -130,24 +198,35 @@
   let activeScene = null;
 
   function bakeAllTextures(scene) {
-    const { bakeCanvasTexture, drawRoundedRect, stampGlyphRow, bakeSparkBank } = HA.ascii;
-    const strokeW = theme.isLight ? 2.1 : 1.8;
+    const { bakeCanvasTexture, drawRoundedRect, bakeSparkBank } = HA.ascii;
+    const strokeW = theme.isLight ? 2.1 : 1.75;
 
-    // 1. Static Cyberdeck Arena Backdrop (`bg:arena`, 960x580)
+    // 1. Upgraded Cyberdeck Arena Backdrop (`bg:arena`, 960x580)
     bakeCanvasTexture(scene, "bg:arena", C.WIDTH, C.HEIGHT, (ctx) => {
       ctx.fillStyle = theme.bg.css;
       ctx.fillRect(0, 0, C.WIDTH, C.HEIGHT);
 
-      // Outer chassis rim band
-      ctx.fillStyle = theme.mix(theme.bg, theme.surface, theme.isLight ? 0.34 : 0.44).css;
-      drawRoundedRect(ctx, 10, 8, C.WIDTH - 20, C.HEIGHT - 16, 6);
+      // Outer chassis rim
+      ctx.fillStyle = theme.mix(theme.bg, theme.surface, theme.isLight ? 0.44 : 0.42).css;
+      drawRoundedRect(ctx, 4, 4, C.WIDTH - 8, C.HEIGHT - 8, 6);
       ctx.fill();
 
-      // Carve playable arena interior
+      // Top & bottom telemetry strip bands
+      ctx.fillStyle = theme.mix(theme.bg, theme.surface, theme.isLight ? 0.7 : 0.58).css;
+      ctx.fillRect(C.ARENA_LEFT, 4, C.ARENA_RIGHT - C.ARENA_LEFT, 18);
+      ctx.fillRect(C.ARENA_LEFT, C.ARENA_BOTTOM + 2, C.ARENA_RIGHT - C.ARENA_LEFT, 18);
+
+      // Playable arena floor
       const aw = C.ARENA_RIGHT - C.ARENA_LEFT;
       const ah = C.ARENA_BOTTOM - C.ARENA_TOP;
       ctx.fillStyle = theme.bg.css;
       ctx.fillRect(C.ARENA_LEFT, C.ARENA_TOP, aw, ah);
+
+      // Subtle WORM rail bands
+      ctx.fillStyle = theme.mix(theme.bg, theme.surface, theme.isLight ? 0.22 : 0.16).css;
+      for (const ry of Logic.RAIL_YS) {
+        ctx.fillRect(C.ARENA_LEFT + 1, ry - 12, aw - 2, 24);
+      }
 
       // Dot-matrix floor grid
       ctx.fillStyle = theme.gridDot.css;
@@ -157,7 +236,7 @@
         }
       }
 
-      // Subtle horizontal patrol sightlines matching Sweeper rails
+      // Dashed WORM sightlines & center axes
       ctx.save();
       ctx.strokeStyle = theme.border.css;
       ctx.globalAlpha = theme.isLight ? 0.24 : 0.18;
@@ -180,7 +259,7 @@
       ctx.stroke();
       ctx.restore();
 
-      // Quadrant micro-crosses
+      // Quadrant micro-crosses & Sanctuary watermark
       ctx.font = `700 10px ${HA.FONT_STACK}`;
       ctx.fillStyle = theme.muted.css;
       ctx.globalAlpha = 0.24;
@@ -193,7 +272,6 @@
         ctx.fillText("+", qx, qy);
       }
 
-      // Sanctuary safe-zone ticks & watermark at center
       ctx.font = `700 12px ${HA.FONT_STACK}`;
       ctx.fillStyle = theme.border.css;
       ctx.globalAlpha = 0.32;
@@ -219,94 +297,89 @@
       ctx.restore();
 
       ctx.fillStyle = theme.muted.css;
-      ctx.globalAlpha = 0.18;
+      ctx.globalAlpha = 0.2;
       ctx.font = `700 9px ${HA.FONT_STACK}`;
-      ctx.fillText("[ SECTOR-04 ]", C.CENTER_X, C.CENTER_Y - 12);
-      ctx.globalAlpha = 0.14;
+      ctx.fillText("[ SECTOR-04 // ROOT ]", C.CENTER_X, C.CENTER_Y - 12);
+      ctx.globalAlpha = 0.16;
       ctx.font = `700 10px ${HA.FONT_STACK}`;
-      ctx.fillText("ASTERIX", C.CENTER_X, C.CENTER_Y + 12);
+      ctx.fillText("DAEMON SWEEP", C.CENTER_X, C.CENTER_Y + 12);
       ctx.globalAlpha = 1;
 
-      // Double-bezel walls
+      // Double-bezel walls & accentAlt corner L-brackets
       ctx.strokeStyle = theme.border.css;
       ctx.lineWidth = 1.5;
-      drawRoundedRect(ctx, 10, 8, C.WIDTH - 20, C.HEIGHT - 16, 6);
+      drawRoundedRect(ctx, 4, 4, C.WIDTH - 8, C.HEIGHT - 8, 6);
       ctx.stroke();
 
       ctx.lineWidth = 1.8;
       ctx.strokeRect(C.ARENA_LEFT, C.ARENA_TOP, aw, ah);
-
       ctx.globalAlpha = 0.38;
       ctx.lineWidth = 0.8;
       ctx.strokeRect(C.ARENA_LEFT + 4, C.ARENA_TOP + 4, aw - 8, ah - 8);
       ctx.globalAlpha = 1;
 
-      // Corner L-brackets
       ctx.strokeStyle = theme.accentAlt.css;
       ctx.lineWidth = 2.2;
       ctx.beginPath();
-      // Top-left
       ctx.moveTo(C.ARENA_LEFT, C.ARENA_TOP + 16);
       ctx.lineTo(C.ARENA_LEFT, C.ARENA_TOP);
       ctx.lineTo(C.ARENA_LEFT + 16, C.ARENA_TOP);
-      // Top-right
       ctx.moveTo(C.ARENA_RIGHT - 16, C.ARENA_TOP);
       ctx.lineTo(C.ARENA_RIGHT, C.ARENA_TOP);
       ctx.lineTo(C.ARENA_RIGHT, C.ARENA_TOP + 16);
-      // Bottom-left
       ctx.moveTo(C.ARENA_LEFT, C.ARENA_BOTTOM - 16);
       ctx.lineTo(C.ARENA_LEFT, C.ARENA_BOTTOM);
       ctx.lineTo(C.ARENA_LEFT + 16, C.ARENA_BOTTOM);
-      // Bottom-right
       ctx.moveTo(C.ARENA_RIGHT - 16, C.ARENA_BOTTOM);
       ctx.lineTo(C.ARENA_RIGHT, C.ARENA_BOTTOM);
       ctx.lineTo(C.ARENA_RIGHT, C.ARENA_BOTTOM - 16);
       ctx.stroke();
 
       // Corner rivets
-      ctx.font = `700 10px ${HA.FONT_STACK}`;
+      ctx.font = `700 9px ${HA.FONT_STACK}`;
       ctx.fillStyle = theme.accentAlt.css;
-      ctx.fillText("◆", 19, 16);
-      ctx.fillText("◆", 941, 16);
-      ctx.fillText("◆", 19, 564);
-      ctx.fillText("◆", 941, 564);
+      ctx.fillText("◆", 14, 13);
+      ctx.fillText("◆", C.WIDTH - 14, 13);
+      ctx.fillText("◆", 14, C.HEIGHT - 13);
+      ctx.fillText("◆", C.WIDTH - 14, C.HEIGHT - 13);
 
-      // Edge spawn-gate chevrons (Sweeper left/right & Bouncer/Seeker top/bottom)
-      ctx.font = `700 10px ${HA.FONT_STACK}`;
+      // Side Hex Memory Gutters (0x10..0x90)
+      ctx.font = `700 8px ${HA.FONT_STACK}`;
+      for (const row of HEX_ROWS) {
+        ctx.fillStyle = row.rail ? theme.danger.css : theme.muted.css;
+        ctx.globalAlpha = row.rail ? (theme.isLight ? 0.62 : 0.48) : theme.isLight ? 0.46 : 0.32;
+        ctx.save();
+        ctx.translate(12, row.y);
+        ctx.rotate(-Math.PI * 0.5);
+        ctx.fillText(row.hex, 0, 0);
+        ctx.restore();
+
+        ctx.save();
+        ctx.translate(948, row.y);
+        ctx.rotate(Math.PI * 0.5);
+        ctx.fillText(row.hex, 0, 0);
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+
+      // Inner-lip spawn chevrons (unobstructed bezels)
+      ctx.font = `700 9px ${HA.FONT_STACK}`;
       for (const ry of Logic.RAIL_YS) {
         ctx.fillStyle = theme.danger.css;
-        ctx.globalAlpha = 0.62;
-        ctx.fillText("►", 19, ry);
-        ctx.fillText("◄", 941, ry);
-        ctx.strokeStyle = theme.danger.css;
-        ctx.globalAlpha = 0.38;
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(C.ARENA_LEFT, ry);
-        ctx.lineTo(C.ARENA_LEFT + 6, ry);
-        ctx.moveTo(C.ARENA_RIGHT - 6, ry);
-        ctx.lineTo(C.ARENA_RIGHT, ry);
-        ctx.stroke();
+        ctx.globalAlpha = 0.52;
+        ctx.fillText("►", C.ARENA_LEFT + 6, ry);
+        ctx.fillText("◄", C.ARENA_RIGHT - 6, ry);
       }
       for (const gx of Logic.GATE_XS) {
         ctx.fillStyle = theme.warn.css;
-        ctx.globalAlpha = 0.56;
-        ctx.fillText("▼", gx, 16);
-        ctx.fillText("▲", gx, 564);
-        ctx.strokeStyle = theme.warn.css;
-        ctx.globalAlpha = 0.34;
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(gx, C.ARENA_TOP);
-        ctx.lineTo(gx, C.ARENA_TOP + 5);
-        ctx.moveTo(gx, C.ARENA_BOTTOM - 5);
-        ctx.lineTo(gx, C.ARENA_BOTTOM);
-        ctx.stroke();
+        ctx.globalAlpha = 0.5;
+        ctx.fillText("▼", gx, C.ARENA_TOP + 7);
+        ctx.fillText("▲", gx, C.ARENA_BOTTOM - 7);
       }
       ctx.globalAlpha = 1;
     });
 
-    // 2. Hero Winged Scout Sprites (32x32, facing North, rotated cleanly in-scene)
+    // 2. Hero Sprites (idle, move:a/b, blink, ghost, invuln, hit, shield_ring, mag_ring)
     const drawHeroBase = (ctx, isInvuln) => {
       if (!theme.isLight) {
         ctx.fillStyle = (isInvuln ? theme.accentAlt : theme.ok).css;
@@ -402,6 +475,67 @@
       ctx.fillText("◆", 16, 16);
     });
 
+    bakeCanvasTexture(scene, "hero:blink", 36, 36, (ctx) => {
+      if (!theme.isLight) {
+        ctx.fillStyle = theme.accentAlt.css;
+        ctx.globalAlpha = 0.28;
+        ctx.beginPath();
+        ctx.arc(18, 18, 16.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      ctx.fillStyle = theme.fill(theme.accentAlt).css;
+      drawRoundedRect(ctx, 6, 6, 24, 24, 8);
+      ctx.fill();
+      ctx.strokeStyle = theme.accentAlt.css;
+      ctx.lineWidth = strokeW;
+      drawRoundedRect(ctx, 6, 6, 24, 24, 8);
+      ctx.stroke();
+
+      ctx.save();
+      ctx.strokeStyle = theme.accentAlt.css;
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.arc(18, 18, 16, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.font = `800 8.5px ${HA.FONT_STACK}`;
+      ctx.fillStyle = theme.ink.css;
+      ctx.fillText("▲▲", 18, 8);
+      ctx.font = `800 10px ${HA.FONT_STACK}`;
+      ctx.fillStyle = theme.accentAlt.css;
+      ctx.fillText("◄", 8.5, 18);
+      ctx.fillText("►", 27.5, 18);
+      ctx.font = `800 13px ${HA.FONT_STACK}`;
+      ctx.fillStyle = theme.ink.css;
+      ctx.fillText("◉", 18, 18);
+      ctx.font = `800 8.5px ${HA.FONT_STACK}`;
+      ctx.fillStyle = theme.accentAlt.css;
+      ctx.fillText("▒░▒", 18, 27);
+    });
+
+    bakeCanvasTexture(scene, "hero:ghost", 32, 32, (ctx) => {
+      ctx.fillStyle = rgbaCss(theme.accentAlt, theme.isLight ? 0.12 : 0.16);
+      drawRoundedRect(ctx, 5, 5, 22, 22, 7);
+      ctx.fill();
+      ctx.save();
+      ctx.strokeStyle = theme.accentAlt.css;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 3]);
+      drawRoundedRect(ctx, 5, 5, 22, 22, 7);
+      ctx.stroke();
+      ctx.restore();
+      ctx.font = `800 9px ${HA.FONT_STACK}`;
+      ctx.fillStyle = theme.accentAlt.css;
+      ctx.fillText("▲", 16, 7.5);
+      ctx.font = `800 12px ${HA.FONT_STACK}`;
+      ctx.fillText("◇", 16, 16.5);
+      ctx.font = `800 8px ${HA.FONT_STACK}`;
+      ctx.fillText("░", 16, 25);
+    });
+
     bakeCanvasTexture(scene, "hero:invuln", 32, 32, (ctx) => {
       drawHeroBase(ctx, true);
       ctx.font = `800 9px ${HA.FONT_STACK}`;
@@ -439,7 +573,6 @@
       ctx.fillText("░▒░", 16, 25);
     });
 
-    // Shield halo ring overlay (38x38, shown around hero when Aegis Shield is active)
     bakeCanvasTexture(scene, "hero:shield_ring", 42, 42, (ctx) => {
       ctx.save();
       ctx.strokeStyle = theme.accentAlt.css;
@@ -457,8 +590,38 @@
       ctx.fillText("◆", 39.5, 21);
     });
 
-    // 3. Collectibles — Rounded, Open, Joyful Silhouettes
-    // Standard Relic (`col:relic:a/b`, 24x24, gold)
+    bakeCanvasTexture(scene, "fx:mag_ring", 128, 128, (ctx) => {
+      ctx.fillStyle = rgbaCss(theme.accent, theme.isLight ? 0.05 : 0.08);
+      ctx.beginPath();
+      ctx.arc(64, 64, 58, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.strokeStyle = theme.accent.css;
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.arc(64, 64, 58, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = theme.accentAlt.css;
+      ctx.globalAlpha = 0.62;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([2, 6]);
+      ctx.beginPath();
+      ctx.arc(64, 64, 40, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.font = `800 10px ${HA.FONT_STACK}`;
+      ctx.fillStyle = theme.accentAlt.css;
+      ctx.fillText("▼", 64, 12);
+      ctx.fillText("▲", 64, 116);
+      ctx.fillText("►", 12, 64);
+      ctx.fillText("◄", 116, 64);
+    });
+
+    // 3. Standard Collectibles (relic, artifact, prism)
     for (const frame of ["a", "b"]) {
       bakeCanvasTexture(scene, `col:relic:${frame}`, 24, 24, (ctx) => {
         if (!theme.isLight) {
@@ -509,7 +672,6 @@
       });
     }
 
-    // Bonus Artifact (`col:artifact:a/b`, 28x28, cyan)
     for (const frame of ["a", "b"]) {
       bakeCanvasTexture(scene, `col:artifact:${frame}`, 28, 28, (ctx) => {
         if (!theme.isLight) {
@@ -567,7 +729,6 @@
       });
     }
 
-    // Overcharge Prism (`col:prism:a/b`, 30x30, emerald)
     for (const frame of ["a", "b"]) {
       bakeCanvasTexture(scene, `col:prism:${frame}`, 30, 30, (ctx) => {
         if (!theme.isLight) {
@@ -628,38 +789,81 @@
       });
     }
 
-    // 4. Spawn Telegraph & 3 Sharp, Angular Enemy Archetypes
-    bakeCanvasTexture(scene, "fx:warn_gate", 32, 32, (ctx) => {
+    // 4. Chamfered PCB Tactical Exploit Chips (`chip:emp`, `chip:mag`, `chip:frz`, 48x24)
+    const bakeChip = (key, label, role, pins, leftCh, rightCh) => {
+      bakeCanvasTexture(scene, key, 48, 24, (ctx) => {
+        if (!theme.isLight) {
+          ctx.fillStyle = role.css;
+          ctx.globalAlpha = 0.22;
+          drawChipPath(ctx, 2, 2, 44, 20, 5);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+        ctx.fillStyle = theme.fill(role).css;
+        drawChipPath(ctx, 4, 4, 40, 16, 4);
+        ctx.fill();
+        ctx.strokeStyle = role.css;
+        ctx.lineWidth = theme.isLight ? 2.0 : 1.7;
+        drawChipPath(ctx, 4, 4, 40, 16, 4);
+        ctx.stroke();
+
+        // Subtle 1px top ink sheen
+        ctx.fillStyle = theme.ink.css;
+        ctx.globalAlpha = 0.18;
+        ctx.fillRect(9, 5, 30, 1);
+        ctx.globalAlpha = 1;
+
+        ctx.font = `800 7px ${HA.FONT_STACK}`;
+        ctx.fillStyle = role.css;
+        for (const px of pins) {
+          ctx.fillText("▪", px, 2);
+          ctx.fillText("▪", px, 22);
+        }
+        ctx.font = `800 8px ${HA.FONT_STACK}`;
+        ctx.fillText(leftCh, 7, 12.5);
+        ctx.fillText(rightCh, 41, 12.5);
+
+        ctx.font = `800 10px ${HA.FONT_STACK}`;
+        ctx.fillStyle = theme.ink.css;
+        ctx.fillText(label, 24, 12.5);
+      });
+    };
+    bakeChip("chip:emp", "[EMP]", theme.warn, [14, 24, 34], "▐", "▌");
+    bakeChip("chip:mag", "[MAG]", theme.accent, [16, 32], "►", "◄");
+    bakeChip("chip:frz", "[FRZ]", theme.accentAlt, [12, 20, 28, 36], "║", "║");
+
+    // 5. Spawn Telegraph & Linux Process Stencil Daemons (WORM, FORK, CRON)
+    bakeCanvasTexture(scene, "fx:warn_gate", 36, 36, (ctx) => {
       ctx.fillStyle = theme.fill(theme.danger).css;
       ctx.globalAlpha = 0.34;
-      drawRoundedRect(ctx, 2, 2, 28, 28, 2);
+      drawRoundedRect(ctx, 2, 2, 32, 32, 2);
       ctx.fill();
       ctx.globalAlpha = 0.9;
       ctx.fillStyle = theme.isLight ? theme.surface.css : theme.bg.css;
-      drawRoundedRect(ctx, 5, 10, 22, 12, 2);
+      drawRoundedRect(ctx, 6, 11, 24, 14, 2);
       ctx.fill();
       ctx.globalAlpha = 1;
 
       ctx.font = `800 11px ${HA.FONT_STACK}`;
       ctx.fillStyle = theme.danger.css;
-      ctx.fillText("┌", 5, 6);
-      ctx.fillText("┐", 27, 6);
-      ctx.fillText("└", 5, 26.5);
-      ctx.fillText("┘", 27, 26.5);
+      ctx.fillText("┌", 6, 7);
+      ctx.fillText("┐", 30, 7);
+      ctx.fillText("└", 6, 29.5);
+      ctx.fillText("┘", 30, 29.5);
       ctx.fillStyle = theme.isLight ? theme.danger.css : theme.warn.css;
-      ctx.fillText("[!]", 16, 16.5);
+      ctx.fillText("[!]", 18, 18.5);
     });
 
-    // Sweeper (`enemy:sweeper:a/b`, 30x24)
+    // WORM (sweeper, 44x24)
     for (const frame of ["a", "b"]) {
-      bakeCanvasTexture(scene, `enemy:sweeper:${frame}`, 30, 24, (ctx) => {
+      bakeCanvasTexture(scene, `enemy:sweeper:${frame}`, 44, 24, (ctx) => {
         ctx.beginPath();
         ctx.moveTo(1, 12);
-        ctx.lineTo(6, 3);
-        ctx.lineTo(24, 3);
-        ctx.lineTo(29, 12);
-        ctx.lineTo(24, 21);
-        ctx.lineTo(6, 21);
+        ctx.lineTo(7, 3);
+        ctx.lineTo(37, 3);
+        ctx.lineTo(43, 12);
+        ctx.lineTo(37, 21);
+        ctx.lineTo(7, 21);
         ctx.closePath();
         ctx.fillStyle = theme.fill(theme.danger).css;
         ctx.fill();
@@ -667,46 +871,75 @@
         ctx.lineWidth = strokeW;
         ctx.stroke();
 
-        ctx.font = `800 11px ${HA.FONT_STACK}`;
+        ctx.fillStyle = rgbaCss(theme.isLight ? theme.surface : theme.bg, 0.86);
+        ctx.fillRect(9, 7, 26, 10);
+
+        ctx.font = `800 9px ${HA.FONT_STACK}`;
+        ctx.fillStyle = (frame === "a" ? theme.danger : theme.warn).css;
+        ctx.fillText(frame === "a" ? "◄" : "◀", 5, 12.5);
+        ctx.fillText(frame === "a" ? "►" : "▶", 39, 12.5);
+
+        ctx.font = `800 8.5px ${HA.FONT_STACK}`;
+        ctx.fillStyle = frame === "a" ? theme.ink.css : theme.isLight ? theme.danger.css : theme.warn.css;
+        ctx.fillText("WORM", 22, 12.5);
+
+        ctx.font = `800 7px ${HA.FONT_STACK}`;
         if (frame === "a") {
-          ctx.fillStyle = theme.danger.css;
-          ctx.fillText("◄", 4.5, 12.5);
-          ctx.fillText("█", 10, 12.5);
-          ctx.fillText("█", 20, 12.5);
-          ctx.fillText("►", 25.5, 12.5);
           ctx.fillStyle = theme.warn.css;
-          ctx.fillText("▓", 15, 12.5);
-          ctx.font = `800 7px ${HA.FONT_STACK}`;
-          ctx.fillStyle = theme.ink.css;
-          ctx.fillText("▀", 15, 4.5);
-          ctx.fillText("▄", 15, 19.5);
+          ctx.fillText("▀", 22, 4.5);
+          ctx.fillText("▄", 22, 19.5);
         } else {
-          ctx.fillStyle = theme.warn.css;
-          ctx.fillText("◀", 4.5, 12.5);
-          ctx.fillText("▶", 25.5, 12.5);
           ctx.fillStyle = theme.danger.css;
-          ctx.fillText("▓", 10, 12.5);
-          ctx.fillText("▓", 20, 12.5);
-          ctx.fillStyle = theme.ink.css;
-          ctx.fillText("█", 15, 12.5);
-          ctx.font = `800 7px ${HA.FONT_STACK}`;
-          ctx.fillStyle = theme.danger.css;
-          ctx.fillText("▀", 11, 4.5);
-          ctx.fillText("▀", 19, 4.5);
-          ctx.fillText("▄", 11, 19.5);
-          ctx.fillText("▄", 19, 19.5);
+          ctx.fillText("▀", 15, 4.5);
+          ctx.fillText("▀", 29, 4.5);
+          ctx.fillText("▄", 15, 19.5);
+          ctx.fillText("▄", 29, 19.5);
         }
       });
     }
 
-    // Seeker (`enemy:seeker:a/b`, 26x26)
+    // FORK (bouncer, 34x32)
     for (const frame of ["a", "b"]) {
-      bakeCanvasTexture(scene, `enemy:seeker:${frame}`, 26, 26, (ctx) => {
+      bakeCanvasTexture(scene, `enemy:bouncer:${frame}`, 34, 32, (ctx) => {
+        ctx.fillStyle = theme.fill(frame === "a" ? theme.warn : theme.danger).css;
+        ctx.fillRect(4, 4, 26, 24);
+        ctx.strokeStyle = (frame === "a" ? theme.warn : theme.danger).css;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(4, 4, 26, 24);
+        if (frame === "a") {
+          ctx.strokeStyle = theme.danger.css;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(7, 7, 20, 18);
+        }
+        ctx.font = `800 8px ${HA.FONT_STACK}`;
+        ctx.fillStyle = theme.warn.css;
+        ctx.fillText(frame === "a" ? "┏━━┓" : "┣━━┫", 17, 7.5);
+        ctx.fillText(frame === "a" ? "┗━━┛" : "┣━━┫", 17, 25.5);
+        ctx.fillText("┃", 5.5, 16.5);
+        ctx.fillText("┃", 28.5, 16.5);
+
+        ctx.font = `800 8px ${HA.FONT_STACK}`;
+        ctx.fillStyle = frame === "a" ? theme.ink.css : theme.isLight ? theme.danger.css : theme.ink.css;
+        ctx.fillText("FORK", 17, 16.5);
+
+        const stud = frame === "a" ? "▪" : "×";
+        ctx.font = `800 7px ${HA.FONT_STACK}`;
+        ctx.fillStyle = theme.danger.css;
+        ctx.fillText(stud, 2.5, 2.5);
+        ctx.fillText(stud, 31.5, 2.5);
+        ctx.fillText(stud, 2.5, 29.5);
+        ctx.fillText(stud, 31.5, 29.5);
+      });
+    }
+
+    // CRON (seeker, 36x36, kept upright so label stays legible!)
+    for (const frame of ["a", "b"]) {
+      bakeCanvasTexture(scene, `enemy:seeker:${frame}`, 36, 36, (ctx) => {
         ctx.beginPath();
-        ctx.moveTo(13, 2);
-        ctx.lineTo(24, 13);
-        ctx.lineTo(13, 24);
-        ctx.lineTo(2, 13);
+        ctx.moveTo(18, 2);
+        ctx.lineTo(34, 18);
+        ctx.lineTo(18, 34);
+        ctx.lineTo(2, 18);
         ctx.closePath();
         ctx.fillStyle = theme.fill(theme.danger).css;
         ctx.fill();
@@ -716,77 +949,33 @@
 
         if (frame === "b") {
           ctx.beginPath();
-          ctx.moveTo(13, 6);
-          ctx.lineTo(20, 13);
-          ctx.lineTo(13, 20);
-          ctx.lineTo(6, 13);
+          ctx.moveTo(18, 6);
+          ctx.lineTo(30, 18);
+          ctx.lineTo(18, 30);
+          ctx.lineTo(6, 18);
           ctx.closePath();
           ctx.strokeStyle = theme.warn.css;
           ctx.lineWidth = 1;
           ctx.stroke();
         }
 
-        ctx.font = `800 9px ${HA.FONT_STACK}`;
+        ctx.fillStyle = rgbaCss(theme.isLight ? theme.surface : theme.bg, 0.88);
+        ctx.fillRect(7, 13, 22, 10);
+
+        ctx.font = `800 8.5px ${HA.FONT_STACK}`;
         ctx.fillStyle = (frame === "a" ? theme.danger : theme.warn).css;
-        ctx.fillText("▲", 13, 5.5);
-        ctx.fillText("▼", 13, 21);
-        ctx.fillText(frame === "a" ? "◄" : "◀", 5.5, 13.5);
-        ctx.fillText(frame === "a" ? "►" : "▶", 20.5, 13.5);
+        ctx.fillText("▲", 18, 6.5);
+        ctx.fillText("▼", 18, 30);
+        ctx.fillText(frame === "a" ? "◄" : "◀", 5.5, 18.5);
+        ctx.fillText(frame === "a" ? "►" : "▶", 30.5, 18.5);
 
-        if (frame === "a") {
-          if (theme.glowBlur > 0) {
-            ctx.shadowColor = theme.danger.css;
-            ctx.shadowBlur = theme.glowBlur;
-          }
-          ctx.font = `800 12px ${HA.FONT_STACK}`;
-          ctx.fillStyle = theme.warn.css;
-          ctx.fillText("×", 13, 13.5);
-          ctx.shadowBlur = 0;
-        } else {
-          ctx.font = `800 9px ${HA.FONT_STACK}`;
-          ctx.fillStyle = theme.danger.css;
-          ctx.fillText("■", 13, 13.5);
-          ctx.font = `800 11px ${HA.FONT_STACK}`;
-          ctx.fillStyle = theme.ink.css;
-          ctx.fillText("×", 13, 13.5);
-        }
+        ctx.font = `800 8px ${HA.FONT_STACK}`;
+        ctx.fillStyle = frame === "a" ? (theme.isLight ? theme.danger.css : theme.warn.css) : theme.ink.css;
+        ctx.fillText("CRON", 18, 18.5);
       });
     }
 
-    // Bouncer (`enemy:bouncer:a/b`, 28x28)
-    for (const frame of ["a", "b"]) {
-      bakeCanvasTexture(scene, `enemy:bouncer:${frame}`, 28, 28, (ctx) => {
-        ctx.fillStyle = theme.fill(frame === "a" ? theme.warn : theme.danger).css;
-        ctx.fillRect(4, 4, 20, 20);
-        ctx.strokeStyle = (frame === "a" ? theme.warn : theme.danger).css;
-        ctx.lineWidth = 2;
-        ctx.strokeRect(4, 4, 20, 20);
-        if (frame === "a") {
-          ctx.strokeStyle = theme.danger.css;
-          ctx.lineWidth = 1;
-          ctx.strokeRect(7, 7, 14, 14);
-        }
-        stampGlyphRow(ctx, "┏━┓", 2.75, 7, 7.5, 10, theme.warn.css, 800, null, 0);
-        stampGlyphRow(ctx, "┗━┛", 2.75, 22, 7.5, 10, theme.warn.css, 800, null, 0);
-        ctx.font = `800 10px ${HA.FONT_STACK}`;
-        ctx.fillStyle = theme.warn.css;
-        ctx.fillText("┃", 6.5, 14.5);
-        ctx.fillText("┃", 21.5, 14.5);
-        ctx.font = `800 12px ${HA.FONT_STACK}`;
-        ctx.fillStyle = (frame === "a" ? theme.danger : theme.ink).css;
-        ctx.fillText(frame === "a" ? "×" : "#", 14, 14.5);
-
-        const stud = frame === "a" ? "▪" : "×";
-        ctx.font = `800 7px ${HA.FONT_STACK}`;
-        ctx.fillStyle = theme.danger.css;
-        ctx.fillText(stud, 2.5, 2.5);
-        ctx.fillText(stud, 25.5, 2.5);
-        ctx.fillText(stud, 2.5, 25.5);
-        ctx.fillText(stud, 25.5, 25.5);
-      });
-    }
-
-    // 5. Extra FX Textures (`fx:nova_ring`, `fx:danger_vignette`, `fx:trail_dot`)
+    // 6. FX Textures (100% theme-derived — zero raw hex!)
     bakeCanvasTexture(scene, "fx:nova_ring", 96, 96, (ctx) => {
       ctx.strokeStyle = theme.accentAlt.css;
       ctx.lineWidth = 2;
@@ -816,19 +1005,44 @@
       ctx.fillText("+", 78, 78);
     });
 
+    bakeCanvasTexture(scene, "fx:frz_wash", C.ARENA_RIGHT - C.ARENA_LEFT, C.ARENA_BOTTOM - C.ARENA_TOP, (ctx, w, h) => {
+      ctx.fillStyle = rgbaCss(theme.accentAlt, theme.isLight ? 0.11 : 0.13);
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = theme.accentAlt.css;
+      ctx.globalAlpha = 0.78;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(2, 2, w - 4, h - 4);
+      ctx.globalAlpha = 1;
+
+      ctx.font = `800 15px ${HA.FONT_STACK}`;
+      ctx.fillStyle = theme.accentAlt.css;
+      ctx.fillText("┏", 12, 13);
+      ctx.fillText("┓", w - 12, 13);
+      ctx.fillText("┗", 12, h - 13);
+      ctx.fillText("┛", w - 12, h - 13);
+
+      ctx.font = `700 10px ${HA.FONT_STACK}`;
+      ctx.globalAlpha = 0.34;
+      ctx.fillText("░▒░", 34, 18);
+      ctx.fillText("░▒░", w - 34, 18);
+      ctx.fillText("░▒░", 34, h - 18);
+      ctx.fillText("░▒░", w - 34, h - 18);
+      ctx.globalAlpha = 1;
+    });
+
     bakeCanvasTexture(scene, "fx:danger_vignette", C.WIDTH, C.HEIGHT, (ctx) => {
       const aw = C.ARENA_RIGHT - C.ARENA_LEFT;
       const ah = C.ARENA_BOTTOM - C.ARENA_TOP;
       if (!theme.isLight) {
         const gTop = ctx.createLinearGradient(0, C.ARENA_TOP, 0, C.ARENA_TOP + 16);
-        gTop.addColorStop(0, "rgba(247, 118, 142, 0.22)");
-        gTop.addColorStop(1, "rgba(247, 118, 142, 0)");
+        gTop.addColorStop(0, rgbaCss(theme.danger, 0.22));
+        gTop.addColorStop(1, rgbaCss(theme.danger, 0));
         ctx.fillStyle = gTop;
         ctx.fillRect(C.ARENA_LEFT, C.ARENA_TOP, aw, 16);
 
         const gBot = ctx.createLinearGradient(0, C.ARENA_BOTTOM, 0, C.ARENA_BOTTOM - 16);
-        gBot.addColorStop(0, "rgba(247, 118, 142, 0.22)");
-        gBot.addColorStop(1, "rgba(247, 118, 142, 0)");
+        gBot.addColorStop(0, rgbaCss(theme.danger, 0.22));
+        gBot.addColorStop(1, rgbaCss(theme.danger, 0));
         ctx.fillStyle = gBot;
         ctx.fillRect(C.ARENA_LEFT, C.ARENA_BOTTOM - 16, aw, 16);
       } else {
@@ -851,22 +1065,37 @@
       ctx.fillText("┛", 925, 546);
 
       ctx.fillStyle = theme.bg.css;
-      drawRoundedRect(ctx, 416, 6, 128, 17, 3);
+      drawRoundedRect(ctx, 417, 5, 126, 15, 3);
       ctx.fill();
       ctx.strokeStyle = theme.danger.css;
       ctx.lineWidth = 1;
-      drawRoundedRect(ctx, 416, 6, 128, 17, 3);
+      drawRoundedRect(ctx, 417, 5, 126, 15, 3);
       ctx.stroke();
 
       ctx.font = `800 9px ${HA.FONT_STACK}`;
       ctx.fillStyle = theme.danger.css;
-      ctx.fillText("[ ! LAST LIFE ! ]", C.CENTER_X, 15);
+      ctx.fillText("[ ! LAST LIFE ! ]", C.CENTER_X, 13);
     });
 
-    bakeCanvasTexture(scene, "fx:trail_dot", 12, 12, (ctx) => {
-      ctx.font = `800 8px ${HA.FONT_STACK}`;
-      ctx.fillStyle = "#ffffff";
-      ctx.fillText("▪", 6, 6.5);
+    // Role-baked trail dots & EMP shard sprite (zero raw hex!)
+    const trailRoles = [
+      ["fx:trail:ok", theme.ok],
+      ["fx:trail:danger", theme.danger],
+      ["fx:trail:warn", theme.warn],
+      ["fx:trail:blink", theme.accentAlt],
+    ];
+    for (const [k, col] of trailRoles) {
+      bakeCanvasTexture(scene, k, 12, 12, (ctx) => {
+        ctx.font = `800 8px ${HA.FONT_STACK}`;
+        ctx.fillStyle = col.css;
+        ctx.fillText("▪", 6, 6.5);
+      });
+    }
+
+    bakeCanvasTexture(scene, "fx:shard", 16, 16, (ctx) => {
+      ctx.font = `800 12px ${HA.FONT_STACK}`;
+      ctx.fillStyle = theme.warn.css;
+      ctx.fillText("◆", 8, 8.5);
     });
 
     bakeSparkBank(scene);
@@ -876,49 +1105,84 @@
     constructor() {
       super("AsterixScene");
       const prefs = loadPrefs();
+      const unlocked = loadUnlockedTier();
       this.state = Logic.createInitialState({
         pace: prefs.pace,
         startLives: prefs.startLives,
+        unlockedTier: unlocked,
+        startTier: prefs.startTier,
         bestScore: HA.storage.getBest(Logic.bestKey(prefs)),
         seed: (Date.now() ^ 0x41535458) >>> 0,
       });
 
-      this.titleRow = 0; // 0 = PACE, 1 = LIVES
+      this.titleRow = 0; // 0 = PACE, 1 = LIVES, 2 = START TIER
       this.lastOverlayKey = "";
       this.hitStopMs = 0;
       this.heroAnimMs = 0;
       this.trailTickMs = 0;
+      this.ghostTickMs = 0;
+      this.empFlashMs = 0;
+      this.newRunRequested = false;
+
       this.collectibleSprites = new Map();
       this.enemySprites = new Map();
       this.popupPool = [];
       this.trailPool = [];
+      this.ghostPool = [];
+      this.shardPool = [];
       this.trailCursor = 0;
-      this.lastTierBarText = "";
+      this.ghostCursor = 0;
+      this.shardCursor = 0;
+
+      this.lastTopLeftStr = "";
+      this.lastBlinkStr = "";
+      this.lastEmpStr = "";
+      this.lastMagStr = "";
+      this.lastFrzStr = "";
+      this.lastStatStr = "";
+      this.freezeTintInt = theme.isLight ? theme.mix(theme.accentAlt, theme.ink, 0.35).int : theme.accentAlt.int;
     }
 
     create() {
       activeScene = this;
       bakeAllTextures(this);
 
-      // Static arena backdrop (1 quad)
+      // Phaser 3.90 WebGL bloom + vignette atmosphere
+      HA.fx.applyCameraAtmosphere(this, theme, { bloomStrength: 1.07, bloomBlur: 0.85, vignetteStrength: 0.16 });
+
+      // Static arena backdrop
       this.add.image(C.CENTER_X, C.CENTER_Y, "bg:arena").setDisplaySize(C.WIDTH, C.HEIGHT).setDepth(0);
 
-      // In-canvas peripheral Tier Progress bar
-      this.tierBarText = this.add
-        .text(C.CENTER_X, 37, "", {
-          fontFamily: HA.FONT_STACK,
-          fontSize: "10px",
-          fontStyle: "bold",
-          color: theme.muted.css,
-        })
-        .setOrigin(0.5)
-        .setDepth(2)
-        .setAlpha(0.78);
+      // SIGSTOP Freeze arena wash
+      this.frzWash = this.add
+        .image(C.CENTER_X, C.CENTER_Y, "fx:frz_wash")
+        .setDisplaySize(C.ARENA_RIGHT - C.ARENA_LEFT, C.ARENA_BOTTOM - C.ARENA_TOP)
+        .setAlpha(0)
+        .setDepth(1);
 
       // Pooled motion trail dots (24 sprites)
       for (let i = 0; i < 24; i += 1) {
-        const sp = this.add.image(-100, -100, "fx:trail_dot").setDisplaySize(12, 12).setAlpha(0).setDepth(3);
+        const sp = this.add.image(-100, -100, "fx:trail:ok").setDisplaySize(12, 12).setAlpha(0).setDepth(3);
         this.trailPool.push({ sp, active: false, life: 0, maxLife: 160, startAlpha: 0.35 });
+      }
+
+      // MAG Vacuum aura ring around hero
+      this.heroMagRing = this.add
+        .image(C.CENTER_X, C.CENTER_Y, "fx:mag_ring")
+        .setDisplaySize(128, 128)
+        .setDepth(4)
+        .setVisible(false);
+
+      // Blink ghost afterimage pool (6 sprites)
+      for (let i = 0; i < 6; i += 1) {
+        const sp = this.add.image(-100, -100, "hero:ghost").setDisplaySize(32, 32).setAlpha(0).setDepth(6);
+        this.ghostPool.push({ sp, active: false, life: 0, maxLife: 210, startAlpha: 0.65 });
+      }
+
+      // EMP vaporized-daemon homing shard pool (14 sprites)
+      for (let i = 0; i < 14; i += 1) {
+        const sp = this.add.image(-100, -100, "fx:shard").setDisplaySize(16, 16).setAlpha(0).setDepth(8);
+        this.shardPool.push({ sp, active: false, life: 0, maxLife: 320, sx: 0, sy: 0 });
       }
 
       // Hero sprite + optional Aegis shield halo
@@ -931,13 +1195,20 @@
         .image(C.CENTER_X, C.CENTER_Y, "hero:idle")
         .setDisplaySize(32, 32)
         .setDepth(7);
+      HA.fx.applySpriteGlow(this, this.heroSprite, theme.ok.int, theme, 1.8, 7);
 
-      // Shockwave nova ring (respawn / prism / tier-up)
-      this.novaRing = this.add
-        .image(C.CENTER_X, C.CENTER_Y, "fx:nova_ring")
-        .setDisplaySize(96, 96)
-        .setAlpha(0)
-        .setDepth(9);
+      // Shockwave nova ring & side hex gutter player row pips
+      this.novaRing = this.add.image(C.CENTER_X, C.CENTER_Y, "fx:nova_ring").setDisplaySize(96, 96).setAlpha(0).setDepth(9);
+      this.rowPipLeft = this.add
+        .text(23, C.CENTER_Y, "►", { fontFamily: HA.FONT_STACK, fontSize: "9px", fontStyle: "bold", color: theme.ok.css })
+        .setOrigin(0.5)
+        .setDepth(9)
+        .setVisible(false);
+      this.rowPipRight = this.add
+        .text(937, C.CENTER_Y, "◄", { fontFamily: HA.FONT_STACK, fontSize: "9px", fontStyle: "bold", color: theme.ok.css })
+        .setOrigin(0.5)
+        .setDepth(9)
+        .setVisible(false);
 
       // Last-life danger border vignette
       this.dangerVignette = this.add
@@ -946,8 +1217,8 @@
         .setAlpha(0)
         .setDepth(11);
 
-      // Pooled floating ASCII callouts (12 Text objects)
-      for (let i = 0; i < 12; i += 1) {
+      // Pooled floating ASCII callouts (14 Text objects)
+      for (let i = 0; i < 14; i += 1) {
         const txt = this.add
           .text(-200, -200, "", {
             fontFamily: HA.FONT_STACK,
@@ -961,7 +1232,78 @@
         this.popupPool.push({ txt, active: false, life: 0, maxLife: 620, vy: -38 });
       }
 
-      // Shared Phaser 3.90 spark emitter
+      // Live Top & Bottom Cyberdeck Telemetry Bezels (Depth 13)
+      this.bezelTopLeft = this.add
+        .text(34, 13, "root@sec04 :: T01 [░░░░░░░░] 0/6", {
+          fontFamily: HA.FONT_STACK,
+          fontSize: "10px",
+          fontStyle: "bold",
+          color: theme.ok.css,
+        })
+        .setOrigin(0, 0.5)
+        .setDepth(13);
+
+      this.auditLogText = this.add
+        .text(926, 13, "> AUDIT_LOG: SECTOR-04 READY", {
+          fontFamily: HA.FONT_STACK,
+          fontSize: "10px",
+          fontStyle: "bold",
+          color: theme.accentAlt.css,
+        })
+        .setOrigin(1, 0.5)
+        .setDepth(13);
+
+      this.blinkBarText = this.add
+        .text(34, 567, "BLINK [██████] READY", {
+          fontFamily: HA.FONT_STACK,
+          fontSize: "10px",
+          fontStyle: "bold",
+          color: theme.accentAlt.css,
+        })
+        .setOrigin(0, 0.5)
+        .setDepth(13);
+
+      this.trayEmpText = this.add
+        .text(388, 567, "[EMP ···]", {
+          fontFamily: HA.FONT_STACK,
+          fontSize: "10px",
+          fontStyle: "bold",
+          color: theme.muted.css,
+        })
+        .setOrigin(0.5, 0.5)
+        .setDepth(13);
+
+      this.trayMagText = this.add
+        .text(480, 567, "[MAG ···]", {
+          fontFamily: HA.FONT_STACK,
+          fontSize: "10px",
+          fontStyle: "bold",
+          color: theme.muted.css,
+        })
+        .setOrigin(0.5, 0.5)
+        .setDepth(13);
+
+      this.trayFrzText = this.add
+        .text(572, 567, "[FRZ ···]", {
+          fontFamily: HA.FONT_STACK,
+          fontSize: "10px",
+          fontStyle: "bold",
+          color: theme.muted.css,
+        })
+        .setOrigin(0.5, 0.5)
+        .setDepth(13);
+
+      this.arenaStatText = this.add
+        .text(926, 567, "COMBO ×1 · DAEMONS 00/05", {
+          fontFamily: HA.FONT_STACK,
+          fontSize: "10px",
+          fontStyle: "bold",
+          color: theme.muted.css,
+        })
+        .setOrigin(1, 0.5)
+        .setDepth(13);
+
+      // Shared Additive Phaser 3.90 spark emitter
       this.sparkEmitter = this.add
         .particles(0, 0, "fx:star", {
           speed: { min: 65, max: 195 },
@@ -973,6 +1315,19 @@
           emitting: false,
         })
         .setDepth(10);
+      HA.fx.applySparkBlend(this.sparkEmitter, theme);
+
+      // Subtle CRT scanlines
+      HA.fx.createScanlineOverlay(this, C.WIDTH, C.HEIGHT, theme, 40);
+
+      // Dedicated `N` key listener for New Run (Tier 01) on game_over (zero Alt conflict)
+      window.addEventListener("keydown", (e) => {
+        if (e.altKey || e.metaKey || e.ctrlKey) return;
+        if (e.code === "KeyN" && this.state.phase === "game_over") {
+          e.preventDefault();
+          this.newRunRequested = true;
+        }
+      });
 
       const autoPause = () => {
         if (this.state.phase === "playing" || this.state.phase === "respawn") {
@@ -987,9 +1342,15 @@
       });
 
       this.syncEntities(0);
-      this.syncTierBar();
+      this.syncBezels(0);
       this.syncOverlay(true);
       this.syncHud();
+    }
+
+    setAuditLog(msg, role = theme.accentAlt) {
+      if (this.auditLogText) {
+        this.auditLogText.setText(`> AUDIT_LOG: ${msg}`).setColor(role.css);
+      }
     }
 
     emitSparks(x, y, opts = {}) {
@@ -1007,12 +1368,12 @@
       });
     }
 
-    spawnNova(x, y, tintInt = null) {
+    spawnNova(x, y, tintInt = null, scaleEnd = 2.5) {
       this.tweens.killTweensOf(this.novaRing);
       if (tintInt !== null) this.novaRing.setTint(tintInt);
       else this.novaRing.clearTint();
       const s0 = theme.reducedMotion ? 0.5 : 0.25;
-      const s1 = theme.reducedMotion ? 1.4 : 2.5;
+      const s1 = theme.reducedMotion ? Math.min(1.8, scaleEnd * 0.65) : scaleEnd;
       const dur = theme.reducedMotion ? 220 : 380;
       this.novaRing.setPosition(x, y).setDisplaySize(96 * s0, 96 * s0).setAlpha(0.95);
       this.tweens.add({
@@ -1040,7 +1401,7 @@
         .setVisible(true);
     }
 
-    spawnTrail(x, y, tintInt, startAlpha = 0.36, maxLife = 155) {
+    spawnTrail(x, y, texKey, startAlpha = 0.36, maxLife = 155) {
       if (theme.reducedMotion) return;
       const slot = this.trailPool[this.trailCursor];
       this.trailCursor = (this.trailCursor + 1) % this.trailPool.length;
@@ -1048,29 +1409,91 @@
       slot.life = 0;
       slot.maxLife = maxLife;
       slot.startAlpha = startAlpha;
-      slot.sp.setPosition(x, y).setTint(tintInt).setAlpha(startAlpha);
+      slot.sp.setTexture(texKey).setPosition(x, y).setAlpha(startAlpha);
+    }
+
+    spawnGhost(x, y, angleDeg) {
+      if (theme.reducedMotion) return;
+      const slot = this.ghostPool[this.ghostCursor];
+      this.ghostCursor = (this.ghostCursor + 1) % this.ghostPool.length;
+      slot.active = true;
+      slot.life = 0;
+      slot.maxLife = 210;
+      slot.startAlpha = theme.isLight ? 0.55 : 0.72;
+      slot.sp.setPosition(x, y).setAngle(angleDeg).setScale(1).setAlpha(slot.startAlpha);
+    }
+
+    spawnShard(x, y) {
+      const slot = this.shardPool[this.shardCursor];
+      this.shardCursor = (this.shardCursor + 1) % this.shardPool.length;
+      slot.active = true;
+      slot.life = 0;
+      slot.maxLife = 320;
+      slot.sx = x;
+      slot.sy = y;
+      slot.sp.setPosition(x, y).setAlpha(1).setScale(1);
+    }
+
+    destroySpriteSafely(sp) {
+      if (!sp) return;
+      if (sp.postFX) {
+        try {
+          sp.postFX.clear();
+        } catch (_) {
+          /* ignore */
+        }
+      }
+      sp.destroy();
     }
 
     clearEntitySprites() {
-      for (const sp of this.collectibleSprites.values()) sp.destroy();
+      for (const sp of this.collectibleSprites.values()) this.destroySpriteSafely(sp);
       this.collectibleSprites.clear();
-      for (const sp of this.enemySprites.values()) sp.destroy();
+      for (const sp of this.enemySprites.values()) this.destroySpriteSafely(sp);
       this.enemySprites.clear();
       for (const t of this.trailPool) {
         t.active = false;
         t.sp.setAlpha(0);
       }
+      for (const g of this.ghostPool) {
+        g.active = false;
+        g.sp.setAlpha(0);
+      }
+      for (const sh of this.shardPool) {
+        sh.active = false;
+        sh.sp.setAlpha(0);
+      }
     }
 
-    startNewRun() {
+    startNewRun(overrideTier = null) {
       savePrefs(this.state.config);
       this.state.bestScore = HA.storage.getBest(Logic.bestKey(this.state.config));
       this.clearEntitySprites();
-      Logic.startRun(this.state);
+      Logic.startRun(this.state, overrideTier);
+      this.empFlashMs = 0;
+      this.frzWash.setAlpha(0);
+      this.heroMagRing.setVisible(false);
       this.heroSprite.setVisible(true).setAlpha(1).setAngle(0);
+      this.setAuditLog(`execve("/sbin/sweep") --tier=${formatTier(this.state.tier)}`, theme.ok);
       shell.setKeys(PLAY_KEYS);
       this.syncEntities(0);
-      this.syncTierBar();
+      this.syncBezels(0);
+      this.syncOverlay(true);
+      this.syncHud();
+      audio.uiTick();
+    }
+
+    continueCurrentTier() {
+      this.clearEntitySprites();
+      Logic.continueTier(this.state);
+      this.empFlashMs = 0;
+      this.frzWash.setAlpha(0);
+      this.heroMagRing.setVisible(false);
+      this.heroSprite.setVisible(true).setAlpha(1).setAngle(0);
+      this.setAuditLog(`checkpoint: tier=${formatTier(this.state.tier)} score=${formatScore(this.state.score)}`, theme.accentAlt);
+      shell.setKeys(PLAY_KEYS);
+      this.syncEntities(0);
+      this.syncBezels(0);
       this.syncOverlay(true);
       this.syncHud();
       audio.uiTick();
@@ -1092,6 +1515,10 @@
           startLives: nextLives,
           bestScore: HA.storage.getBest(Logic.bestKey({ pace: cfg.pace, startLives: nextLives })),
         });
+      } else if (row === 2) {
+        const maxT = Math.max(1, this.state.unlockedTier);
+        const nextT = ((cfg.startTier - 1 + delta + maxT) % maxT) + 1;
+        Logic.setConfig(this.state, { startTier: nextT });
       }
       savePrefs(this.state.config);
       audio.uiTick();
@@ -1106,9 +1533,161 @@
             sfx.telegraph(nowMs);
             break;
 
+          case "collectible_spawn":
+            if (ev.tactical) {
+              const tag = `[${ev.kind.toUpperCase()}]`;
+              const col = ev.kind === "emp" ? theme.warn : ev.kind === "mag" ? theme.accent : theme.accentAlt;
+              this.setAuditLog(`exploit dropped :: ${tag}`, col);
+              HA.fx.spawnRing(this, ev.x, ev.y, col.int, { startR: 6, endR: 44, duration: 240, depth: 8, theme });
+            }
+            break;
+
+          case "blink_start": {
+            sfx.blink();
+            this.setAuditLog("kill -9 phase_blink [0.16s]", theme.accentAlt);
+            const oppDeg = (Math.atan2(-ev.dy, -ev.dx) * 180) / Math.PI;
+            this.emitSparks(ev.x, ev.y, {
+              angleMin: oppDeg - 35,
+              angleMax: oppDeg + 35,
+              colorInt: theme.accentAlt.int,
+              count: 9,
+              speedMin: 75,
+              speedMax: 185,
+              keys: ["fx:shade", "fx:dot", "fx:plus"],
+            });
+            HA.fx.spawnRing(this, ev.x, ev.y, theme.accentAlt.int, {
+              startR: 12,
+              endR: 54,
+              duration: 210,
+              lineWidth: 2,
+              depth: 8,
+              theme,
+            });
+            HA.fx.cameraPunch(this, 1.016, 95, theme);
+            break;
+          }
+
+          case "phantom_graze":
+            sfx.graze(true);
+            HA.storage.setBest(Logic.bestKey(this.state.config), this.state.bestScore);
+            HA.fx.spawnRing(this, ev.x, ev.y, theme.accentAlt.int, { startR: 8, endR: 42, duration: 200, depth: 9, theme });
+            this.emitSparks(ev.x, ev.y, {
+              colorInt: theme.accentAlt.int,
+              count: 6,
+              speedMin: 65,
+              speedMax: 155,
+              keys: ["fx:star", "fx:plus", "fx:dot"],
+            });
+            this.spawnCallout(ev.x, ev.y - 12, `PHANTOM +${ev.points}`, theme.accentAlt.css, "12px", 520);
+            this.setAuditLog(`PHANTOM GRAZE +${ev.points}`, theme.accentAlt);
+            break;
+
+          case "emp_blast": {
+            this.empFlashMs = 1400;
+            if (!theme.reducedMotion) this.hitStopMs = 50;
+            HA.fx.cameraPunch(this, 1.032, 160, theme);
+            HA.fx.cameraShake(this, 180, 0.0065, theme);
+            HA.fx.cameraFlash(this, theme.warn, 110, theme);
+            this.spawnNova(ev.x, ev.y, theme.warn.int, 3.5);
+            HA.fx.spawnRing(this, ev.x, ev.y, theme.warn.int, {
+              startR: 18,
+              endR: ev.radius || C.EMP_RADIUS,
+              duration: 380,
+              lineWidth: 3.0,
+              depth: 9,
+              theme,
+            });
+            this.time.delayedCall(65, () => {
+              HA.fx.spawnRing(this, ev.x, ev.y, theme.accentAlt.int, {
+                startR: 12,
+                endR: Math.round((ev.radius || C.EMP_RADIUS) * 0.76),
+                duration: 310,
+                lineWidth: 1.8,
+                depth: 9,
+                theme,
+              });
+            });
+            this.emitSparks(ev.x, ev.y, {
+              colorInt: theme.warn.int,
+              count: 22,
+              speedMin: 110,
+              speedMax: 290,
+              keys: ["fx:star", "fx:plus", "fx:cross", "fx:chunk"],
+            });
+            for (const d of ev.destroyed || []) {
+              this.emitSparks(d.x, d.y, {
+                colorInt: theme.danger.int,
+                count: 7,
+                speedMin: 65,
+                speedMax: 190,
+                keys: ["fx:cross", "fx:slash", "fx:bslash"],
+              });
+              this.spawnShard(d.x, d.y);
+            }
+            const label = ev.count > 0 ? `[EMP] SIGKILL ×${ev.count} +${ev.totalPoints}` : "[EMP] PULSE CLEAR";
+            this.spawnCallout(ev.x, ev.y - 16, label, theme.warn.css, "15px", 820);
+            this.setAuditLog(
+              ev.count > 0 ? `EMP r=260 :: ${ev.count} purged +${ev.totalPoints}` : "EMP r=260 :: sector clear",
+              theme.warn
+            );
+            break;
+          }
+
+          case "mag_start":
+            HA.fx.spawnRing(this, ev.x, ev.y, theme.accent.int, {
+              startR: 68,
+              endR: 14,
+              duration: 240,
+              lineWidth: 2,
+              depth: 9,
+              theme,
+            });
+            HA.fx.cameraPunch(this, 1.018, 100, theme);
+            this.emitSparks(ev.x, ev.y, {
+              colorInt: theme.accent.int,
+              count: 12,
+              speedMin: 70,
+              speedMax: 180,
+              keys: ["fx:star", "fx:plus", "fx:dot"],
+            });
+            this.spawnCallout(ev.x, ev.y - 14, "[MAG] VACUUM 8.0s", theme.accent.css, "14px", 720);
+            this.setAuditLog("heap_vacuum() active [8.0s]", theme.accent);
+            break;
+
+          case "mag_end":
+            this.setAuditLog("heap_vacuum() expired", theme.muted);
+            break;
+
+          case "frz_start":
+            HA.fx.cameraFlash(this, theme.accentAlt, 100, theme);
+            HA.fx.cameraPunch(this, 1.02, 120, theme);
+            HA.fx.spawnRing(this, ev.x, ev.y, theme.accentAlt.int, {
+              startR: 14,
+              endR: 185,
+              duration: 340,
+              lineWidth: 2.2,
+              depth: 9,
+              theme,
+            });
+            this.emitSparks(ev.x, ev.y, {
+              colorInt: theme.accentAlt.int,
+              count: 14,
+              speedMin: 80,
+              speedMax: 210,
+              keys: ["fx:dot", "fx:plus", "fx:shade"],
+            });
+            this.spawnCallout(ev.x, ev.y - 14, "[FRZ] SIGSTOP 6.0s", theme.accentAlt.css, "14px", 740);
+            this.setAuditLog("kill -STOP daemons [6.0s]", theme.accentAlt);
+            break;
+
+          case "frz_end":
+            this.setAuditLog("kill -CONT daemons [normal]", theme.muted);
+            break;
+
           case "pickup": {
             sfx.pickup(ev.kind, ev.combo, ev.overcharge);
             HA.storage.setBest(Logic.bestKey(this.state.config), this.state.bestScore);
+            if (ev.tactical) break; // Tactical drops emit their dedicated callouts above
             const comboTag = ev.combo >= 2 ? ` ×${ev.combo}` : "";
             if (ev.kind === "prism") {
               this.emitSparks(ev.x, ev.y, {
@@ -1119,8 +1698,10 @@
                 keys: ["fx:star", "fx:plus", "fx:cross", "fx:shade"],
               });
               this.spawnNova(ev.x, ev.y, theme.ok.int);
+              HA.fx.cameraFlash(this, theme.ok, 85, theme);
               const label = ev.overcharge ? `+${ev.points} OVERCHARGE!` : `+${ev.points} SHIELD!`;
               this.spawnCallout(ev.x, ev.y - 10, label, theme.ok.css, "14px", 760);
+              this.setAuditLog(ev.overcharge ? "aegis overcharge +500" : "aegis_firewall.ko [SHIELD]", theme.ok);
             } else if (ev.kind === "artifact") {
               this.emitSparks(ev.x, ev.y, {
                 colorInt: theme.accentAlt.int,
@@ -1130,6 +1711,7 @@
                 keys: ["fx:star", "fx:plus", "fx:chunk", "fx:dot"],
               });
               this.spawnCallout(ev.x, ev.y - 10, `+${ev.points}${comboTag}`, theme.accentAlt.css, "14px", 680);
+              this.setAuditLog(`decrypted rootkey +${ev.points}`, theme.accentAlt);
             } else {
               this.emitSparks(ev.x, ev.y, {
                 colorInt: theme.warn.int,
@@ -1145,8 +1727,9 @@
           }
 
           case "graze":
-            sfx.graze();
+            sfx.graze(false);
             HA.storage.setBest(Logic.bestKey(this.state.config), this.state.bestScore);
+            HA.fx.spawnRing(this, ev.x, ev.y, theme.accentAlt.int, { startR: 8, endR: 36, duration: 180, depth: 9, theme });
             this.emitSparks(ev.x, ev.y, {
               colorInt: theme.accentAlt.int,
               count: 4,
@@ -1198,13 +1781,32 @@
 
           case "tier_up":
             sfx.tierUp();
+            saveUnlockedTier(ev.unlockedTier);
             HA.storage.setBest(Logic.bestKey(this.state.config), this.state.bestScore);
-            this.spawnNova(C.CENTER_X, C.CENTER_Y, theme.warn.int);
+            HA.fx.cameraPunch(this, 1.028, 160, theme);
+            HA.fx.cameraFlash(this, theme.ok, 110, theme);
+            this.spawnNova(C.CENTER_X, C.CENTER_Y, theme.ok.int);
+            HA.fx.spawnRing(this, C.CENTER_X, C.CENTER_Y, theme.warn.int, {
+              startR: 20,
+              endR: 220,
+              duration: 420,
+              lineWidth: 2.5,
+              depth: 9,
+              theme,
+            });
+            HA.fx.spawnRing(this, C.CENTER_X, C.CENTER_Y, theme.accentAlt.int, {
+              startR: 14,
+              endR: 150,
+              duration: 340,
+              lineWidth: 1.6,
+              depth: 9,
+              theme,
+            });
             this.emitSparks(C.CENTER_X, C.CENTER_Y, {
               colorInt: theme.ok.int,
-              count: 18,
-              speedMin: 90,
-              speedMax: 240,
+              count: 20,
+              speedMin: 95,
+              speedMax: 255,
               keys: ["fx:star", "fx:plus", "fx:dot", "fx:chunk"],
             });
             this.spawnCallout(
@@ -1213,16 +1815,16 @@
               `◆ TIER ${formatTier(ev.tier)}  +${ev.bonus} ◆`,
               theme.ok.css,
               "16px",
-              920
+              940
             );
+            this.setAuditLog(`TIER ${formatTier(ev.tier)} :: chkpt=${formatScore(ev.checkpointScore)}`, theme.ok);
             break;
 
           case "shield_break":
             sfx.shieldBreak();
-            if (!theme.reducedMotion) {
-              this.hitStopMs = 45;
-              this.cameras.main.shake(110, 0.004);
-            }
+            if (!theme.reducedMotion) this.hitStopMs = 45;
+            HA.fx.cameraShake(this, 110, 0.004, theme);
+            HA.fx.cameraFlash(this, theme.accentAlt, 95, theme);
             this.spawnNova(ev.x, ev.y, theme.accentAlt.int);
             this.emitSparks(ev.x, ev.y, {
               colorInt: theme.accentAlt.int,
@@ -1232,15 +1834,15 @@
               keys: ["fx:star", "fx:plus", "fx:chunk"],
             });
             this.spawnCallout(ev.x, ev.y - 16, "SHIELD ABSORB!", theme.accentAlt.css, "14px", 720);
+            this.setAuditLog("aegis absorbed impact", theme.accentAlt);
             break;
 
           case "hit":
             if (ev.fatal) audio.gameOver();
             else audio.lifeLost();
-            if (!theme.reducedMotion) {
-              this.hitStopMs = 65;
-              this.cameras.main.shake(150, 0.006);
-            }
+            if (!theme.reducedMotion) this.hitStopMs = 65;
+            HA.fx.cameraShake(this, 150, 0.006, theme);
+            HA.fx.cameraFlash(this, theme.danger, 120, theme);
             this.heroSprite.setTexture("hero:hit").setAngle(0);
             this.emitSparks(ev.x, ev.y, {
               colorInt: theme.danger.int,
@@ -1249,7 +1851,8 @@
               speedMax: 240,
               keys: ["fx:cross", "fx:slash", "fx:bslash", "fx:chunk"],
             });
-            this.spawnCallout(ev.x, ev.y - 14, ev.fatal ? "SIGNAL LOST" : "IMPACT!", theme.danger.css, "15px", 760);
+            this.spawnCallout(ev.x, ev.y - 14, ev.fatal ? "KERNEL PANIC" : "SIGSEGV!", theme.danger.css, "15px", 760);
+            this.setAuditLog(ev.fatal ? `KERNEL PANIC :: T${formatTier(this.state.tier)}` : "SIGSEGV :: respawning", theme.danger);
             break;
 
           case "respawn_done":
@@ -1267,61 +1870,129 @@
       }
     }
 
-    syncTierBar() {
-      if (this.state.phase === "title") {
-        if (this.lastTierBarText !== "") {
-          this.tierBarText.setText("");
-          this.lastTierBarText = "";
-        }
-        return;
-      }
-      const goal = Math.max(1, this.state.tierGoal);
-      const prog = Math.min(goal, this.state.tierProgress);
+    syncBezels(time) {
+      const s = this.state;
+      const p = s.player;
+
+      // Top-left: root@sec04 :: T01 [▓▓▓░░░░░] 3/6
+      const goal = Math.max(1, s.tierGoal);
+      const prog = Math.min(goal, s.tierProgress);
       const slots = 8;
       const filled = Math.round((prog / goal) * slots);
       const bar = "▓".repeat(filled) + "░".repeat(slots - filled);
-      const text = `TIER ${formatTier(this.state.tier)}  ${bar}  ${prog}/${goal}`;
-      if (text !== this.lastTierBarText) {
-        this.tierBarText.setText(text);
-        this.lastTierBarText = text;
+      const tlStr = `root@sec04 :: T${formatTier(s.tier)} [${bar}] ${prog}/${goal}`;
+      if (tlStr !== this.lastTopLeftStr) {
+        this.lastTopLeftStr = tlStr;
+        const tlCol = s.lives <= 1 && !p.shield && s.phase === "playing" ? theme.danger : s.tier >= 4 ? theme.warn : theme.ok;
+        this.bezelTopLeft.setText(tlStr).setColor(tlCol.css);
+      }
+
+      // Bottom-left: BLINK [██████] READY / PHASE / 1.2s
+      const bPct = Math.max(0, Math.min(1, 1 - p.blinkCooldown / C.BLINK_COOLDOWN_SEC));
+      const bFilled = Math.round(bPct * 6);
+      const bGauge = p.blinkTimer > 0 ? "▓▓▓▓▓▓" : "█".repeat(bFilled) + "░".repeat(6 - bFilled);
+      const bStr =
+        p.blinkTimer > 0
+          ? `BLINK [${bGauge}] PHASE`
+          : p.blinkCooldown <= 0
+            ? `BLINK [${bGauge}] READY`
+            : `BLINK [${bGauge}] ${p.blinkCooldown.toFixed(1)}s`;
+      if (bStr !== this.lastBlinkStr) {
+        this.lastBlinkStr = bStr;
+        const bCol = p.blinkTimer > 0 ? theme.ok : p.blinkCooldown <= 0 ? theme.accentAlt : theme.muted;
+        this.blinkBarText.setText(bStr).setColor(bCol.css);
+      }
+
+      // Bottom-center Exploit Tray
+      const empStr = this.empFlashMs > 0 ? "[EMP BLAST!]" : "[EMP ···]";
+      if (empStr !== this.lastEmpStr) {
+        this.lastEmpStr = empStr;
+        this.trayEmpText.setText(empStr).setColor(this.empFlashMs > 0 ? theme.warn.css : theme.muted.css);
+      }
+
+      const magStr = s.magTimer > 0 ? `[MAG ${s.magTimer.toFixed(1)}s]` : "[MAG ···]";
+      const magWarnBlink = s.magTimer > 0 && s.magTimer < 1.5 && Math.floor(time / 120) % 2 === 0;
+      const magCol = s.magTimer > 0 ? (magWarnBlink ? theme.warn.css : theme.accent.css) : theme.muted.css;
+      if (magStr !== this.lastMagStr || this.trayMagText.style.color !== magCol) {
+        this.lastMagStr = magStr;
+        this.trayMagText.setText(magStr).setColor(magCol);
+      }
+
+      const frzStr = s.frzTimer > 0 ? `[FRZ ${s.frzTimer.toFixed(1)}s]` : "[FRZ ···]";
+      const frzWarnBlink = s.frzTimer > 0 && s.frzTimer < 1.2 && Math.floor(time / 120) % 2 === 0;
+      const frzCol = s.frzTimer > 0 ? (frzWarnBlink ? theme.warn.css : theme.accentAlt.css) : theme.muted.css;
+      if (frzStr !== this.lastFrzStr || this.trayFrzText.style.color !== frzCol) {
+        this.lastFrzStr = frzStr;
+        this.trayFrzText.setText(frzStr).setColor(frzCol);
+      }
+
+      // Bottom-right: COMBO ×3 · DAEMONS 05/09
+      const caps = Logic.tierCaps(s.tier);
+      const statStr = `COMBO ×${s.combo} · DAEMONS ${String(s.enemies.length).padStart(2, "0")}/${String(caps.maxEnemies).padStart(2, "0")}`;
+      if (statStr !== this.lastStatStr) {
+        this.lastStatStr = statStr;
+        const sc = s.combo >= 5 ? theme.ok : s.combo >= 4 ? theme.warn : s.combo >= 2 ? theme.accentAlt : theme.muted;
+        this.arenaStatText.setText(statStr).setColor(sc.css);
       }
     }
 
     syncEntities(time) {
-      // 1. Collectibles
+      // 1. Collectibles & Tactical Exploit Chips
       const seenCol = new Set();
       const colFrame = Math.floor(time / 240) % 2 === 0 ? "a" : "b";
       for (const c of this.state.collectibles) {
         seenCol.add(c.id);
-        const key = `col:${c.kind}:${colFrame}`;
-        const size = c.kind === "prism" ? 30 : c.kind === "artifact" ? 28 : 24;
+        const isChip = c.kind === "emp" || c.kind === "mag" || c.kind === "frz";
+        const key = isChip ? `chip:${c.kind}` : `col:${c.kind}:${colFrame}`;
+        const w = isChip ? 48 : c.kind === "prism" ? 30 : c.kind === "artifact" ? 28 : 24;
+        const h = isChip ? 24 : w;
+
         let sp = this.collectibleSprites.get(c.id);
         if (!sp) {
-          sp = this.add.image(c.x, c.y, key).setDisplaySize(size, size).setDepth(5);
+          sp = this.add.image(c.x, c.y, key).setDisplaySize(w, h).setDepth(5);
+          // Selective focal postFX (never on standard relics)
+          if (c.kind === "emp") {
+            HA.fx.applySpriteGlow(this, sp, theme.warn.int, theme, 1.9, 8);
+            HA.fx.applySpriteShine(this, sp, theme, 0.65);
+          } else if (c.kind === "mag") {
+            HA.fx.applySpriteGlow(this, sp, theme.accent.int, theme, 1.9, 8);
+            HA.fx.applySpriteShine(this, sp, theme, 0.55);
+          } else if (c.kind === "frz") {
+            HA.fx.applySpriteGlow(this, sp, theme.accentAlt.int, theme, 1.9, 8);
+            HA.fx.applySpriteShine(this, sp, theme, 0.5);
+          } else if (c.kind === "artifact") {
+            HA.fx.applySpriteGlow(this, sp, theme.accentAlt.int, theme, 1.7, 7);
+            HA.fx.applySpriteShine(this, sp, theme, 0.55);
+          } else if (c.kind === "prism") {
+            HA.fx.applySpriteGlow(this, sp, theme.ok.int, theme, 2.0, 8);
+            HA.fx.applySpriteShine(this, sp, theme, 0.65);
+          }
           this.collectibleSprites.set(c.id, sp);
         } else if (sp.texture.key !== key) {
           sp.setTexture(key);
         }
+
         const breathe = theme.reducedMotion ? 1 : 1 + 0.05 * Math.sin(time * 0.008 + c.id);
         const bobY = theme.reducedMotion ? 0 : Math.sin(time * 0.006 + c.id * 1.7) * 1.8;
         let alpha = 1;
         if (c.maxLife > 0 && c.maxLife - c.age < 2.0) {
           alpha = Math.floor(time / 95) % 2 === 0 ? 1 : 0.35;
         }
-        sp.setPosition(c.x, c.y + bobY).setDisplaySize(size * breathe, size * breathe).setAlpha(alpha);
+        sp.setPosition(c.x, c.y + bobY).setDisplaySize(w * breathe, h * breathe).setAlpha(alpha);
       }
       for (const [id, sp] of this.collectibleSprites.entries()) {
         if (!seenCol.has(id)) {
-          sp.destroy();
+          this.destroySpriteSafely(sp);
           this.collectibleSprites.delete(id);
         }
       }
 
-      // 2. Enemies (Telegraph vs Active)
+      // 2. Daemons (Telegraph vs Active; zero per-enemy WebGL postFX!)
       const seenEn = new Set();
-      const swFrame = Math.floor(time / 110) % 2 === 0 ? "a" : "b";
-      const skFrame = Math.floor(time / 150) % 2 === 0 ? "a" : "b";
-      const bnFrame = Math.floor(time / 180) % 2 === 0 ? "a" : "b";
+      const frozen = this.state.frzTimer > 0;
+      const swFrame = frozen ? "a" : Math.floor(time / 110) % 2 === 0 ? "a" : "b";
+      const skFrame = frozen ? "a" : Math.floor(time / 150) % 2 === 0 ? "a" : "b";
+      const bnFrame = frozen ? "a" : Math.floor(time / 180) % 2 === 0 ? "a" : "b";
 
       for (const e of this.state.enemies) {
         seenEn.add(e.id);
@@ -1331,30 +2002,28 @@
           const scale = theme.reducedMotion ? 1.0 : 1.35 - 0.43 * progress;
           const alpha = theme.reducedMotion ? 0.85 : Math.floor(time / 75) % 2 === 0 ? 1.0 : 0.45;
           if (!sp) {
-            sp = this.add.image(e.x, e.y, "fx:warn_gate").setDisplaySize(32, 32).setDepth(5);
+            sp = this.add.image(e.x, e.y, "fx:warn_gate").setDisplaySize(36, 36).setDepth(5);
             this.enemySprites.set(e.id, sp);
           } else if (sp.texture.key !== "fx:warn_gate") {
             sp.setTexture("fx:warn_gate");
           }
-          sp.setPosition(e.x, e.y).setAngle(0).setDisplaySize(32 * scale, 32 * scale).setAlpha(alpha);
+          sp.clearTint().setPosition(e.x, e.y).setAngle(0).setDisplaySize(36 * scale, 36 * scale).setAlpha(alpha);
         } else {
           let key = "enemy:sweeper:a";
-          let w = 30;
+          let w = 44;
           let h = 24;
-          let angle = 0;
           if (e.kind === "sweeper") {
             key = `enemy:sweeper:${swFrame}`;
-            w = 30;
+            w = 44;
             h = 24;
           } else if (e.kind === "seeker") {
             key = `enemy:seeker:${skFrame}`;
-            w = 26;
-            h = 26;
-            angle = (e.angle * 180) / Math.PI + 90;
+            w = 36;
+            h = 36;
           } else if (e.kind === "bouncer") {
-            key = e.ricochetFlash > 0 ? "enemy:bouncer:b" : `enemy:bouncer:${bnFrame}`;
-            w = 28;
-            h = 28;
+            key = e.ricochetFlash > 0 && !frozen ? "enemy:bouncer:b" : `enemy:bouncer:${bnFrame}`;
+            w = 34;
+            h = 32;
           }
           if (!sp) {
             sp = this.add.image(e.x, e.y, key).setDisplaySize(w, h).setDepth(6);
@@ -1362,46 +2031,64 @@
           } else if (sp.texture.key !== key) {
             sp.setTexture(key);
           }
-          let alpha = 1;
+          let alpha = frozen ? 0.88 : 1;
           if (e.kind !== "sweeper" && e.maxLife - e.age < 0.45) {
             alpha = Math.max(0.15, (e.maxLife - e.age) / 0.45);
           }
-          sp.setPosition(e.x, e.y).setDisplaySize(w, h).setAngle(angle).setAlpha(alpha);
+          if (frozen) sp.setTint(this.freezeTintInt);
+          else sp.clearTint();
+          sp.setPosition(e.x, e.y).setDisplaySize(w, h).setAngle(0).setAlpha(alpha);
         }
       }
       for (const [id, sp] of this.enemySprites.entries()) {
         if (!seenEn.has(id)) {
-          sp.destroy();
+          this.destroySpriteSafely(sp);
           this.enemySprites.delete(id);
         }
       }
 
-      // 3. Hero sprite
+      // 3. Hero sprite, MAG aura ring, Shield ring, & side gutter pips
       const p = this.state.player;
       if (this.state.phase === "title") {
-        this.heroSprite.setVisible(true).setTexture("hero:idle").setPosition(C.CENTER_X, C.CENTER_Y).setAngle(0).setAlpha(0.75);
+        this.heroSprite.setVisible(true).setTexture("hero:idle").setDisplaySize(32, 32).setPosition(C.CENTER_X, C.CENTER_Y).setAngle(0).setAlpha(0.75);
         this.heroShieldSprite.setVisible(false);
+        this.heroMagRing.setVisible(false);
+        this.rowPipLeft.setVisible(false);
+        this.rowPipRight.setVisible(false);
         return;
       }
+
+      const snapY = Math.max(90, Math.min(490, Math.round((p.y - 90) / 50) * 50 + 90));
+      const pipCol = p.blinkTimer > 0 ? theme.accentAlt.css : theme.ok.css;
+      this.rowPipLeft.setPosition(23, snapY).setColor(pipCol).setVisible(true);
+      this.rowPipRight.setPosition(937, snapY).setColor(pipCol).setVisible(true);
+
       if (this.state.phase === "respawn") {
         const blink = Math.floor(time / 85) % 2 === 0;
         this.heroSprite
           .setVisible(true)
           .setTexture("hero:hit")
+          .setDisplaySize(32, 32)
           .setPosition(p.x, p.y)
           .setAngle(0)
           .setAlpha(blink ? 0.85 : 0.25);
         this.heroShieldSprite.setVisible(false);
+        this.heroMagRing.setVisible(false);
         return;
       }
       if (this.state.phase === "game_over") {
-        this.heroSprite.setVisible(true).setTexture("hero:hit").setAngle(0).setAlpha(0.7);
+        this.heroSprite.setVisible(true).setTexture("hero:hit").setDisplaySize(32, 32).setAngle(0).setAlpha(0.7);
         this.heroShieldSprite.setVisible(false);
+        this.heroMagRing.setVisible(false);
         return;
       }
 
       let heroTex = "hero:idle";
-      if (p.invulnTimer > 0) {
+      let heroSize = 32;
+      if (p.blinkTimer > 0) {
+        heroTex = "hero:blink";
+        heroSize = 36;
+      } else if (p.invulnTimer > 0) {
         heroTex = "hero:invuln";
       } else if (p.moving) {
         heroTex = Math.floor(this.heroAnimMs / 110) % 2 === 0 ? "hero:move:a" : "hero:move:b";
@@ -1410,12 +2097,12 @@
         this.heroSprite.setTexture(heroTex);
       }
       let heroAlpha = 1;
-      if (p.invulnTimer > 0 && p.invulnTimer < 0.55 && !theme.reducedMotion) {
+      if (p.blinkTimer <= 0 && p.invulnTimer > 0 && p.invulnTimer < 0.55 && !theme.reducedMotion) {
         heroAlpha = Math.floor(time / 65) % 2 === 0 ? 1.0 : 0.55;
       }
       this.heroSprite
         .setVisible(true)
-        .setDisplaySize(32, 32)
+        .setDisplaySize(heroSize, heroSize)
         .setPosition(p.x, p.y)
         .setAngle(p.headingDeg)
         .setAlpha(heroAlpha);
@@ -1429,11 +2116,24 @@
       } else {
         this.heroShieldSprite.setVisible(false);
       }
+
+      if (this.state.magTimer > 0) {
+        const sc = theme.reducedMotion ? 1 : 1 + 0.06 * Math.sin(time * 0.011);
+        const lowBlink = this.state.magTimer < 1.5 && !theme.reducedMotion && Math.floor(time / 90) % 2 === 0;
+        this.heroMagRing
+          .setVisible(true)
+          .setPosition(p.x, p.y)
+          .setScale(sc)
+          .setAngle(theme.reducedMotion ? 0 : -(time * 0.075) % 360)
+          .setAlpha(lowBlink ? 0.25 : theme.isLight ? 0.8 : 0.7);
+      } else {
+        this.heroMagRing.setVisible(false);
+      }
     }
 
     syncHud() {
       const s = this.state;
-      const hearts = s.lives > 0 ? "♥".repeat(s.lives) : "×";
+      const hearts = s.lives > 0 ? "◉".repeat(s.lives) : "×";
       const livesText = s.player.shield ? `${hearts} [S]` : hearts;
 
       shell.setHud({
@@ -1457,7 +2157,7 @@
 
     syncOverlay(force = false) {
       const s = this.state;
-      const cfgKey = `${s.phase}:${this.titleRow}:${s.config.pace}:${s.config.startLives}:${s.bestScore}`;
+      const cfgKey = `${s.phase}:${this.titleRow}:${s.config.pace}:${s.config.startLives}:${s.config.startTier}:${s.unlockedTier}:${s.tier}:${s.bestScore}`;
       if (!force && cfgKey === this.lastOverlayKey) return;
       this.lastOverlayKey = cfgKey;
 
@@ -1468,10 +2168,28 @@
 
       if (s.phase === "title") {
         shell.setKeys(TITLE_KEYS);
+        const tierCount = Math.min(6, Math.max(1, s.unlockedTier));
+        const tierOpts = Array.from({ length: tierCount }, (_, i) => {
+          const tNum = Math.max(1, s.unlockedTier - tierCount + 1 + i);
+          return {
+            label: formatTier(tNum),
+            active: s.config.startTier === tNum,
+            onClick: () => {
+              this.titleRow = 2;
+              Logic.setConfig(s, { startTier: tNum });
+              savePrefs(s.config);
+              audio.uiTick();
+              this.syncOverlay(true);
+              this.syncHud();
+            },
+          };
+        });
+
         shell.showOverlay({
-          badge: "HAYATO // ARCADE-04",
+          badge: "HAYATO // ARCADE-04 // v2",
           asciiArt: TITLE_ASCII,
-          subtitle: "Weave in 4 directions to collect relics, build ×5 combos, and dodge telegraphed arena hazards.",
+          subtitle:
+            "DAEMON SWEEP — Weave 4-way, Phase Blink [SPACE] through WORM/FORK/CRON daemons, and trigger [EMP]/[MAG]/[FRZ] exploits.",
           configRows: [
             {
               label: "PACE",
@@ -1511,6 +2229,15 @@
                 },
               })),
             },
+            {
+              label: "START TIER",
+              focused: this.titleRow === 2,
+              options: tierOpts,
+            },
+          ],
+          stats: [
+            [`BEST (${Logic.modeBadge(s.config)})`, formatScore(s.bestScore), "accent"],
+            ["UNLOCKED", `TIER ${formatTier(s.unlockedTier)}`, "ok"],
           ],
           actions: [
             {
@@ -1531,12 +2258,13 @@
 
       if (s.phase === "paused") {
         shell.showOverlay({
-          badge: "ARENA HALTED",
+          badge: "DAEMON SWEEP HALTED",
           title: "PAUSED",
           stats: [
             ["SCORE", formatScore(s.score), "ok"],
             ["TIER", `TIER ${formatTier(s.tier)} (${s.tierProgress}/${s.tierGoal})`, "warn"],
-            ["COLLECTED", `${s.collectedTotal} RELICS`, "accent"],
+            ["CHECKPOINT", formatScore(s.tierStartScore), "accent"],
+            ["COLLECTED", `${s.collectedTotal} · ×${s.maxComboReached} MAX`, "accent"],
           ],
           actions: [
             {
@@ -1561,8 +2289,9 @@
               onClick: () => {
                 this.clearEntitySprites();
                 Logic.returnToTitle(s);
+                this.frzWash.setAlpha(0);
                 this.syncEntities(0);
-                this.syncTierBar();
+                this.syncBezels(0);
                 this.syncOverlay(true);
                 this.syncHud();
                 audio.uiTick();
@@ -1580,21 +2309,27 @@
 
       if (s.phase === "game_over") {
         shell.showOverlay({
-          badge: s.isNewBest ? "★ NEW RECORD" : "SIGNAL LOST",
-          title: "GAME OVER",
+          badge: s.isNewBest ? "◆ NEW RECORD ◆" : "KERNEL PANIC // SIGNAL LOST",
+          title: `TIER ${formatTier(s.tier)} TERMINATED`,
+          subtitle: `Continue restores Tier ${formatTier(s.tier)} at checkpoint score ${formatScore(s.tierStartScore)} (lives reset, arena cleared).`,
           stats: [
             ["FINAL SCORE", formatScore(s.score), s.isNewBest ? "ok" : "warn"],
             ["BEST SCORE", formatScore(s.bestScore), s.isNewBest ? "ok" : "accent"],
             ["TIER REACHED", `TIER ${formatTier(s.tier)}`, "warn"],
-            ["RELICS / MAX COMBO", `${s.collectedTotal} · ×${s.maxComboReached}`, "accent"],
-            ["GRAZES", String(s.grazeCount), ""],
+            ["RELICS / COMBO", `${s.collectedTotal} · ×${s.maxComboReached}`, "accent"],
+            ["GRAZES / EXPLOITS", `${s.grazeCount} · ${s.dropsCollected}`, ""],
           ],
           actions: [
             {
               key: "SPACE",
-              label: "Play Again",
+              label: `Continue Tier ${formatTier(s.tier)}`,
               primary: true,
-              onClick: () => this.startNewRun(),
+              onClick: () => this.continueCurrentTier(),
+            },
+            {
+              key: "N",
+              label: "New Run (Tier 01)",
+              onClick: () => this.startNewRun(1),
             },
             {
               key: "T",
@@ -1602,8 +2337,9 @@
               onClick: () => {
                 this.clearEntitySprites();
                 Logic.returnToTitle(s);
+                this.frzWash.setAlpha(0);
                 this.syncEntities(0);
-                this.syncTierBar();
+                this.syncBezels(0);
                 this.syncOverlay(true);
                 this.syncHud();
                 audio.uiTick();
@@ -1629,14 +2365,18 @@
         this.syncHud();
       }
 
-      // Title screen navigation + live attract arena behind overlay
       if (phase === "title") {
         if (j.escape) {
           HA.quitToLibrary(shell);
           return;
         }
-        if (j.up || j.down) {
-          this.titleRow = (this.titleRow + 1) % 2;
+        if (j.up) {
+          this.titleRow = (this.titleRow + 2) % 3;
+          audio.uiTick();
+          this.syncOverlay(true);
+        }
+        if (j.down) {
+          this.titleRow = (this.titleRow + 1) % 3;
           audio.uiTick();
           this.syncOverlay(true);
         }
@@ -1650,10 +2390,16 @@
         Logic.step(this.state, {}, delta / 1000);
         this.syncEntities(time);
         this.dangerVignette.setAlpha(0);
+        this.frzWash.setAlpha(0);
         return;
       }
 
-      // Canonical Esc / P / R / T / Space lifecycle
+      if (this.newRunRequested) {
+        this.newRunRequested = false;
+        this.startNewRun(1);
+        return;
+      }
+
       if (j.escape) {
         if (phase === "paused" || phase === "game_over") {
           HA.quitToLibrary(shell);
@@ -1685,8 +2431,9 @@
       if (j.setup && (phase === "paused" || phase === "game_over")) {
         this.clearEntitySprites();
         Logic.returnToTitle(this.state);
+        this.frzWash.setAlpha(0);
         this.syncEntities(time);
-        this.syncTierBar();
+        this.syncBezels(time);
         this.syncOverlay(true);
         this.syncHud();
         audio.uiTick();
@@ -1694,7 +2441,7 @@
       }
 
       if (j.restart) {
-        this.startNewRun();
+        this.startNewRun(phase === "game_over" ? 1 : null);
         return;
       }
 
@@ -1707,12 +2454,12 @@
           return;
         }
         if (phase === "game_over") {
-          this.startNewRun();
+          this.continueCurrentTier();
           return;
         }
       }
 
-      // Tick floating callouts & motion trails even during hit-stop
+      // Tick floating callouts, trails, blink ghosts, and EMP homing shards
       for (const p of this.popupPool) {
         if (!p.active) continue;
         p.life += delta;
@@ -1737,13 +2484,46 @@
         }
       }
 
+      for (const g of this.ghostPool) {
+        if (!g.active) continue;
+        g.life += delta;
+        if (g.life >= g.maxLife) {
+          g.active = false;
+          g.sp.setAlpha(0);
+        } else {
+          const u = g.life / g.maxLife;
+          g.sp.setAlpha(g.startAlpha * (1 - u)).setScale(1 - 0.22 * u);
+        }
+      }
+
+      for (const sh of this.shardPool) {
+        if (!sh.active) continue;
+        sh.life += delta;
+        if (sh.life >= sh.maxLife) {
+          sh.active = false;
+          sh.sp.setAlpha(0);
+        } else {
+          const u = sh.life / sh.maxLife;
+          const ease = u * u;
+          const px = sh.sx + (this.state.player.x - sh.sx) * ease;
+          const py = sh.sy + (this.state.player.y - sh.sy) * ease;
+          sh.sp.setPosition(px, py).setAlpha(1 - u * 0.45).setScale(1 - 0.35 * u);
+        }
+      }
+
+      if (this.empFlashMs > 0) this.empFlashMs = Math.max(0, this.empFlashMs - delta);
+
       if (this.hitStopMs > 0) {
         this.hitStopMs = Math.max(0, this.hitStopMs - delta);
         return;
       }
 
       if (phase === "playing" || phase === "respawn") {
-        const events = Logic.step(this.state, snap, delta / 1000);
+        const events = Logic.step(
+          this.state,
+          { axisX: snap.axisX, axisY: snap.axisY, blink: j.action },
+          delta / 1000
+        );
         if (events.length > 0) {
           this.handleEvents(events, time);
           this.syncOverlay();
@@ -1752,22 +2532,46 @@
           this.heroAnimMs += delta;
         }
 
-        // Pooled motion wake dots (every 55ms)
+        // Phase Blink ghost afterimage spawning
+        if (this.state.player.blinkTimer > 0 && this.state.phase === "playing") {
+          this.ghostTickMs -= delta;
+          if (this.ghostTickMs <= 0) {
+            this.ghostTickMs = 28;
+            this.spawnGhost(this.state.player.x, this.state.player.y, this.state.player.headingDeg);
+          }
+        } else {
+          this.ghostTickMs = 0;
+        }
+
+        // Pooled motion wake dots
         this.trailTickMs += delta;
         if (this.trailTickMs >= 55 && this.state.phase === "playing") {
           this.trailTickMs = 0;
           if (this.state.player.moving) {
-            this.spawnTrail(this.state.player.x, this.state.player.y, theme.ok.int, 0.36, 155);
+            const pKey = this.state.player.blinkTimer > 0 ? "fx:trail:blink" : "fx:trail:ok";
+            this.spawnTrail(this.state.player.x, this.state.player.y, pKey, 0.36, 155);
           }
           for (const e of this.state.enemies) {
             if (e.state !== "active") continue;
-            if (e.kind === "sweeper") this.spawnTrail(e.x, e.y, theme.danger.int, 0.28, 130);
-            else if (e.kind === "bouncer") this.spawnTrail(e.x, e.y, theme.warn.int, 0.26, 140);
+            if (e.kind === "sweeper" || e.kind === "seeker") {
+              this.spawnTrail(e.x, e.y, "fx:trail:danger", 0.28, 130);
+            } else if (e.kind === "bouncer") {
+              this.spawnTrail(e.x, e.y, "fx:trail:warn", 0.26, 140);
+            }
           }
         }
 
+        // FRZ SIGSTOP arena wash alpha
+        if (this.state.frzTimer > 0) {
+          const lowPulse = this.state.frzTimer < 1.2 && !theme.reducedMotion && Math.floor(time / 90) % 2 === 0;
+          const alpha = lowPulse ? 0.28 : theme.reducedMotion ? 0.82 : 0.76 + 0.16 * Math.sin(time * 0.006);
+          this.frzWash.setAlpha(alpha);
+        } else {
+          this.frzWash.setAlpha(0);
+        }
+
         this.syncEntities(time);
-        this.syncTierBar();
+        this.syncBezels(time);
         this.syncHud();
       }
 

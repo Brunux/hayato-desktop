@@ -11,6 +11,9 @@
       <stop offset="0%" stop-color="#f7768e" stop-opacity="0"/>
       <stop offset="100%" stop-color="#f7768e" stop-opacity="0.34"/>
     </linearGradient>
+    <clipPath id="ocean-clip">
+      <rect x="40" y="204" width="400" height="300"/>
+    </clipPath>
   </defs>
 
   <!-- Deep Cyberdeck Chassis Background -->
@@ -31,8 +34,8 @@
 
   <!-- Top Telemetry Header Bar -->
   <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="600">
-    <text x="42" y="47" fill="#565f89">[ HAYATO // ARCADE-05 ]</text>
-    <text x="438" y="47" text-anchor="end" fill="#7dcfff">60FPS · ASCII</text>
+    <text x="42" y="47" fill="#565f89">[ HAYATO // ARCADE-05 // v2 ]</text>
+    <text x="438" y="47" text-anchor="end" fill="#7dcfff">DEEP KERNEL · FX</text>
   </g>
   <line x1="36" y1="58" x2="444" y2="58" stroke="#3b4261" stroke-width="1"/>
 
@@ -40,7 +43,7 @@
   <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" text-anchor="middle">
     <text x="242" y="114" font-size="44" font-weight="800" letter-spacing="5" fill="#7dcfff" opacity="0.28">SEAQUEST</text>
     <text x="240" y="112" font-size="44" font-weight="800" letter-spacing="5" fill="#c0caf5">SEAQUEST</text>
-    <text x="240" y="136" font-size="12" font-weight="700" letter-spacing="2" fill="#7aa2f7">═══════════ ◆ ═══════════</text>
+    <text x="240" y="136" font-size="11" font-weight="700" letter-spacing="1.8" fill="#7aa2f7">═══ DEEP KERNEL // SUB-SHELL ═══</text>
   </g>
 
   <!-- Inner Ocean Bezel -->
@@ -50,9 +53,10 @@
   <rect x="40" y="158" width="400" height="46" fill="#202436"/>
   <rect x="40" y="186" width="400" height="18" fill="#233044" opacity="0.65"/>
   <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="9" font-weight="700">
-    <text x="50" y="172" fill="#565f89" opacity="0.78">[ SECTOR-05 ]</text>
-    <text x="430" y="172" text-anchor="end" fill="#7dcfff" opacity="0.80">000M · AIR</text>
+    <text x="48" y="172" fill="#9ece6a">sub0@ring0<tspan fill="#7dcfff">:~$</tspan></text>
+    <text x="432" y="172" text-anchor="end" fill="#7dcfff" opacity="0.85">RING-0 · 000M</text>
   </g>
+  <line x1="40" y1="178" x2="440" y2="178" stroke="#3b4261" stroke-width="1" opacity="0.6"/>
 
   <!-- Surface Patrol Cutter (Waterline Hostile) -->
   <g>
@@ -80,11 +84,16 @@
     <line x1="48" y1="354" x2="388" y2="354"/>
     <line x1="48" y1="429" x2="388" y2="429"/>
   </g>
-  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="9" font-weight="700" text-anchor="end" fill="#565f89" opacity="0.72">
-    <text x="432" y="246">┤ -25M</text>
-    <text x="432" y="321">┤ -50M</text>
-    <text x="432" y="396">┤ -75M</text>
-    <text x="432" y="471">┤-100M</text>
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="8.5" font-weight="700" text-anchor="end" fill="#565f89" opacity="0.78">
+    <text x="434" y="246">┤ R0 -25M</text>
+    <text x="434" y="321">┤ R1 -50M</text>
+    <text x="434" y="396">┤ R2 -75M</text>
+    <text x="434" y="471">┤ R3-100M</text>
+  </g>
+  <!-- Active Sonar Pulse Rings -->
+  <g clip-path="url(#ocean-clip)" fill="none" stroke="#7dcfff" stroke-dasharray="6 5">
+    <circle cx="122" cy="316" r="64" stroke-width="1.5" opacity="0.40"/>
+    <circle cx="122" cy="316" r="108" stroke-width="1.2" opacity="0.22"/>
   </g>
 
   <!-- Subtle Rising Bubble Wakes -->
@@ -96,18 +105,26 @@
     <text x="130" y="452" font-size="9" opacity="0.46">○</text>
   </g>
 
-  <!-- GOLD RESCUE DIVER #1 (Shallow Band, Near Sub) -->
+  <!-- GOLD RESCUE DIVER #1 + SONAR PID LOCK RETICLE -->
   <g>
     <circle cx="158" cy="248" r="20" fill="#e0af68" opacity="0.14"/>
+    <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-weight="800" text-anchor="middle">
+      <text x="138" y="238" font-size="11" fill="#7dcfff">┌</text>
+      <text x="178" y="238" font-size="11" fill="#7dcfff">┐</text>
+      <text x="138" y="264" font-size="11" fill="#7dcfff">└</text>
+      <text x="178" y="264" font-size="11" fill="#7dcfff">┘</text>
+      <text x="158" y="233" font-size="7.5" fill="#9ece6a">PID</text>
+    </g>
     <rect x="142" y="238" width="32" height="20" rx="9" fill="#342d26" stroke="#e0af68" stroke-width="1.8"/>
     <text x="158" y="252" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="12" font-weight="800" fill="#e0af68">&lt;═<tspan fill="#c0caf5">◉</tspan></text>
-    <rect x="180" y="239" width="44" height="17" rx="3" fill="#141722" stroke="#e0af68" stroke-width="1" opacity="0.92"/>
-    <text x="202" y="251" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="9" font-weight="800" fill="#e0af68">+100</text>
+    <rect x="182" y="239" width="44" height="17" rx="3" fill="#141722" stroke="#e0af68" stroke-width="1" opacity="0.92"/>
+    <text x="204" y="251" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="9" font-weight="800" fill="#e0af68">+150</text>
   </g>
 
-  <!-- HERO EMERALD SUBMARINE (Band 2, Firing East) -->
+  <!-- HERO EMERALD SUBMARINE + KERNEL HULL SHIELD RING -->
   <g>
     <ellipse cx="122" cy="316" rx="40" ry="20" fill="#9ece6a" opacity="0.14"/>
+    <polygon points="84,291 158,291 168,301 168,329 158,339 84,339 74,329 74,301" fill="#7dcfff" fill-opacity="0.09" stroke="#7dcfff" stroke-width="1.5" stroke-dasharray="5 3"/>
     <rect x="108" y="296" width="22" height="10" rx="3" fill="#1f3141" stroke="#7dcfff" stroke-width="1.6"/>
     <text x="119" y="304" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="10" font-weight="800" fill="#7dcfff">╭▀╮</text>
     <rect x="86" y="305" width="70" height="24" rx="11" fill="#1e2d24" stroke="#9ece6a" stroke-width="2.2"/>
@@ -115,11 +132,14 @@
     <text x="122" y="322" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="14" font-weight="800" fill="#9ece6a">▌═<tspan fill="#c0caf5">◉</tspan><tspan fill="#7dcfff">═►</tspan></text>
   </g>
 
-  <!-- CYAN PLAYER TORPEDO LANCE + WAKE -->
+  <!-- [TWIN] DUAL-CORE TORPEDO SALVO -->
   <g>
-    <rect x="164" y="311" width="96" height="12" fill="url(#torp-wake)"/>
-    <rect x="234" y="310" width="38" height="14" rx="5" fill="#1f3141" stroke="#7dcfff" stroke-width="1.3"/>
-    <text x="253" y="321" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="12" font-weight="800" fill="#7dcfff">══<tspan fill="#c0caf5">►</tspan></text>
+    <rect x="168" y="303" width="90" height="8" fill="url(#torp-wake)"/>
+    <rect x="168" y="319" width="90" height="8" fill="url(#torp-wake)"/>
+    <rect x="234" y="301" width="38" height="12" rx="4" fill="#222a42" stroke="#7aa2f7" stroke-width="1.3"/>
+    <text x="253" y="311" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="10" font-weight="800" fill="#7dcfff">═◆<tspan fill="#c0caf5">►</tspan></text>
+    <rect x="228" y="317" width="38" height="12" rx="4" fill="#222a42" stroke="#7aa2f7" stroke-width="1.3"/>
+    <text x="247" y="327" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="10" font-weight="800" fill="#7dcfff">═◆<tspan fill="#c0caf5">►</tspan></text>
   </g>
 
   <!-- CRIMSON SHARK TARGET + CLEAN IMPACT SPARKS -->
@@ -153,6 +173,12 @@
     <text x="118" y="470" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="12" font-weight="800" fill="#c0caf5">◉<tspan fill="#e0af68">═&gt;</tspan></text>
   </g>
 
+  <!-- FLOATING [SHD] SILICON DROP CHIP (Abyssal Band) -->
+  <g>
+    <rect x="219" y="454" width="46" height="22" rx="4" fill="#1e2d24" stroke="#9ece6a" stroke-width="1.8"/>
+    <text x="242" y="469" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="10" font-weight="800" fill="#c0caf5">[SHD]</text>
+  </g>
+
   <!-- ASCII Seabed Ridge -->
   <text x="240" y="502" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="10" font-weight="700" fill="#3b4261" opacity="0.72">▄▄█▄░▄▀▄██▄░▄▄▀▄█▄░▄█▄▄░▄▄█▄░▄▀▄██▄░▄▄▀▄█▄░▄█▄▄░▄▄█▄░▄▀▄</text>
 
@@ -161,26 +187,31 @@
   <line x1="40" y1="504" x2="440" y2="504" stroke="#3b4261" stroke-width="1.8"/>
   <line x1="40" y1="507" x2="440" y2="507" stroke="#7aa2f7" stroke-width="0.9" opacity="0.45"/>
 
-  <!-- Left Console Well: O2 Gauge -->
-  <rect x="48" y="514" width="188" height="44" rx="4" fill="#161722" stroke="#3b4261" stroke-width="1.2"/>
+  <!-- Upgraded 3-Well Bottom Instrument Console -->
+  <rect x="46" y="514" width="130" height="44" rx="4" fill="#161722" stroke="#3b4261" stroke-width="1.2"/>
   <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-weight="800">
-    <text x="56" y="531" font-size="9" fill="#7dcfff">O2</text>
-    <text x="228" y="531" text-anchor="end" font-size="9" fill="#7dcfff">76%</text>
-    <text x="142" y="548" text-anchor="middle" font-size="10" fill="#7dcfff">[██████████<tspan fill="#565f89">░░░░</tspan>]</text>
+    <text x="53" y="530" font-size="8.5" fill="#7dcfff">O2</text>
+    <text x="169" y="530" text-anchor="end" font-size="8.5" fill="#7dcfff">76%</text>
+    <text x="111" y="548" text-anchor="middle" font-size="9.5" fill="#7dcfff">[██████<tspan fill="#565f89">░░</tspan>]</text>
   </g>
 
-  <!-- Right Console Well: Diver Rescue Bay -->
-  <rect x="244" y="514" width="188" height="44" rx="4" fill="#161722" stroke="#3b4261" stroke-width="1.2"/>
+  <rect x="182" y="514" width="124" height="44" rx="4" fill="#161722" stroke="#3b4261" stroke-width="1.2"/>
   <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-weight="800">
-    <text x="252" y="531" font-size="9" fill="#e0af68">DIVERS</text>
-    <text x="424" y="531" text-anchor="end" font-size="9" fill="#e0af68">3/6</text>
-    <text x="338" y="548" text-anchor="middle" font-size="11" fill="#e0af68">[● ● ● <tspan fill="#565f89">○ ○ ○</tspan>]</text>
+    <text x="189" y="530" font-size="8.5" fill="#e0af68">PID</text>
+    <text x="299" y="530" text-anchor="end" font-size="8.5" fill="#e0af68">3/6</text>
+    <text x="244" y="548" text-anchor="middle" font-size="10" fill="#e0af68">[●●●<tspan fill="#565f89">○○○</tspan>]</text>
+  </g>
+
+  <rect x="312" y="514" width="122" height="44" rx="4" fill="#161722" stroke="#3b4261" stroke-width="1.2"/>
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-weight="800">
+    <text x="373" y="530" text-anchor="middle" font-size="8.5" fill="#9ece6a">SONAR RDY</text>
+    <text x="373" y="548" text-anchor="middle" font-size="8.5" fill="#7aa2f7">[TWIN] <tspan fill="#9ece6a">[SHD]</tspan></text>
   </g>
 
   <!-- Bottom Card Telemetry Footer -->
   <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="600">
-    <text x="42"  y="598" fill="#565f89">DEEP · RESCUE</text>
-    <text x="240" y="598" text-anchor="middle" fill="#a9b1d6">WASD · SPACE · PAD</text>
-    <text x="438" y="598" text-anchor="end" fill="#e0af68">● ● ● ○ ○ ○</text>
+    <text x="42"  y="598" fill="#565f89">RING-0 · SUB</text>
+    <text x="240" y="598" text-anchor="middle" fill="#a9b1d6">WASD · SPACE · E</text>
+    <text x="438" y="598" text-anchor="end" fill="#7dcfff">[TWIN] [SHD]</text>
   </g>
 </svg>

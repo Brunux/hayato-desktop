@@ -1056,17 +1056,23 @@
       }
 
       // Phaser 3.90 ParticleEmitter for tinted ASCII sparks
-      this.sparkEmitter = this.add
-        .particles(0, 0, "fx:star", {
-          speed: { min: 80, max: 230 },
-          angle: { min: 0, max: 360 },
-          gravityY: theme.reducedMotion ? 0 : 210,
-          lifespan: { min: 240, max: 460 },
-          alpha: { start: 1, end: 0 },
-          scale: { start: 0.62, end: 0.28 },
-          emitting: false,
-        })
-        .setDepth(10);
+      this.sparkEmitter = HA.fx.applySparkBlend(
+        this.add
+          .particles(0, 0, "fx:star", {
+            speed: { min: 80, max: 230 },
+            angle: { min: 0, max: 360 },
+            gravityY: theme.reducedMotion ? 0 : 210,
+            lifespan: { min: 240, max: 460 },
+            alpha: { start: 1, end: 0 },
+            scale: { start: 0.62, end: 0.28 },
+            emitting: false,
+          })
+          .setDepth(10),
+        theme
+      );
+
+      HA.fx.applyCameraAtmosphere(this, theme, { bloomStrength: 1.07, vignetteStrength: 0.14 });
+      HA.fx.createScanlineOverlay(this, C.WIDTH, C.HEIGHT, theme, 40);
 
       if (this.game && this.game.canvas) {
         input.enablePointerX(this.game.canvas, C.WIDTH);
@@ -1296,11 +1302,14 @@
           case "bomb_explode":
             sfx.bombExplode();
             this.spawnEmpRing(ev.x, ev.y);
+            HA.fx.spawnRing(this, ev.x, ev.y, theme.warn.int, { startR: 12, endR: 96, duration: 280, theme });
             this.emitSparks(ev.x, ev.y, theme.danger.int, 16, ["fx:cross", "fx:star", "fx:plus", "fx:chunk"]);
             this.emitSparks(ev.x, ev.y, theme.warn.int, 8, ["fx:star", "fx:plus"]);
             if (!theme.reducedMotion) {
               this.hitStopMs = 40;
-              this.cameras.main.shake(140, 0.0055);
+              HA.fx.cameraShake(this, 140, 0.0055, theme);
+              HA.fx.cameraPunch(this, 1.022, 130, theme);
+              HA.fx.cameraFlash(this, theme.danger, 85, theme);
             }
             this.pushLog(`EMP LOGIC-BOMB DETONATED @ [${ev.row},${ev.col}]`, theme.danger.css);
             this.spawnPopup(ev.x, ev.y - 12, "EMP BLAST!", theme.warn.css, "15px", 760);

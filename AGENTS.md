@@ -331,6 +331,13 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
    tables; it re-renders at the window width. The cartridge and the hero's monogram are generated
    from the title (`system/games/art.rs`), never an asset, so a library with no covers still looks
    like a shelf.
+   Built-in Cyberdeck ASCII Phaser 3.90 games under `rust/crates/hayato-games/data/web/` share
+   `_shared/hayato-arcade.js` (`HA.ascii.emitSparks` — never Phaser 3.90-unsafe `.ops.speed` — and
+   `HA.fx` WebGL/Canvas-safe bloom, vignette, selective focal glow/shine `<= 5` sprites, additive
+   sparks, shockwave rings, camera punch/flash, scanlines), derive 100% of colors from live theme
+   tokens (zero raw hex in `game.js`), keep pure simulation in `logic.js` verified under
+   `node --test rust/crates/hayato-games/tests/*.test.mjs`, and persist fair stage/sector/tier/wave
+   checkpoints without `Alt` bindings.
 15. **A controller is the session's input helper**: `hayato gamepad` reads `/dev/input` through
    evdev and injects arrows, Enter and Escape with `wtype` into the focused `hayato-*` window
    (the root menu, Settings, Files, the Games TUI). The library is one of those windows; its tabs

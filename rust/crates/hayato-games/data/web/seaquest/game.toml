@@ -1,6 +1,6 @@
 id = "seaquest"
-title = "Seaquest"
+title = "Seaquest // Deep Kernel"
 author = "Hayato"
-description = "Cyberdeck ASCII underwater rescue mission: pilot your submarine, battle sharks and enemy subs, rescue up to 6 divers, and surface before oxygen runs dry."
+description = "Deep Kernel Sub-Shell underwater rescue mission: rescue 6 PIDs per wave, fire Active Sonar [Shift/E] to slow torpedoes, capture [TWIN]/[O2+]/[SHD] chips, and continue from Wave Checkpoints."
 entry = "index.html"
 art = "art.svg"

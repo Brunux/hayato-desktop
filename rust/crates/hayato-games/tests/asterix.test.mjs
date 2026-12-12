@@ -14,7 +14,6 @@ test("4-way movement normalizes diagonals and clamps cleanly inside arena walls"
   state.enemies = [];
   state.collectibles = [];
 
-  // Diagonal input (1, 1) must travel at playerSpeed, not sqrt(2) * playerSpeed
   const startX = state.player.x;
   const startY = state.player.y;
   Logic.step(state, { axisX: 1, axisY: 1 }, 0.05);
@@ -22,7 +21,6 @@ test("4-way movement normalizes diagonals and clamps cleanly inside arena walls"
   const expected = Logic.PACES.classic.playerSpeed * 0.05;
   assert.ok(Math.abs(moved - expected) < 0.75, `expected normalized diagonal dist ~${expected}, got ${moved}`);
 
-  // Drive hard into top-left corner and verify strict arena bounds
   for (let i = 0; i < 120; i += 1) {
     Logic.step(state, { axisX: -1, axisY: -1 }, 0.05);
   }
@@ -36,7 +34,6 @@ test("collectible pickup scores with combo multiplier, advances Tier, and spawns
   state.enemies = [];
   state.collectibles = [];
 
-  // Place 6 relics right on the player sequentially to fill Tier 1 quota (6)
   let tierUpEvent = null;
   for (let i = 0; i < 6; i += 1) {
     state.collectibles.push({ id: 500 + i, kind: "relic", x: state.player.x, y: state.player.y, r: 12, age: 0, maxLife: 0 });
@@ -76,11 +73,11 @@ test("telegraphing enemies are strictly non-lethal until telegraph timer expires
       maxLife: 16,
       bounces: 0,
       grazeCd: 0,
+      lastBlinkGrazeSeq: -1,
       ricochetFlash: 0,
     },
   ];
 
-  // Step 0.3s while still telegraphing on exact player position -> zero hits
   for (let i = 0; i < 10; i += 1) {
     const evs = Logic.step(state, {}, 0.03);
     assert.equal(evs.some((e) => e.type === "hit"), false);
@@ -96,18 +93,15 @@ test("prism grants Aegis Shield, second prism triggers Overcharge, and shield ab
   state.collectibles = [];
   state.player.invulnTimer = 0;
 
-  // First prism grants shield
   state.collectibles.push({ id: 10, kind: "prism", x: state.player.x, y: state.player.y, r: 15, age: 0, maxLife: 9 });
   let evs = Logic.step(state, {}, C.FIXED_DT * 2);
   assert.equal(state.player.shield, true);
   assert.ok(evs.some((e) => e.type === "pickup" && e.shieldGranted));
 
-  // Second prism while shielded awards Overcharge bonus
   state.collectibles.push({ id: 11, kind: "prism", x: state.player.x, y: state.player.y, r: 15, age: 0, maxLife: 9 });
   evs = Logic.step(state, {}, C.FIXED_DT * 2);
   assert.ok(evs.some((e) => e.type === "pickup" && e.overcharge));
 
-  // Active enemy collision consumes shield without losing a life
   state.enemies.push({
     id: 12,
     kind: "seeker",
@@ -125,6 +119,7 @@ test("prism grants Aegis Shield, second prism triggers Overcharge, and shield ab
     maxLife: 13,
     bounces: 0,
     grazeCd: 0,
+    lastBlinkGrazeSeq: -1,
     ricochetFlash: 0,
   });
   evs = Logic.step(state, {}, C.FIXED_DT * 2);
@@ -155,17 +150,16 @@ test("unshielded hit enters safe respawn with sanctuary clear and game_over at 0
       maxLife: 16,
       bounces: 0,
       grazeCd: 0,
+      lastBlinkGrazeSeq: -1,
       ricochetFlash: 0,
     },
   ];
 
-  // First hit with 3 lives -> respawn phase with enemies pushed out of center sanctuary
   let evs = Logic.step(state, {}, C.FIXED_DT * 2);
   assert.ok(evs.some((e) => e.type === "hit" && !e.fatal));
   assert.equal(state.lives, 2);
   assert.equal(state.phase, "respawn");
 
-  // Advance through respawn window -> returns to playing with invulnTimer
   for (let i = 0; i < 30; i += 1) {
     Logic.step(state, {}, 0.04);
   }
@@ -178,7 +172,6 @@ test("unshielded hit enters safe respawn with sanctuary clear and game_over at 0
     }
   }
 
-  // Hit on last life (1 LIFE mode) -> immediate game_over
   const sd = Logic.createInitialState({ pace: "classic", startLives: 1, seed: 506 });
   Logic.startRun(sd);
   sd.player.invulnTimer = 0;
@@ -201,6 +194,7 @@ test("unshielded hit enters safe respawn with sanctuary clear and game_over at 0
     maxLife: 12,
     bounces: 0,
     grazeCd: 0,
+    lastBlinkGrazeSeq: -1,
     ricochetFlash: 0,
   });
   evs = Logic.step(sd, {}, C.FIXED_DT * 2);
@@ -213,8 +207,8 @@ test("entity counts stay strictly bounded across 120s high-tier Blitz runs on mu
   for (const seed of [17, 42, 999]) {
     const state = Logic.createInitialState({ pace: "blitz", startLives: 3, seed });
     Logic.startRun(state);
-    state.tier = 7; // Max cap tier
-    state.player.invulnTimer = 999; // Keep run alive for full 120s stress test
+    state.tier = 7;
+    state.player.invulnTimer = 999;
 
     for (let stepIdx = 0; stepIdx < 2400; stepIdx += 1) {
       const ang = stepIdx * 0.08;
@@ -233,7 +227,197 @@ test("entity counts stay strictly bounded across 120s high-tier Blitz runs on mu
   }
 });
 
-test("pause, resume, and returnToTitle follow single Phase state machine and Phaser 3.90 spark guard", () => {
+test("Phase Blink grants invulnerability, triggers Phantom Graze, and refunds cooldown on pickup", () => {
+  const state = Logic.createInitialState({ pace: "classic", startLives: 3, seed: 616 });
+  Logic.startRun(state);
+  state.player.invulnTimer = 0;
+  state.collectibles = [];
+  state.enemies = [
+    {
+      id: 700,
+      kind: "bouncer",
+      state: "active",
+      telegraphTimer: 0,
+      telegraphTotal: 0.75,
+      x: state.player.x + 24,
+      y: state.player.y,
+      vx: 0,
+      vy: 0,
+      speed: 120,
+      r: 9,
+      age: 0,
+      maxLife: 16,
+      bounces: 0,
+      grazeCd: 0,
+      lastBlinkGrazeSeq: -1,
+      ricochetFlash: 0,
+    },
+  ];
+
+  // Blink straight through the active bouncer -> zero hit, phantom_graze +50 awarded
+  const evs = Logic.step(state, { axisX: 1, axisY: 0, blink: true }, 0.05);
+  assert.ok(evs.some((e) => e.type === "blink_start"));
+  assert.ok(evs.some((e) => e.type === "phantom_graze" && e.points === C.PHANTOM_GRAZE_POINTS));
+  assert.equal(state.lives, 3, "blinking through daemon must remain invulnerable");
+  assert.equal(state.phantomGrazeCount, 1);
+
+  // Collecting a relic refunds BLINK_REFUND_SEC off blinkCooldown
+  const cdBefore = state.player.blinkCooldown;
+  state.collectibles.push({ id: 701, kind: "relic", x: state.player.x, y: state.player.y, r: 12, age: 0, maxLife: 0 });
+  Logic.step(state, {}, C.FIXED_DT * 2);
+  assert.ok(state.player.blinkCooldown <= cdBefore - C.BLINK_REFUND_SEC + 0.05);
+});
+
+test("tactical drops [EMP], [MAG], and [FRZ] execute bounded arena exploits cleanly", () => {
+  const state = Logic.createInitialState({ pace: "classic", startLives: 3, seed: 717 });
+  Logic.startRun(state);
+  state.collectibles = [];
+  state.enemies = [
+    {
+      id: 800,
+      kind: "sweeper",
+      state: "active",
+      telegraphTimer: 0,
+      telegraphTotal: 0.75,
+      x: state.player.x + 80,
+      y: state.player.y,
+      vx: 150,
+      vy: 0,
+      speed: 150,
+      dir: 1,
+      hw: 11,
+      hh: 7,
+      r: 11,
+      age: 0,
+      maxLife: 12,
+      bounces: 0,
+      grazeCd: 0,
+      lastBlinkGrazeSeq: -1,
+      ricochetFlash: 0,
+    },
+    {
+      id: 801,
+      kind: "bouncer",
+      state: "active",
+      telegraphTimer: 0,
+      telegraphTotal: 0.75,
+      x: state.player.x - 100,
+      y: state.player.y,
+      vx: 0,
+      vy: 0,
+      speed: 120,
+      r: 9,
+      age: 0,
+      maxLife: 16,
+      bounces: 0,
+      grazeCd: 0,
+      lastBlinkGrazeSeq: -1,
+      ricochetFlash: 0,
+    },
+  ];
+
+  // [EMP] purges both active daemons within r=260 and awards chained shards (75 + 150 = 225)
+  state.collectibles.push({ id: 810, kind: "emp", x: state.player.x, y: state.player.y, r: 15, age: 0, maxLife: 10 });
+  let evs = Logic.step(state, {}, C.FIXED_DT * 2);
+  const empEv = evs.find((e) => e.type === "emp_blast");
+  assert.ok(empEv);
+  assert.equal(empEv.count, 2);
+  assert.equal(empEv.totalPoints, 225);
+  assert.equal(state.enemies.length, 0);
+
+  // [MAG] enables 8.0s wide magnetism
+  state.collectibles.push({ id: 811, kind: "mag", x: state.player.x, y: state.player.y, r: 15, age: 0, maxLife: 10 });
+  evs = Logic.step(state, {}, C.FIXED_DT * 2);
+  assert.ok(evs.some((e) => e.type === "mag_start"));
+  assert.ok(state.magTimer > 7.5);
+
+  // [FRZ] slows active daemons by 50%
+  state.collectibles.push({ id: 812, kind: "frz", x: state.player.x, y: state.player.y, r: 15, age: 0, maxLife: 10 });
+  evs = Logic.step(state, {}, C.FIXED_DT * 2);
+  assert.ok(evs.some((e) => e.type === "frz_start"));
+  assert.ok(state.frzTimer > 5.5);
+
+  const testSw = {
+    id: 820,
+    kind: "sweeper",
+    state: "active",
+    telegraphTimer: 0,
+    telegraphTotal: 0.75,
+    x: 200,
+    y: 90,
+    vx: 200,
+    vy: 0,
+    speed: 200,
+    dir: 1,
+    hw: 11,
+    hh: 7,
+    r: 11,
+    age: 0,
+    maxLife: 12,
+    bounces: 0,
+    grazeCd: 0,
+    lastBlinkGrazeSeq: -1,
+    ricochetFlash: 0,
+  };
+  state.enemies = [testSw];
+  Logic.step(state, {}, 0.05);
+  // 200 px/s * 0.5 FRZ * 0.05s = 5 px
+  assert.ok(Math.abs(testSw.x - 205) < 0.6, `FRZ should halve sweeper movement (got ${testSw.x})`);
+});
+
+test("Tier Checkpoint Continuation snapshots tierStartScore on tier_up and restores cleanly on continueTier", () => {
+  const state = Logic.createInitialState({ pace: "classic", startLives: 1, seed: 818 });
+  Logic.startRun(state);
+  state.enemies = [];
+  state.collectibles = [];
+
+  for (let i = 0; i < 6; i += 1) {
+    state.collectibles.push({ id: 900 + i, kind: "relic", x: state.player.x, y: state.player.y, r: 12, age: 0, maxLife: 0 });
+    Logic.step(state, {}, C.FIXED_DT * 2);
+  }
+  assert.equal(state.tier, 2);
+  assert.equal(state.unlockedTier, 2);
+  const chkpt = state.tierStartScore;
+  assert.ok(chkpt > 0);
+
+  // Earn extra points in Tier 2 then die
+  state.score += 700;
+  state.player.invulnTimer = 0;
+  state.enemies = [
+    {
+      id: 950,
+      kind: "bouncer",
+      state: "active",
+      telegraphTimer: 0,
+      telegraphTotal: 0.75,
+      x: state.player.x,
+      y: state.player.y,
+      vx: 0,
+      vy: 0,
+      speed: 120,
+      r: 9,
+      age: 0,
+      maxLife: 16,
+      bounces: 0,
+      grazeCd: 0,
+      lastBlinkGrazeSeq: -1,
+      ricochetFlash: 0,
+    },
+  ];
+  Logic.step(state, {}, C.FIXED_DT * 2);
+  assert.equal(state.phase, "game_over");
+
+  // Continue restores Tier 2 with score rolled back to checkpoint
+  const evs = Logic.continueTier(state);
+  assert.ok(evs.some((e) => e.type === "tier_continue" && e.tier === 2));
+  assert.equal(state.phase, "playing");
+  assert.equal(state.tier, 2);
+  assert.equal(state.score, chkpt);
+  assert.equal(state.lives, 1);
+  assert.ok(state.player.invulnTimer >= 1.9);
+});
+
+test("pause, resume, and returnToTitle follow single Phase state machine, zero raw hex, and Phaser 3.90 spark guard", () => {
   const state = Logic.createInitialState({ pace: "classic", startLives: 3, seed: 77 });
   assert.equal(state.phase, "title");
   Logic.startRun(state);
@@ -250,4 +434,5 @@ test("pause, resume, and returnToTitle follow single Phase state machine and Pha
   const gamePath = fileURLToPath(new URL("../data/web/asterix/game.js", import.meta.url));
   const src = readFileSync(gamePath, "utf8");
   assert.equal(/\.ops\.speed\b/.test(src), false, "must use Phaser 3.90-safe HA.ascii.emitSparks helper");
+  assert.equal(/#[0-9a-fA-F]{3,6}\b/.test(src), false, "asterix/game.js must derive all colors from theme tokens");
 });

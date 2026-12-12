@@ -27,8 +27,8 @@
 
   <!-- Top Telemetry Header Bar -->
   <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="600">
-    <text x="42" y="47" fill="#565f89">[ HAYATO // ARCADE-04 ]</text>
-    <text x="438" y="47" text-anchor="end" fill="#7dcfff">60FPS · ASCII</text>
+    <text x="42" y="47" fill="#565f89">[ HAYATO // ARCADE-04 // v2 ]</text>
+    <text x="438" y="47" text-anchor="end" fill="#7dcfff">DAEMON SWEEP · FX</text>
   </g>
   <line x1="36" y1="58" x2="444" y2="58" stroke="#3b4261" stroke-width="1"/>
 
@@ -36,12 +36,24 @@
   <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" text-anchor="middle">
     <text x="242" y="114" font-size="44" font-weight="800" letter-spacing="6" fill="#7dcfff" opacity="0.28">ASTERIX</text>
     <text x="240" y="112" font-size="44" font-weight="800" letter-spacing="6" fill="#c0caf5">ASTERIX</text>
-    <text x="240" y="136" font-size="12" font-weight="700" letter-spacing="2" fill="#7aa2f7">═══════════ ◆ ═══════════</text>
+    <text x="240" y="136" font-size="10.5" font-weight="700" letter-spacing="1.5" fill="#7aa2f7">═══ DAEMON SWEEP // ROOT COLLECTOR ═══</text>
   </g>
 
   <!-- Inner Arcade Arena Bezel -->
   <rect x="38" y="156" width="404" height="414" rx="4" fill="#161722" stroke="#3b4261" stroke-width="1.5"/>
   <rect x="43" y="161" width="394" height="404" rx="2" fill="none" stroke="#24283b" stroke-width="1"/>
+  <!-- Top & Bottom Cyberdeck Mini-Bezels -->
+  <rect x="39" y="157" width="402" height="17" fill="#1e2233"/>
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="8.5" font-weight="700">
+    <text x="46" y="169" fill="#9ece6a">root@sec04 :: T03 [▓▓▓▓░░]</text>
+    <text x="434" y="169" text-anchor="end" fill="#7dcfff">&gt; AUDIT_LOG: EMP RDY</text>
+  </g>
+  <rect x="39" y="552" width="402" height="17" fill="#1e2233"/>
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="8.5" font-weight="700">
+    <text x="46" y="564" fill="#7dcfff">BLINK [██████]</text>
+    <text x="240" y="564" text-anchor="middle" fill="#e0af68">[EMP] · <tspan fill="#7aa2f7">[MAG]</tspan> · <tspan fill="#7dcfff">[FRZ]</tspan></text>
+    <text x="434" y="564" text-anchor="end" fill="#9ece6a">×3</text>
+  </g>
 
   <!-- Arena Crosshair Grid & Center Watermark -->
   <g stroke="#292e42" stroke-width="1" stroke-dasharray="4 7" opacity="0.85">
@@ -98,9 +110,9 @@
     <rect x="116" y="182" width="38" height="38" fill="#342d26" stroke="#e0af68" stroke-width="2"/>
     <rect x="121" y="187" width="28" height="28" fill="none" stroke="#f7768e" stroke-width="1"/>
     <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-weight="800" text-anchor="middle">
-      <text x="135" y="195" font-size="10" fill="#e0af68">┏━┓</text>
-      <text x="135" y="206" font-size="11" fill="#e0af68">┃<tspan fill="#f7768e">×</tspan>┃</text>
-      <text x="135" y="216" font-size="10" fill="#e0af68">┗━┛</text>
+      <text x="135" y="195" font-size="9" fill="#e0af68">┏━━┓</text>
+      <text x="135" y="206" font-size="8.5" fill="#c0caf5">FORK</text>
+      <text x="135" y="216" font-size="9" fill="#e0af68">┗━━┛</text>
       <text x="115" y="184" font-size="8" fill="#f7768e">▪</text>
       <text x="155" y="184" font-size="8" fill="#f7768e">▪</text>
       <text x="115" y="222" font-size="8" fill="#f7768e">▪</text>
@@ -108,40 +120,25 @@
     </g>
   </g>
 
-  <!-- CYAN BONUS ARTIFACT (Upper-Center-Right) -->
+  <!-- CHAMFERED [FRZ] TACTICAL CHIP (Upper-Center-Right) -->
   <g>
-    <circle cx="294" cy="242" r="24" fill="#7dcfff" opacity="0.12"/>
-    <rect x="276" y="224" width="36" height="36" rx="8" fill="#1f3141" stroke="#7dcfff" stroke-width="1.8"/>
-    <circle cx="294" cy="242" r="10" fill="none" stroke="#c0caf5" stroke-width="0.9" opacity="0.45"/>
-    <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-weight="800" text-anchor="middle">
-      <text x="282" y="236" font-size="10" fill="#7dcfff">╭</text>
-      <text x="306" y="236" font-size="10" fill="#7dcfff">╮</text>
-      <text x="282" y="255" font-size="10" fill="#7dcfff">╰</text>
-      <text x="306" y="255" font-size="10" fill="#7dcfff">╯</text>
-      <text x="294" y="248" font-size="17" fill="#c0caf5">◉</text>
-    </g>
+    <rect x="268" y="228" width="52" height="24" rx="4" fill="#1f3141" stroke="#7dcfff" stroke-width="1.8"/>
+    <text x="294" y="244" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="800" fill="#c0caf5">[FRZ]</text>
   </g>
 
-  <!-- EMERALD OVERCHARGE PRISM (Lower-Left) -->
+  <!-- CHAMFERED [EMP] TACTICAL CHIP + SHOCKWAVE (Lower-Left) -->
   <g>
-    <circle cx="114" cy="492" r="26" fill="#9ece6a" opacity="0.14"/>
-    <rect x="94" y="472" width="40" height="40" rx="12" fill="#1e2d24" stroke="#9ece6a" stroke-width="2"/>
-    <polygon points="114,476 130,492 114,508 98,492" fill="none" stroke="#7dcfff" stroke-width="1.2" opacity="0.82"/>
-    <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-weight="800" text-anchor="middle">
-      <text x="114" y="483" font-size="10" fill="#e0af68">*</text>
-      <text x="114" y="509" font-size="10" fill="#e0af68">*</text>
-      <text x="100" y="496" font-size="10" fill="#e0af68">*</text>
-      <text x="128" y="496" font-size="10" fill="#e0af68">*</text>
-      <text x="114" y="498" font-size="17" fill="#c0caf5">◆</text>
-    </g>
+    <circle cx="114" cy="492" r="32" fill="none" stroke="#e0af68" stroke-width="1.3" stroke-dasharray="5 4" opacity="0.40"/>
+    <rect x="88" y="480" width="52" height="24" rx="4" fill="#342d26" stroke="#e0af68" stroke-width="1.8"/>
+    <text x="114" y="496" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="800" fill="#e0af68">[EMP]</text>
   </g>
 
   <!-- HORIZONTAL CRIMSON SWEEPER BLADE + WAKE (Mid-Left) -->
   <g>
     <rect x="54" y="347" width="52" height="24" fill="url(#sweeper-wake)"/>
     <text x="80" y="363" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="700" fill="#f7768e" opacity="0.50">░▒▓</text>
-    <polygon points="102,359 112,345 154,345 164,359 154,373 112,373" fill="#3a2230" stroke="#f7768e" stroke-width="2"/>
-    <text x="133" y="364" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="13" font-weight="800" fill="#f7768e">◄█<tspan fill="#e0af68">▓</tspan>█►</text>
+    <polygon points="96,359 106,345 158,345 168,359 158,373 106,373" fill="#3a2230" stroke="#f7768e" stroke-width="2"/>
+    <text x="132" y="363" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="800" fill="#f7768e">◄<tspan fill="#c0caf5">WORM</tspan>►</text>
   </g>
 
   <!-- HOMING CRIMSON SEEKER BURR (Lower-Right) -->
@@ -154,7 +151,7 @@
       <text x="340" y="463" font-size="10" fill="#f7768e">▼</text>
       <text x="325" y="448" font-size="10" fill="#f7768e">◄</text>
       <text x="355" y="448" font-size="10" fill="#f7768e">►</text>
-      <text x="340" y="449" font-size="15" fill="#e0af68">×</text>
+      <text x="340" y="448" font-size="9.5" fill="#e0af68">CRON</text>
     </g>
   </g>
 
@@ -165,7 +162,17 @@
     <text x="206" y="416" font-size="12" opacity="0.50">:</text>
     <text x="219" y="394" font-size="11" opacity="0.68">▪</text>
   </g>
+  <!-- PHASE BLINK GHOST AFTERIMAGES + EMERALD WINGED SCOUT -->
+  <g opacity="0.32" transform="translate(194, 428) rotate(28)">
+    <rect x="-13" y="-13" width="26" height="26" rx="7" fill="none" stroke="#7dcfff" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <text x="0" y="4" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" fill="#7dcfff">◇</text>
+  </g>
+  <g opacity="0.55" transform="translate(214, 396) rotate(28)">
+    <rect x="-13" y="-13" width="26" height="26" rx="7" fill="none" stroke="#7dcfff" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <text x="0" y="4" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" fill="#7dcfff">◇</text>
+  </g>
   <g transform="translate(236, 364) rotate(28)">
+    <circle cx="0" cy="0" r="29" fill="none" stroke="#7dcfff" stroke-width="1.4" stroke-dasharray="5 4" opacity="0.58"/>
     <circle cx="0" cy="0" r="25" fill="#9ece6a" opacity="0.16"/>
     <rect x="-18" y="-18" width="36" height="36" rx="10" fill="#161722" stroke="#9ece6a" stroke-width="2.2"/>
     <circle cx="0" cy="0" r="9.5" fill="none" stroke="#7dcfff" stroke-width="1.1" opacity="0.72"/>
@@ -194,8 +201,8 @@
 
   <!-- Bottom Card Telemetry Footer -->
   <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="600">
-    <text x="42"  y="598" fill="#565f89">ARENA · WAVES</text>
-    <text x="240" y="598" text-anchor="middle" fill="#a9b1d6">WASD · ARROWS · PAD</text>
+    <text x="42"  y="598" fill="#565f89">DAEMON SWEEP</text>
+    <text x="240" y="598" text-anchor="middle" fill="#a9b1d6">WASD · SPACE BLINK · PAD</text>
     <text x="438" y="598" text-anchor="end" fill="#9ece6a">◉ ◉ ◉</text>
   </g>
 </svg>

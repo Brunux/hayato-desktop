@@ -276,55 +276,74 @@ The game pages read the session palette from CSS variables in
 theme switch repaints them on the next open. The TUI library uses the same
 palette through the framework's design tokens.
 
-Built-in Hayato Arcade games share an offline **Phaser 3** runtime and Cyberdeck
-ASCII renderer served from `hayato-game://<id>/_shared/` (`/usr/share/hayato/games/shared/`:
-`phaser.min.js`, `hayato-arcade.css`, `hayato-arcade.js`).
+Built-in Hayato Arcade games share an offline **Phaser 3.90** runtime, Cyberdeck
+ASCII renderer, and WebGL/Canvas-safe visual FX layer (`HA.fx`: bloom, vignette,
+selective focal glow/shine, additive sparks, shockwave rings, camera punch/flash,
+and subtle scanlines) served from `hayato-game://<id>/_shared/`
+(`/usr/share/hayato/games/shared/`: `phaser.min.js`, `hayato-arcade.css`,
+`hayato-arcade.js`).
 
-- **Breakout** (`web:breakout`): Cyberdeck Hacker ICE-Breach Breakout across 5
-  handcrafted mainframe nodes (DMZ Proxy, Hayato Wing, Twin Vaults, Kernel
-  Lattice, Root Mainframe) with looping difficulty, multi-HP Armor/Reactor ICE,
-  explosive 3×3 chain-detonating **Logic-Bombs** (`[!X!]`), **Encrypted Vaults**
-  (`[#◆#]`), **6 Exploit Capsules** (`[FRK]` Multi-Ball Fork Bomb, `[EXP]`
-  Buffer Expand, `[LSR]` Twin Lasers, `[PIN]` Magnet Catch, `[$SU]` Sudo Pierce,
-  `[SLW]` Clock Throttle), Overclock Root Surge combos, live ICE Integrity &
-  Breach Log telemetry, and **stage-checkpoint continuation** (continuing from
-  the node you lost on or jumping straight to any unlocked node). Controls:
-  **`←`/`→`** or **`A`/`D`** (or pointer drag / gamepad) to move,
-  **`Space`/`Enter`** (or tap) to launch / release catch / fire lasers, **`P`**
-  to pause, **`R`** to reset to Stage 01, **`M`** to mute synth SFX, and
-  **`Esc`** to pause / return to the library.
-- **Pong** (`web:pong`): Cyberdeck ASCII paddle duel supporting **1P vs CPU**
-  (Easy / Medium / Hard) and **2P Local** modes, configurable winning score
-  (`5` / `7` / `11` / `15`), paddle spin/english, escalating Rally Heat (`◉ → ◎ → ◈ → ✦`),
-  and giant block-ASCII on-court score numerals. Controls: **`W`/`S`** for P1
-  (and **`↑`/`↓`** in 1P mode), **`↑`/`↓`** for P2 in 2P mode, **`Space`/`Enter`**
-  to serve, **`P`** to pause, **`R`** to restart, **`T`** for match setup, **`M`**
-  to mute, and **`Esc`** to pause / return to the library.
-- **Freeway** (`web:freeway`): 10-lane divided Cyberdeck ASCII highway dash with
-  4 distinct vehicle classes (Racers, Coupes, Sedans, Semi-Trucks), glowing
-  headlight beams and ruby taillights, safe center median, near-miss alerts,
-  and escalating traffic speed/density with guaranteed passable gaps. Supports
-  `60s` / `90s` / `120s` timers and **Normal** / **Rush** traffic modes.
-  Controls: **`↑`/`W`** forward, **`↓`/`S`** backward, **`P`** to pause, **`R`**
-  to restart, **`T`** for run setup, **`M`** to mute, and **`Esc`** to pause /
-  return to the library.
-- **Asterix** (`web:asterix`): 4-way Cyberdeck ASCII arena collector featuring
-  tiered relics, timed Bonus Artifacts, Aegis Shield Prisms, near-miss grazes,
-  ×5 pickup combos, and 3 telegraphed enemy archetypes (Sweepers, Bouncers,
-  Seekers) with strictly bounded entity counts and escalating wave tiers.
-  Supports **Classic** / **Blitz** pace and `3` / `1` life modes. Controls:
-  **`WASD`** or **Arrow keys** (or gamepad) to move, **`P`** to pause, **`R`**
-  to restart, **`T`** for run setup, **`M`** to mute, and **`Esc`** to pause /
-  return to the library.
-- **Seaquest** (`web:seaquest`): Theme-adaptive underwater Cyberdeck ASCII
-  submarine rescue mission across 4 ocean depth bands with an integrated O2
-  gauge and 6-slot Diver Bay. Battle sharks, torpedo-firing enemy subs, and
-  surface patrol cutters, rescue up to 6 divers, and surface to refill oxygen
-  and bank points (full 6/6 hauls award a 2× bonus + O2 bonus and advance the
-  wave). Supports **Standard** / **Deep Sea** modes and `3` / `1` life presets.
-  Controls: **`WASD`** or **Arrow keys** (or gamepad) to pilot, **`Space`** to
-  fire, **`P`** to pause, **`R`** to restart, **`T`** for setup, **`M`** to
-  mute, and **`Esc`** to pause / return to the library.
+- **Breakout // ICE-Breach** (`web:breakout`): Cyberdeck Hacker ICE-Breach
+  Breakout across 5 handcrafted mainframe nodes (DMZ Proxy, Hayato Wing, Twin
+  Vaults, Kernel Lattice, Root Mainframe) with looping difficulty, multi-HP
+  Armor/Reactor ICE, explosive 3×3 chain-detonating **Logic-Bombs** (`[!X!]`),
+  **Encrypted Vaults** (`[#◆#]`), **6 Exploit Capsules** (`[FRK]` Multi-Ball
+  Fork Bomb, `[EXP]` Buffer Expand, `[LSR]` Twin Lasers, `[PIN]` Magnet Catch,
+  `[$SU]` Sudo Pierce, `[SLW]` Clock Throttle), Overclock Root Surge combos,
+  live ICE Integrity & Breach Log telemetry, and **stage-checkpoint
+  continuation** (continuing from the node you lost on or jumping straight to
+  any unlocked node). Controls: **`←`/`→`** or **`A`/`D`** (or pointer drag /
+  gamepad) to move, **`Space`/`Enter`** (or tap) to launch / release catch /
+  fire lasers, **`P`** to pause, **`R`** to reset to Stage 01, **`M`** to mute
+  synth SFX, and **`Esc`** to pause / return to the library.
+- **Pong // Netcat Duel** (`web:pong`): Cyberdeck Hacker packet duel supporting
+  **1P Daemon Gauntlet** (`cron` / `sshd` / `systemd` with beaten-tier
+  persistence and instant **`N`** Next Tier progression) and **2P Local** modes,
+  `MODS: HACK | PURE` toggle, configurable winning score (`5` / `7` / `11` /
+  `15`), timed **`SYN-FLOOD` Smash** (`Space` for P1, `Right Shift` for P2),
+  **4 mid-court Kernel Nodes** (`[MTU]` paddle expand, `[FW]` owner-only
+  reflective center bumper, `[LAG]` opponent paddle throttle, `[SYN]` packet
+  overclock), escalating Rally Heat, live `LINK:` & `> NET_LOG:` bezels, and
+  port gutters (`:0022..:9000`). Controls: **`W`/`S`** for P1 (and **`↑`/`↓`**
+  in 1P), **`↑`/`↓`** for P2 in 2P, **`Space`** / **`Right Shift`** to serve &
+  `SYN-FLOOD` smash, **`P`** to pause, **`R`** to restart, **`T`** for setup,
+  **`M`** to mute, and **`Esc`** to pause / return to the library.
+- **Freeway // Kernel Bus** (`web:freeway`): 10-lane divided Kernel Bus runner
+  with 4-way **lateral weave**, **`nice -20` Phase Dash** (`Space`, invulnerable
+  burst with near-miss `-0.6s` cooldown refund), 4 Linux bus vehicle classes
+  (`[DMA]`, `[SSH]`, `[TCP]`, `[ISO-BUS]`) with headlight beams and guaranteed
+  passable gaps, bounded tactical pickups (**`[KEY]`** `×1..×4` score multiplier
+  and **`[SLP]`** `SIGSTOP` `-32%` traffic throttle), live `> DMESG_LOG:` & hex
+  bus gutters (`0x00..0x09`), and both **Timed** (`60s` / `90s` / `120s`) and
+  **Sectors** campaign modes with **sector-checkpoint continuation**. Controls:
+  **`WASD`** or **Arrow keys** (or gamepad/pointer) to weave, **`Space`** for
+  Phase Dash, **`P`** to pause, **`R`** to restart, **`N`** for a new run on
+  failure, **`T`** for setup, **`M`** to mute, and **`Esc`** to pause / return.
+- **Asterix // Daemon Sweep** (`web:asterix`): 4-way Cyberdeck arena collector
+  with **`kill -9` Phase Blink** (`Space`, invulnerable dash with ghost
+  afterimages, `-0.5s` pickup refund, and `PHANTOM GRAZE +50`), tiered relics,
+  Rootkey Artifacts, Aegis Shield Prisms, **3 bounded tactical exploit chips**
+  (**`[EMP]`** radial daemon-to-shard purge, **`[MAG]`** `8s` Heap Vacuum,
+  **`[FRZ]`** `6s` `SIGSTOP` 50% daemon throttle), `WORM` / `FORK` / `CRON`
+  telegraphed daemons, live `> AUDIT_LOG:` & memory gutters (`0x10..0x90`), and
+  **Tier Checkpoint Continuation** (resuming on the tier reached + Title
+  `START TIER` picker). Controls: **`WASD`** or **Arrow keys** (or gamepad) to
+  move, **`Space`** to Phase Blink, **`P`** to pause, **`R`** to restart,
+  **`N`** for a new run on Game Over, **`T`** for setup, **`M`** to mute, and
+  **`Esc`** to pause / return.
+- **Seaquest // Deep Kernel** (`web:seaquest`): Theme-adaptive Deep Kernel
+  Sub-Shell underwater rescue mission across 4 ring depth bands (`RING-0 -25M`
+  to `RING-3 -100M`) with an upgraded 3-well console (`O2 BUFFER`, `PID BAY`,
+  `SONAR + MODS`) and live `sub0@ring0` `> KERNEL_LOG:`. Battle sharks,
+  torpedo-firing enemy subs, and surface firewall cutters; capture tactical
+  drops from sunk subs (**`[TWIN]`** dual-core torpedoes, **`[O2+]`** `+30%`
+  buffer flush, **`[SHD]`** 1-hit hull shield + radial shockwave); fire **Active
+  Sonar** (`Shift` / `E` / Pad `X`) to halve enemy torpedo speed and lock active
+  PID divers for `+50` bonus; rescue 6 PIDs and surface for a 2× full-haul bonus
+  + wave advance with **Wave Checkpoint Continuation**. Controls: **`WASD`** or
+  **Arrow keys** to pilot, **`Space`** to fire, **`Shift`** / **`E`** for Active
+  Sonar, **`P`** to pause, **`R`** to restart, **`N`** for a new run on Game
+  Over, **`T`** for setup, **`M`** to mute, and **`Esc`** to pause / return.
 
 ## How the pieces fit
 
