@@ -9,7 +9,7 @@ and navigates the same in its window and fullscreen. It lists two kinds of game:
 - **Hayato games**: folders of HTML, CSS and JavaScript, played fullscreen in a
   **GTK + WebKitGTK** host. Ships built-in Cyberdeck ASCII Phaser 3 arcade games
   (**Breakout**, **Pong**, **Freeway**, **Asterix**, **Seaquest**, **Pac-Man**,
-  plus **Snake**).
+  and **Snake**).
 
 It is a **shelf**: a rail of platforms at the top, a card per game down the left
 (the cartridge, the title, the core and the size, the path) and a **hero** on the
@@ -268,9 +268,9 @@ Hayato.exitCombo = false // a game where Select+Start is a move
 the game here, unlike RetroArch. The library's detail card says which way out
 the selected game takes before you press Enter, and the TUI library reopens
 when the host exits. The window is fullscreen, so a game should use
-`100vw`/`100vh`, `overscroll-behavior: none` and `touch-action: none`; the
-sample `Snake` in `/usr/share/hayato/games/web/snake/` is a complete template
-(canvas, keyboard, gamepad, touch, a high score in `localStorage`).
+`100vw`/`100vh`, `overscroll-behavior: none` and `touch-action: none`; any
+folder under `/usr/share/hayato/games/web/` is a complete working reference
+(Phaser 3, keyboard, gamepad, touch, theme tokens, and `localStorage`).
 
 The game pages read the session palette from CSS variables in
 `~/.config/hayato/games.css`, written by `hayato-theme` (surface `games`). A
@@ -360,6 +360,22 @@ and subtle scanlines) served from `hayato-game://<id>/_shared/`
   gamepad) to navigate, **`Space`** for `[EMP]` SIGTERM Pulse, **`P`** to pause,
   **`R`** to restart, **`N`** for a new run on Game Over, **`T`** for setup,
   **`M`** to mute, and **`Esc`** to pause / return.
+- **Snake // Root Worm** (`web:snake`): Cyberdeck ASCII Snake across **5
+  handcrafted 4-way symmetric firewall sectors** (`OPEN SUBNET`, `GATEWAY
+  PILLARS`, `FIREWALL RAILS`, `KERNEL CROSS`, `ROOT VAULT`) plus **Endless**
+  mode on a `27×19` grid with smooth 60 FPS sub-cell interpolation, connected
+  box-drawing circuit-bus body conduits (`═ ║ ╔ ╗ ╚ ╝`), digestion pulse waves,
+  and a deterministic **2-deep anti-180° turn queue** (`BUF` indicator). Choose
+  `WALLS: SOLID | WRAP`, `MODS: HACK | PURE`, and configurable speed cap (`CAP:
+  NORMAL | FAST | TURBO`: `10.5 / 13.5 / 16.5` TPS). In `HACK` mode, hold
+  **`Space`** (or Pad `A`) to engage **Overclock Boost** (`1.45×` speed, `2×`
+  score, rechargeable capacitor), chain `×1..×5` **Flow**, hunt timed golden
+  **`[0DAY]`** payloads, grab bounded exploit chips (**`[TRIM]`** tail GC,
+  **`[SLW]`** `0.62×` throttle, **`[GHOST]`** self-body phase), and resume from
+  **Sector Checkpoints**. Controls: **`WASD`** / **Arrow keys** (or gamepad /
+  swipe) to steer, hold **`Space`** to Overclock, **`P`** to pause, **`R`** to
+  restart, **`N`** for a new run on Game Over, **`T`** for setup, **`M`** to
+  mute, and **`Esc`** to pause / return.
 
 ## How the pieces fit
 

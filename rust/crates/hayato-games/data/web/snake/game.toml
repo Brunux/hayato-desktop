@@ -1,6 +1,6 @@
 id = "snake"
-title = "Snake"
+title = "Snake // Root Worm"
 author = "Hayato"
-description = "The smallest complete game: a canvas, a gamepad, and a high score that survives a restart. Copy this folder to write another one."
+description = "Cyberdeck ASCII Snake across 5 symmetric firewall sectors & Endless mode with 2-deep cornering, SOLID/WRAP walls, configurable speed caps, Overclock boost, [0DAY] payloads, [TRIM]/[SLW]/[GHOST] exploits, and Sector Checkpoints."
 entry = "index.html"
 art = "art.svg"
