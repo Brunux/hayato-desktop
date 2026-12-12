@@ -8,7 +8,8 @@ and navigates the same in its window and fullscreen. It lists two kinds of game:
   core per platform;
 - **Hayato games**: folders of HTML, CSS and JavaScript, played fullscreen in a
   **GTK + WebKitGTK** host. Ships built-in Cyberdeck ASCII Phaser 3 arcade games
-  (**Breakout**, **Pong**, **Freeway**, **Asterix**, **Seaquest**, plus **Snake**).
+  (**Breakout**, **Pong**, **Freeway**, **Asterix**, **Seaquest**, **Pac-Man**,
+  plus **Snake**).
 
 It is a **shelf**: a rail of platforms at the top, a card per game down the left
 (the cartridge, the title, the core and the size, the path) and a **hero** on the
@@ -344,6 +345,21 @@ and subtle scanlines) served from `hayato-game://<id>/_shared/`
   **Arrow keys** to pilot, **`Space`** to fire, **`Shift`** / **`E`** for Active
   Sonar, **`P`** to pause, **`R`** to restart, **`N`** for a new run on Game
   Over, **`T`** for setup, **`M`** to mute, and **`Esc`** to pause / return.
+- **Pac-Man // Root Maze** (`web:pacman`): Cyberdeck ASCII maze runner across 4
+  handcrafted symmetric circuit-trace nodes (**DMZ Ring**, **Kernel Lattice**,
+  **Firewall Cross**, **Root Sanctum**) with buffered cornering, horizontal warp
+  tunnels, 4 deterministic daemons (**`ROOT`**, **`FORK`**, **`PIPE`**,
+  **`CRON`**) with authentic Scatter/Chase waves, Cruise Elroy acceleration, and
+  shortest-path BFS returning eyes to `/var/run`. Grab corner **`[SU]`** Sudo
+  Root Pellets for `200 → 400 → 800 → 1600` daemon chains; trigger **`[EMP]`**
+  SIGTERM Pulse (`Space` in `HACK` mode) to reboot nearby daemons cleanly for a
+  Clean Route Bonus; collect Bonus Exploit chips (**`[SSH]`**, **`[GPG]`**,
+  **`[KEY]`**, **`[0DAY]`**) to score and restore EMP charges; choose `MODS:
+  HACK | PURE`, `SPEED: CLASSIC | TURBO`, and any unlocked `START NODE` with
+  **Stage Checkpoint Continuation**. Controls: **`WASD`** or **Arrow keys** (or
+  gamepad) to navigate, **`Space`** for `[EMP]` SIGTERM Pulse, **`P`** to pause,
+  **`R`** to restart, **`N`** for a new run on Game Over, **`T`** for setup,
+  **`M`** to mute, and **`Esc`** to pause / return.
 
 ## How the pieces fit
 

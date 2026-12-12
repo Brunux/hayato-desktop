@@ -1,0 +1,175 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 640" width="480" height="640" role="img" aria-label="Pac-Man Root Maze">
+  <defs>
+    <pattern id="dotgrid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="10" cy="10" r="1.1" fill="#292e42"/>
+    </pattern>
+  </defs>
+
+  <!-- Deep Cyberdeck Chassis Background -->
+  <rect width="480" height="640" fill="#1a1b26"/>
+  <rect x="24" y="24" width="432" height="592" rx="6" fill="url(#dotgrid)"/>
+
+  <!-- Outer Terminal Frame -->
+  <rect x="18" y="18" width="444" height="604" rx="8" fill="none" stroke="#3b4261" stroke-width="2"/>
+  <rect x="26" y="26" width="428" height="588" rx="4" fill="none" stroke="#24283b" stroke-width="1"/>
+
+  <!-- Cyan Corner L-Brackets -->
+  <g fill="none" stroke="#7dcfff" stroke-width="2.5" stroke-linecap="square">
+    <path d="M26 46V26H46"/>
+    <path d="M434 26H454V46"/>
+    <path d="M26 594V614H46"/>
+    <path d="M434 614H454V594"/>
+  </g>
+
+  <!-- Top Telemetry Header Bar -->
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="600">
+    <text x="42" y="47" fill="#565f89">[ HAYATO // ARCADE-06 // v2 ]</text>
+    <text x="438" y="47" text-anchor="end" fill="#7dcfff">ROOT MAZE · FX</text>
+  </g>
+  <line x1="36" y1="58" x2="444" y2="58" stroke="#3b4261" stroke-width="1"/>
+
+  <!-- Bold Terminal Title Block -->
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" text-anchor="middle">
+    <text x="242" y="114" font-size="44" font-weight="800" letter-spacing="6" fill="#e0af68" opacity="0.28">PAC-MAN</text>
+    <text x="240" y="112" font-size="44" font-weight="800" letter-spacing="6" fill="#c0caf5">PAC-MAN</text>
+    <text x="240" y="136" font-size="10.5" font-weight="700" letter-spacing="1.5" fill="#7aa2f7">═══ ROOT MAZE // PACKET CHOMPER ═══</text>
+  </g>
+
+  <!-- Inner Arcade Maze Bezel -->
+  <rect x="38" y="156" width="404" height="414" rx="4" fill="#161722" stroke="#3b4261" stroke-width="1.5"/>
+
+  <!-- Mini Top & Bottom Bezels -->
+  <rect x="39" y="157" width="402" height="17" fill="#1e2233"/>
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="8.5" font-weight="700">
+    <text x="46" y="169" fill="#9ece6a">root@maze06 :: S01 [▓▓▓▓▓░░░]</text>
+    <text x="434" y="169" text-anchor="end" fill="#7dcfff">&gt; SYSLOG: SUDO 5.2s</text>
+  </g>
+  <rect x="39" y="552" width="402" height="17" fill="#1e2233"/>
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="8.5" font-weight="700">
+    <text x="46" y="564" fill="#7dcfff">EMP [◉ ○]</text>
+    <text x="240" y="564" text-anchor="middle" fill="#e0af68">[SU] · <tspan fill="#7aa2f7">[SSH]</tspan> · <tspan fill="#f7768e">[0DAY]</tspan></text>
+    <text x="434" y="564" text-anchor="end" fill="#9ece6a">◉ ◉ ◉</text>
+  </g>
+
+  <!-- Circuit-Trace PCB Maze Islands -->
+  <g fill="#1d2336" stroke="#7aa2f7" stroke-width="2">
+    <rect x="52" y="186" width="84" height="32" rx="5"/>
+    <rect x="164" y="186" width="152" height="32" rx="5"/>
+    <rect x="344" y="186" width="84" height="32" rx="5"/>
+    <rect x="52" y="280" width="66" height="58" rx="5"/>
+    <rect x="362" y="280" width="66" height="58" rx="5"/>
+    <rect x="52" y="388" width="66" height="54" rx="5"/>
+    <rect x="362" y="388" width="66" height="54" rx="5"/>
+    <rect x="52" y="486" width="110" height="34" rx="5"/>
+    <rect x="318" y="486" width="110" height="34" rx="5"/>
+  </g>
+  <g fill="none" stroke="#7dcfff" stroke-width="0.9" opacity="0.34">
+    <rect x="56" y="190" width="76" height="24" rx="3"/>
+    <rect x="168" y="190" width="144" height="24" rx="3"/>
+    <rect x="348" y="190" width="76" height="24" rx="3"/>
+    <rect x="56" y="490" width="102" height="26" rx="3"/>
+    <rect x="322" y="490" width="102" height="26" rx="3"/>
+  </g>
+
+  <!-- Central /var/run Daemon Pen -->
+  <rect x="174" y="330" width="132" height="66" rx="4" fill="#231a24" stroke="#3b4261" stroke-width="2"/>
+  <line x1="216" y1="330" x2="264" y2="330" stroke="#e0af68" stroke-width="3.2"/>
+  <text x="240" y="368" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="9" font-weight="700" fill="#565f89">[ /var/run ]</text>
+
+  <!-- Warp Tunnel Portals -->
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="10" font-weight="800" fill="#7dcfff">
+    <text x="46" y="366">◄══</text>
+    <text x="434" y="366" text-anchor="end">══►</text>
+  </g>
+
+  <!-- Data Packet Dot Trails -->
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="10" font-weight="800" fill="#a9b1d6" text-anchor="middle">
+    <text x="148" y="204">▪</text>
+    <text x="148" y="226">▪</text>
+    <text x="148" y="250">▪</text>
+    <text x="332" y="204">▪</text>
+    <text x="332" y="226">▪</text>
+    <text x="332" y="250">▪</text>
+    <text x="148" y="310">▪</text>
+    <text x="148" y="410">▪</text>
+    <text x="148" y="460">▪</text>
+    <text x="332" y="410">▪</text>
+    <text x="332" y="460">▪</text>
+    <text x="200" y="508">▪</text>
+    <text x="240" y="508">▪</text>
+    <text x="280" y="508">▪</text>
+  </g>
+
+  <!-- Corner [SU] Sudo Root Pellets + Shockwave -->
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="9.5" font-weight="800" text-anchor="middle">
+    <circle cx="88" cy="252" r="28" fill="none" stroke="#9ece6a" stroke-width="1.3" stroke-dasharray="5 4" opacity="0.45"/>
+    <rect x="70" y="240" width="36" height="24" rx="5" fill="#1e2d24" stroke="#9ece6a" stroke-width="1.8"/>
+    <text x="88" y="256" fill="#c0caf5">[SU]</text>
+
+    <rect x="374" y="240" width="36" height="24" rx="5" fill="#1e2d24" stroke="#9ece6a" stroke-width="1.8"/>
+    <text x="392" y="256" fill="#c0caf5">[SU]</text>
+
+    <rect x="70" y="452" width="36" height="24" rx="5" fill="#342d26" stroke="#e0af68" stroke-width="1.8"/>
+    <text x="88" y="468" fill="#c0caf5">[SU]</text>
+
+    <rect x="374" y="452" width="36" height="24" rx="5" fill="#342d26" stroke="#e0af68" stroke-width="1.8"/>
+    <text x="392" y="468" fill="#c0caf5">[SU]</text>
+  </g>
+
+  <!-- HERO PACKET CHOMPER CHASING FRIGHTENED DAEMON -->
+  <g>
+    <circle cx="196" cy="252" r="22" fill="#e0af68" opacity="0.16"/>
+    <path d="M 196 252 L 210 241 A 17 17 0 1 0 210 263 Z" fill="#342d26" stroke="#e0af68" stroke-width="2.2"/>
+    <text x="193" y="246" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="9" font-weight="800" fill="#c0caf5">◉</text>
+    <text x="206" y="256" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="800" fill="#c0caf5">&lt;</text>
+  </g>
+
+  <!-- FRIGHTENED HOLLOW DASHED DAEMON + +800 COMBO CALLOUT -->
+  <g>
+    <rect x="266" y="236" width="32" height="32" rx="6" fill="#1f3141" stroke="#7aa2f7" stroke-width="2" stroke-dasharray="4 2"/>
+    <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-weight="800" text-anchor="middle">
+      <text x="282" y="243" font-size="7.5" fill="#7dcfff">[!]</text>
+      <text x="282" y="253" font-size="9" fill="#c0caf5">▫ ▫</text>
+      <text x="282" y="263" font-size="9" fill="#7dcfff">~~~</text>
+      <rect x="248" y="274" width="68" height="18" rx="3" fill="#161722" stroke="#e0af68" stroke-width="1"/>
+      <text x="282" y="286" font-size="9.5" fill="#e0af68">+800 ×3</text>
+    </g>
+  </g>
+
+  <!-- ROOT (Crimson Horned Dome, Lower-Left) -->
+  <g>
+    <rect x="132" y="410" width="30" height="28" rx="8" fill="#3a2230" stroke="#f7768e" stroke-width="1.8"/>
+    <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-weight="800" text-anchor="middle">
+      <text x="139" y="409" font-size="8" fill="#f7768e">▲</text>
+      <text x="155" y="409" font-size="8" fill="#f7768e">▲</text>
+      <text x="147" y="421" font-size="8.5" fill="#c0caf5">◆ ◆</text>
+      <text x="147" y="431" font-size="8" fill="#c0caf5">R#</text>
+      <text x="147" y="443" font-size="8" fill="#f7768e">▄▀▄</text>
+    </g>
+  </g>
+
+  <!-- PIPE (Cyan Winged Octagon, Mid-Right) -->
+  <g>
+    <rect x="316" y="346" width="30" height="28" rx="6" fill="#1f3141" stroke="#7dcfff" stroke-width="1.8"/>
+    <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-weight="800" text-anchor="middle">
+      <text x="313" y="363" font-size="8" fill="#7dcfff">◄</text>
+      <text x="349" y="363" font-size="8" fill="#7dcfff">►</text>
+      <text x="331" y="358" font-size="8" fill="#c0caf5">■ ■</text>
+      <text x="331" y="368" font-size="8" fill="#c0caf5">P|</text>
+    </g>
+  </g>
+
+  <!-- RETURNING EYES + BONUS [0DAY] CHIP -->
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-weight="800" text-anchor="middle">
+    <text x="240" y="316" font-size="11" fill="#c0caf5">[◉ ◉]</text>
+    <rect x="215" y="422" width="50" height="22" rx="4" fill="#3a2230" stroke="#f7768e" stroke-width="1.6"/>
+    <text x="240" y="437" font-size="9.5" fill="#c0caf5">[0DAY]</text>
+  </g>
+
+  <!-- Bottom Card Telemetry Footer -->
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="600">
+    <text x="42"  y="598" fill="#565f89">ROOT MAZE</text>
+    <text x="240" y="598" text-anchor="middle" fill="#a9b1d6">WASD · SPACE EMP · PAD</text>
+    <text x="438" y="598" text-anchor="end" fill="#9ece6a">◉ ◉ ◉</text>
+  </g>
+</svg>

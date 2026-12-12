@@ -1,0 +1,6 @@
+id = "pacman"
+title = "Pac-Man // Root Maze"
+author = "Hayato"
+description = "Cyberdeck ASCII Pac-Man across 4 handcrafted mazes with 4 deterministic daemons (ROOT/FORK/PIPE/CRON), Sudo Root Keys, [EMP] SIGTERM Pulse, bonus exploits, and Stage Checkpoints."
+entry = "index.html"
+art = "art.svg"
