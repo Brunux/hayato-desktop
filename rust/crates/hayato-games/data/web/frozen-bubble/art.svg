@@ -1,0 +1,229 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 640" width="480" height="640" role="img" aria-label="Frozen Bubble Packet Purge">
+  <defs>
+    <pattern id="dotgrid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="10" cy="10" r="1.1" fill="#292e42"/>
+    </pattern>
+  </defs>
+
+  <!-- Deep Cyberdeck Chassis Background -->
+  <rect width="480" height="640" fill="#1a1b26"/>
+  <rect x="24" y="24" width="432" height="592" rx="6" fill="url(#dotgrid)"/>
+
+  <!-- Outer Terminal Frame -->
+  <rect x="18" y="18" width="444" height="604" rx="8" fill="none" stroke="#3b4261" stroke-width="2"/>
+  <rect x="26" y="26" width="428" height="588" rx="4" fill="none" stroke="#24283b" stroke-width="1"/>
+
+  <!-- Cyan Corner L-Brackets -->
+  <g fill="none" stroke="#7dcfff" stroke-width="2.5" stroke-linecap="square">
+    <path d="M26 46V26H46"/>
+    <path d="M434 26H454V46"/>
+    <path d="M26 594V614H46"/>
+    <path d="M434 614H454V594"/>
+  </g>
+
+  <!-- Top Telemetry Header Bar -->
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="600">
+    <text x="42" y="47" fill="#565f89">[ HAYATO // ARCADE-08 // v2 ]</text>
+    <text x="438" y="47" text-anchor="end" fill="#7dcfff">PACKET PURGE · FX</text>
+  </g>
+  <line x1="36" y1="58" x2="444" y2="58" stroke="#3b4261" stroke-width="1"/>
+
+  <!-- Bold Terminal Title Block -->
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" text-anchor="middle">
+    <text x="242" y="110" font-size="34" font-weight="800" letter-spacing="3" fill="#7dcfff" opacity="0.28">FROZEN BUBBLE</text>
+    <text x="240" y="108" font-size="34" font-weight="800" letter-spacing="3" fill="#c0caf5">FROZEN BUBBLE</text>
+    <text x="240" y="134" font-size="10.5" font-weight="700" letter-spacing="1.5" fill="#7aa2f7">═══ PACKET PURGE // HEX LATTICE ═══</text>
+  </g>
+
+  <!-- Inner Arcade Arena Bezel -->
+  <rect x="38" y="154" width="404" height="416" rx="4" fill="#161722" stroke="#3b4261" stroke-width="1.5"/>
+
+  <!-- Mini Top & Bottom Bezels -->
+  <rect x="39" y="155" width="402" height="18" fill="#1e2233"/>
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="8.5" font-weight="700">
+    <text x="46" y="167" fill="#7dcfff">root@cryo08 :: N03 [▓▓▓▓▓▓░░]</text>
+    <text x="434" y="167" text-anchor="end" fill="#e0af68">PRESS: 02 SHOTS</text>
+  </g>
+  <rect x="39" y="551" width="402" height="18" fill="#1e2233"/>
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="8.5" font-weight="700">
+    <text x="46" y="563" fill="#9ece6a">NEXT [▲ SYN]</text>
+    <text x="240" y="563" text-anchor="middle" fill="#f7768e">◆ SIG · <tspan fill="#7aa2f7">■ BLK</tspan> · <tspan fill="#7dcfff">[FRZ]</tspan></text>
+    <text x="434" y="563" text-anchor="end" fill="#e0af68">CHAIN ×4</text>
+  </g>
+
+  <!-- Central Hex Chamber Bumper Rails -->
+  <rect x="80" y="173" width="16" height="378" fill="#1d2133" stroke="#3b4261" stroke-width="1"/>
+  <rect x="384" y="173" width="16" height="378" fill="#1d2133" stroke="#3b4261" stroke-width="1"/>
+  <line x1="96" y1="173" x2="96" y2="551" stroke="#7aa2f7" stroke-width="2" opacity="0.85"/>
+  <line x1="384" y1="173" x2="384" y2="551" stroke="#7aa2f7" stroke-width="2" opacity="0.85"/>
+
+  <!-- ASCII Bumper Rail Conduits -->
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="9.5" font-weight="800" fill="#565f89" text-anchor="middle">
+    <text x="88" y="212">╠</text><text x="88" y="246">║</text><text x="88" y="277">╠</text><text x="88" y="308">║</text>
+    <text x="88" y="339">╠</text><text x="88" y="370">║</text><text x="88" y="401">╠</text><text x="88" y="432">║</text>
+    <text x="88" y="463">╠</text><text x="88" y="494">║</text><text x="88" y="525">╠</text>
+    <text x="392" y="212">╣</text><text x="392" y="246">║</text><text x="392" y="277">╣</text><text x="392" y="308">║</text>
+    <text x="392" y="339">╣</text><text x="392" y="370">║</text><text x="392" y="401">╣</text><text x="392" y="432">║</text>
+    <text x="392" y="463">╣</text><text x="392" y="494">║</text><text x="392" y="525">╣</text>
+  </g>
+
+  <!-- Subtle Hex Chamber Coordinate Ticks -->
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="7.5" font-weight="700" fill="#3b4261" text-anchor="middle">
+    <text x="59" y="246">0x00</text>
+    <text x="59" y="308">0x02</text>
+    <text x="59" y="370">0x04</text>
+    <text x="59" y="432">0x06</text>
+    <text x="421" y="246">R00</text>
+    <text x="421" y="308">R02</text>
+    <text x="421" y="370">R04</text>
+    <text x="421" y="432">R06</text>
+  </g>
+
+  <!-- Compressed Void & Twin Hydraulic Piston Rods -->
+  <rect x="97" y="173" width="286" height="27" fill="#1b1f30"/>
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="9" font-weight="700" fill="#292e42" text-anchor="middle">
+    <text x="240" y="191">/ / / / / / / / / / / / / / / / /</text>
+  </g>
+  <g>
+    <rect x="144" y="173" width="16" height="27" fill="#292e42" stroke="#565f89" stroke-width="1.4"/>
+    <line x1="150" y1="173" x2="150" y2="200" stroke="#7dcfff" stroke-width="1.5" opacity="0.5"/>
+    <rect x="320" y="173" width="16" height="27" fill="#292e42" stroke="#565f89" stroke-width="1.4"/>
+    <line x1="326" y1="173" x2="326" y2="200" stroke="#7dcfff" stroke-width="1.5" opacity="0.5"/>
+  </g>
+
+  <!-- Hydraulic Compressor Ceiling Truss + Hazard Bar -->
+  <g>
+    <rect x="97" y="199" width="286" height="17" fill="#24283b" stroke="#7aa2f7" stroke-width="1.6"/>
+    <text x="240" y="211" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="9" font-weight="800" fill="#7dcfff">╔══╬═ [ HYDRAULIC // PRESS ] ═╬══╗</text>
+    <rect x="97" y="216" width="286" height="8" fill="#2a241f" stroke="#e0af68" stroke-width="1"/>
+    <text x="240" y="223" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="8" font-weight="800" fill="#e0af68" letter-spacing="1">▓▒▓▒▓▒▓▒▓▒▓▒▓▒▓▒▓▒▓▒▓▒▓▒▓▒▓▒▓▒▓</text>
+  </g>
+
+  <!-- STAGGERED HEX DATA-BUBBLE LATTICE -->
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-weight="800" text-anchor="middle">
+    <!-- ROW 0 -->
+    <polygon points="103,227 125,227 129,231 129,253 125,257 103,257 99,253 99,231" fill="#1e273d" stroke="#7aa2f7" stroke-width="2"/>
+    <text x="114" y="247" font-size="14" fill="#c0caf5">■</text>
+    <polygon points="150,226 165,252 162,257 138,257 135,252" fill="#1f2f26" stroke="#9ece6a" stroke-width="2"/>
+    <text x="150" y="249" font-size="14" fill="#c0caf5">▲</text>
+    <circle cx="186" cy="242" r="15.5" fill="#332b22" stroke="#e0af68" stroke-width="2"/>
+    <circle cx="186" cy="242" r="11.5" fill="none" stroke="#e0af68" stroke-width="1" stroke-dasharray="3 3" opacity="0.65"/>
+    <text x="186" y="247" font-size="14" fill="#c0caf5">◉</text>
+    <polygon points="222,226 238,242 222,258 206,242" fill="#3a2230" stroke="#f7768e" stroke-width="2.2"/>
+    <text x="222" y="247" font-size="14" fill="#c0caf5">◆</text>
+    <polygon points="258,226 274,242 258,258 242,242" fill="#3a2230" stroke="#f7768e" stroke-width="2.2"/>
+    <text x="258" y="247" font-size="14" fill="#c0caf5">◆</text>
+    <polygon points="287,226 301,226 310,235 310,249 301,258 287,258 278,249 278,235" fill="#1e313d" stroke="#7dcfff" stroke-width="2"/>
+    <text x="294" y="248" font-size="16" fill="#c0caf5">×</text>
+    <polygon points="322,227 338,227 346,242 338,257 322,257 314,242" fill="#2d233d" stroke="#bb9af7" stroke-width="2"/>
+    <text x="330" y="247.5" font-size="15" fill="#c0caf5">◇</text>
+    <polygon points="355,227 377,227 381,231 381,253 377,257 355,257 351,253 351,231" fill="#1e273d" stroke="#7aa2f7" stroke-width="2"/>
+    <text x="366" y="247" font-size="14" fill="#c0caf5">■</text>
+
+    <!-- ROW 1 -->
+    <polygon points="132,257 147,283 144,288 120,288 117,283" fill="#1f2f26" stroke="#9ece6a" stroke-width="2"/>
+    <text x="132" y="280" font-size="14" fill="#c0caf5">▲</text>
+    <polygon points="168,257 182,265 182,281 168,289 154,281 154,265" fill="#1b3444" stroke="#7dcfff" stroke-width="2.2"/>
+    <text x="168" y="267" font-size="6.5" fill="#7dcfff">═╬═</text>
+    <text x="168" y="277" font-size="8.5" fill="#c0caf5">FRZ</text>
+    <polygon points="204,257 220,273 204,289 188,273" fill="#3a2230" stroke="#f7768e" stroke-width="2.2"/>
+    <text x="204" y="278" font-size="14" fill="#c0caf5">◆</text>
+    <polygon points="240,257 256,273 240,289 224,273" fill="#3a2230" stroke="#f7768e" stroke-width="2.2"/>
+    <text x="240" y="278" font-size="14" fill="#c0caf5">◆</text>
+    <circle cx="276" cy="273" r="14.5" fill="#3a1e2a" stroke="#f7768e" stroke-width="2.2"/>
+    <circle cx="276" cy="273" r="10.5" fill="none" stroke="#e0af68" stroke-width="1.2" stroke-dasharray="3 2"/>
+    <text x="276" y="277" font-size="10" fill="#c0caf5">[X]</text>
+    <polygon points="304,258 320,258 328,273 320,288 304,288 296,273" fill="#2d233d" stroke="#bb9af7" stroke-width="2"/>
+    <text x="312" y="278.5" font-size="15" fill="#c0caf5">◇</text>
+    <polygon points="341,257 355,257 364,266 364,280 355,289 341,289 332,280 332,266" fill="#1e313d" stroke="#7dcfff" stroke-width="2"/>
+    <text x="348" y="279" font-size="16" fill="#c0caf5">×</text>
+
+    <!-- ROW 2 -->
+    <circle cx="150" cy="304" r="15.5" fill="#332b22" stroke="#e0af68" stroke-width="2"/>
+    <circle cx="150" cy="304" r="11.5" fill="none" stroke="#e0af68" stroke-width="1" stroke-dasharray="3 3" opacity="0.65"/>
+    <text x="150" y="309" font-size="14" fill="#c0caf5">◉</text>
+    <polygon points="186,288 201,314 198,319 174,319 171,314" fill="#1f2f26" stroke="#9ece6a" stroke-width="2"/>
+    <text x="186" y="311" font-size="14" fill="#c0caf5">▲</text>
+    <polygon points="319,289 341,289 345,293 345,315 341,319 319,319 315,315 315,293" fill="#1e273d" stroke="#7aa2f7" stroke-width="2"/>
+    <text x="330" y="309" font-size="14" fill="#c0caf5">■</text>
+
+    <!-- ROW 3 -->
+    <circle cx="168" cy="335" r="15.5" fill="#332b22" stroke="#e0af68" stroke-width="2"/>
+    <circle cx="168" cy="335" r="11.5" fill="none" stroke="#e0af68" stroke-width="1" stroke-dasharray="3 3" opacity="0.65"/>
+    <text x="168" y="340" font-size="14" fill="#c0caf5">◉</text>
+  </g>
+
+  <!-- GLOWING BANK-SHOT LASER TRAJECTORY -->
+  <g>
+    <rect x="378" y="380" width="12" height="64" rx="2" fill="#7dcfff" opacity="0.28"/>
+    <line x1="384" y1="384" x2="384" y2="440" stroke="#7dcfff" stroke-width="3"/>
+    <polyline points="240,506 366,412 222,304" fill="none" stroke="#f7768e" stroke-width="2.4" stroke-dasharray="4 9" stroke-linecap="square" opacity="0.92"/>
+    <polygon points="366,403 375,412 366,421 357,412" fill="#161722" stroke="#7dcfff" stroke-width="2.2"/>
+    <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-weight="800" text-anchor="middle">
+      <text x="366" y="415.5" font-size="9" fill="#c0caf5">◆</text>
+      <text x="348" y="400" font-size="10" fill="#7dcfff">*</text>
+      <text x="352" y="428" font-size="9" fill="#e0af68">+</text>
+    </g>
+    <circle cx="222" cy="304" r="16" fill="#f7768e" fill-opacity="0.12" stroke="#f7768e" stroke-width="1.8" stroke-dasharray="5 3"/>
+    <text x="222" y="308" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="12" font-weight="800" fill="#f7768e">+</text>
+  </g>
+
+  <!-- Floating Combo & Bank-Shot Callout -->
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-weight="800" text-anchor="middle">
+    <rect x="248" y="316" width="84" height="19" rx="3" fill="#161722" stroke="#e0af68" stroke-width="1.2"/>
+    <text x="290" y="329" font-size="9" fill="#e0af68">BANK +1250</text>
+  </g>
+
+  <!-- DANGER / OVERFLOW LINE -->
+  <g>
+    <line x1="98" y1="458" x2="382" y2="458" stroke="#f7768e" stroke-width="1.6" stroke-dasharray="7 5" opacity="0.72"/>
+    <rect x="176" y="450" width="128" height="15" rx="2" fill="#161722"/>
+    <text x="240" y="460.5" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="8.5" font-weight="800" fill="#f7768e">! OVERFLOW LINE !</text>
+  </g>
+
+  <!-- PROTRACTOR DIAL ARC & ROTATING ASCII TURRET -->
+  <g>
+    <path d="M 196 506 A 44 44 0 0 1 284 506" fill="none" stroke="#3b4261" stroke-width="1.6"/>
+    <g stroke="#7dcfff" stroke-width="1.4" opacity="0.75">
+      <line x1="240" y1="458" x2="240" y2="466"/>
+      <line x1="216" y1="465" x2="220" y2="472"/>
+      <line x1="264" y1="465" x2="260" y2="472"/>
+      <line x1="201" y1="484" x2="208" y2="488"/>
+      <line x1="279" y1="484" x2="272" y2="488"/>
+    </g>
+    <g transform="rotate(53.2 240 506)">
+      <rect x="230" y="456" width="20" height="52" rx="2" fill="#24283b" stroke="#7aa2f7" stroke-width="2"/>
+      <line x1="234" y1="458" x2="234" y2="504" stroke="#7dcfff" stroke-width="1" opacity="0.6"/>
+      <line x1="246" y1="458" x2="246" y2="504" stroke="#7dcfff" stroke-width="1" opacity="0.6"/>
+      <rect x="228" y="453" width="24" height="5" fill="#7dcfff"/>
+      <text x="240" y="472" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="9" font-weight="800" fill="#c0caf5">▲</text>
+    </g>
+    <polygon points="204,548 212,516 268,516 276,548" fill="#24283b" stroke="#7aa2f7" stroke-width="2"/>
+    <text x="240" y="542" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="8.5" font-weight="800" fill="#565f89">╔══╩══╗</text>
+    <circle cx="240" cy="506" r="20" fill="#f7768e" opacity="0.18"/>
+    <polygon points="240,490 256,506 240,522 224,506" fill="#3a2230" stroke="#f7768e" stroke-width="2.2"/>
+    <text x="240" y="511" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="14" font-weight="800" fill="#c0caf5">◆</text>
+  </g>
+
+  <!-- SIDE-MOUNTED NEXT HOPPER & PRESSURE LAMP -->
+  <g>
+    <rect x="108" y="486" width="58" height="56" rx="3" fill="#1b1e2e" stroke="#3b4261" stroke-width="1.5"/>
+    <text x="137" y="497" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="7.5" font-weight="800" fill="#7dcfff">─NEXT─</text>
+    <polygon points="137,504 150,526 147,530 127,530 124,526" fill="#1f2f26" stroke="#9ece6a" stroke-width="1.8"/>
+    <text x="137" y="524" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="12" font-weight="800" fill="#c0caf5">▲</text>
+    <text x="184" y="521" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="10" font-weight="800" fill="#7dcfff">══►</text>
+  </g>
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-weight="800" text-anchor="middle">
+    <rect x="314" y="486" width="58" height="56" rx="3" fill="#1b1e2e" stroke="#e0af68" stroke-width="1.4"/>
+    <text x="343" y="497" font-size="7.5" fill="#e0af68">─PRESS─</text>
+    <text x="343" y="519" font-size="15" fill="#c0caf5">02</text>
+    <text x="343" y="534" font-size="7" fill="#e0af68">[▓▓▓▓░░]</text>
+  </g>
+
+  <!-- Bottom Card Telemetry Footer -->
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="600">
+    <text x="42"  y="598" fill="#565f89">FROZEN BUBBLE</text>
+    <text x="240" y="598" text-anchor="middle" fill="#a9b1d6">◄/► AIM · SPACE FIRE · PAD</text>
+    <text x="438" y="598" text-anchor="end" fill="#7dcfff">║ <tspan fill="#f7768e">◆</tspan><tspan fill="#9ece6a">▲</tspan><tspan fill="#7aa2f7">■</tspan><tspan fill="#e0af68">◉</tspan> ║</text>
+  </g>
+</svg>

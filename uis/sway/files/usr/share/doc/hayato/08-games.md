@@ -9,7 +9,7 @@ and navigates the same in its window and fullscreen. It lists two kinds of game:
 - **Hayato games**: folders of HTML, CSS and JavaScript, played fullscreen in a
   **GTK + WebKitGTK** host. Ships built-in Cyberdeck ASCII Phaser 3 arcade games
   (**Breakout**, **Pong**, **Freeway**, **Asterix**, **Seaquest**, **Pac-Man**,
-  and **Snake**).
+  **Snake**, and **Frozen Bubble**).
 
 It is a **shelf**: a rail of platforms at the top, a card per game down the left
 (the cartridge, the title, the core and the size, the path) and a **hero** on the
@@ -360,6 +360,23 @@ and subtle scanlines) served from `hayato-game://<id>/_shared/`
   gamepad) to navigate, **`Space`** for `[EMP]` SIGTERM Pulse, **`P`** to pause,
   **`R`** to restart, **`N`** for a new run on Game Over, **`T`** for setup,
   **`M`** to mute, and **`Esc`** to pause / return.
+- **Frozen Bubble // Packet Purge** (`web:frozen-bubble`): Cyberdeck ASCII
+  staggered-hex bubble shooter (`8/7` columns) across **8 handcrafted puzzle
+  nodes** (`INIT HANDSHAKE`, `PORT TUNNEL`, `BRIDGE ARCH`, `HEX MATRIX`,
+  `FIREWALL GATE`, `DAEMON SPINE`, `CRYPTO LATTICE`, `ROOT KERNEL`) plus
+  **Endless Survival** with parity-safe top-row injection. Features 6
+  color-blind-safe geometric+ASCII packet classes (`◆ SIG`, `▲ SYN`, `■ BLK`,
+  `◉ NOD`, `× XOR`, `◇ HEX`), live extinct-color pruning, a marching bank-shot
+  laser aiming guide (`AIM: BANK | SHORT`), movable hydraulic compressor ceiling
+  (`PRESSURE: CLASSIC | HARD`), ceiling-BFS avalanche drop bonuses, and
+  **Stage Checkpoint Continuation**. In `HACK` mode, swap loaded/next packets
+  (**`Shift`** / **`E`** / Pad `X`) and charge bounded exploit payloads
+  (**`[SU]`** multi-pair wildcard, **`[EMP]`** 1-ring radial purge, **`[FRZ]`**
+  `+3` shots cryo-lock). Controls: **`←`/`→`** or **`A`/`D`** to aim (no mouse
+  aiming), **`↓`** or **`S`** to center aim at `0°`, **`Space`/`↑`/`Enter`** to
+  fire, **`Shift`/`E`** to swap, **`P`** to pause, **`R`** to restart, **`N`**
+  for a new run on Game Over, **`T`** for setup, **`M`** to mute, and **`Esc`**
+  to pause / return.
 - **Snake // Root Worm** (`web:snake`): Cyberdeck ASCII Snake across **5
   handcrafted 4-way symmetric firewall sectors** (`OPEN SUBNET`, `GATEWAY
   PILLARS`, `FIREWALL RAILS`, `KERNEL CROSS`, `ROOT VAULT`) plus **Endless**

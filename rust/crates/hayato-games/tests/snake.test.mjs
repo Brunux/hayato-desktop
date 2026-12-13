@@ -372,4 +372,6 @@ test("single Phase lifecycle, seeded determinism, zero raw hex in game.js, and P
   const gameJs = readFileSync(gameJsPath, "utf8");
   assert.equal(/#[0-9a-fA-F]{3,6}\b/.test(gameJs), false, "snake/game.js must contain zero hardcoded hex colors");
   assert.equal(/\.ops\.speed\b/.test(gameJs), false, "snake/game.js must not access undefined Phaser 3.90 .ops.speed");
+  assert.equal(/\bshell\.(setKpi|setPhase|setFooterKeys|syncSoundButton)\b/.test(gameJs), false, "snake/game.js must use valid HayatoArcade shell API");
+  assert.equal(/\bshell\.setHud\b/.test(gameJs), true, "snake/game.js must update HUD via shell.setHud");
 });

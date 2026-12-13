@@ -239,14 +239,16 @@
 
   const shell = HA.createShell({
     title: "ROOT WORM",
-    stageText: Logic.modeBadge(initPrefs, initPrefs.startSector),
     kpis: [
-      { id: "score", label: "SCORE", shortLabel: "SCR", value: "00000" },
-      { id: "speed", label: "SPEED", shortLabel: "SPD", value: `${Logic.CAPS[initPrefs.cap].baseTps.toFixed(1)}` },
-      { id: "best", label: "BEST", shortLabel: "HI", value: formatScore(initBest) },
+      { id: "score", label: "SCORE", short: "SCR", initial: "00000" },
+      { id: "speed", label: "SPEED", short: "SPD", initial: `${Logic.CAPS[initPrefs.cap].baseTps.toFixed(1)}` },
+      { id: "best", label: "BEST", short: "HI", initial: formatScore(initBest) },
     ],
-    footerKeys: TITLE_KEYS,
-    audio,
+    keys: TITLE_KEYS,
+    onToggleMute: () => {
+      audio.toggleMute();
+      shell.setHud({ muted: audio.isMuted() });
+    },
   });
 
   const STAGE_WALL_ROLES = [theme.accent, theme.accentAlt, theme.ok, theme.warn, theme.danger];
@@ -1351,7 +1353,7 @@
           const py = Logic.tileToPxY(ev.r);
           const col = ev.overclock ? theme.warn : ev.flowMult >= 3 ? theme.ok : theme.danger;
           HA.fx.cameraPunch(this, 1.014, 90, theme);
-          HA.fx.spawnRing(this, px, py, col.int, 8, 44, 220, theme, 2.2);
+          HA.fx.spawnRing(this, px, py, col.int, { startR: 8, endR: 44, duration: 220, lineWidth: 2.2, depth: 9, theme });
           HA.ascii.emitSparks(this.sparkEmitter, {
             x: px,
             y: py,
@@ -1371,10 +1373,10 @@
           const py = Logic.tileToPxY(ev.r);
           this.hitStopMs = 35;
           HA.fx.cameraPunch(this, 1.026, 140, theme);
-          HA.fx.cameraFlash(this, theme.warn, 90, theme, 0.22);
-          HA.fx.spawnRing(this, px, py, theme.warn.int, 10, 80, 280, theme, 2.5);
+          HA.fx.cameraFlash(this, theme.warn, 90, theme);
+          HA.fx.spawnRing(this, px, py, theme.warn.int, { startR: 10, endR: 80, duration: 280, lineWidth: 2.5, depth: 9, theme });
           this.time.delayedCall(65, () => {
-            HA.fx.spawnRing(this, px, py, theme.accentAlt.int, 8, 56, 230, theme, 2);
+            HA.fx.spawnRing(this, px, py, theme.accentAlt.int, { startR: 8, endR: 56, duration: 230, lineWidth: 2, depth: 9, theme });
           });
           HA.ascii.emitSparks(this.sparkEmitter, {
             x: px,
@@ -1394,8 +1396,8 @@
           const py = Logic.tileToPxY(ev.r);
           const col = ev.kind === "trim" ? theme.ok : ev.kind === "slw" ? theme.info : theme.accentAlt;
           HA.fx.cameraPunch(this, 1.02, 110, theme);
-          HA.fx.cameraFlash(this, col, 75, theme, 0.16);
-          HA.fx.spawnRing(this, px, py, col.int, 10, 72, 280, theme, 2.4);
+          HA.fx.cameraFlash(this, col, 75, theme);
+          HA.fx.spawnRing(this, px, py, col.int, { startR: 10, endR: 72, duration: 280, lineWidth: 2.4, depth: 9, theme });
           HA.ascii.emitSparks(this.sparkEmitter, {
             x: px,
             y: py,
@@ -1430,7 +1432,7 @@
           this.spawnWarpFlare(ev.entry, ev.entry.dir);
           const ex = Logic.tileToPxX(ev.entry.c);
           const ey = Logic.tileToPxY(ev.entry.r);
-          HA.fx.spawnRing(this, ex, ey, theme.accentAlt.int, 6, 30, 180, theme, 1.8);
+          HA.fx.spawnRing(this, ex, ey, theme.accentAlt.int, { startR: 6, endR: 30, duration: 180, lineWidth: 1.8, depth: 9, theme });
           HA.ascii.emitSparks(this.sparkEmitter, {
             x: ex,
             y: ey,
@@ -1449,12 +1451,12 @@
           this.persistBest();
           this.sectorFlashMs = 840;
           HA.fx.cameraPunch(this, 1.03, 180, theme);
-          HA.fx.cameraFlash(this, theme.ok, 140, theme, 0.24);
+          HA.fx.cameraFlash(this, theme.ok, 140, theme);
           const cx = C.PLAY_LEFT + C.PLAY_W * 0.5;
           const cy = C.PLAY_TOP + C.PLAY_H * 0.5;
-          HA.fx.spawnRing(this, cx, cy, theme.ok.int, 16, 120, 380, theme, 2.8);
+          HA.fx.spawnRing(this, cx, cy, theme.ok.int, { startR: 16, endR: 120, duration: 380, lineWidth: 2.8, depth: 9, theme });
           this.time.delayedCall(90, () => {
-            HA.fx.spawnRing(this, cx, cy, theme.accentAlt.int, 12, 86, 320, theme, 2.2);
+            HA.fx.spawnRing(this, cx, cy, theme.accentAlt.int, { startR: 12, endR: 86, duration: 320, lineWidth: 2.2, depth: 9, theme });
           });
           HA.ascii.emitSparks(this.sparkEmitter, {
             x: cx,
@@ -1471,8 +1473,8 @@
           const py = Logic.tileToPxY(ev.r);
           this.hitStopMs = 60;
           if (!theme.reducedMotion) this.cameras.main.shake(180, 0.007);
-          HA.fx.cameraFlash(this, theme.danger, 120, theme, 0.26);
-          HA.fx.spawnRing(this, px, py, theme.danger.int, 10, 76, 320, theme, 2.6);
+          HA.fx.cameraFlash(this, theme.danger, 120, theme);
+          HA.fx.spawnRing(this, px, py, theme.danger.int, { startR: 10, endR: 76, duration: 320, lineWidth: 2.6, depth: 9, theme });
           HA.ascii.emitSparks(this.sparkEmitter, {
             x: px,
             y: py,
@@ -1815,19 +1817,29 @@
           ? `${String(s.sectorPktsEaten).padStart(2, "0")}/${String(s.sectorQuota).padStart(2, "0")}`
           : `LEN ${String(s.snake.segments.length).padStart(3, "0")}`;
       const badge = Logic.modeBadge(s.config, s.sector);
-      const sig = `${s.phase}|${badge}|${s.score}|${s.effectiveTps.toFixed(1)}|${s.bestScore}|${rightText}`;
+      const muted = audio.isMuted();
+      const sig = `${s.phase}|${badge}|${s.score}|${s.effectiveTps.toFixed(1)}|${s.bestScore}|${rightText}|${muted}`;
       if (sig === this.hudSig) return;
       this.hudSig = sig;
 
-      shell.setPhase(s.phase);
-      shell.setStage(badge);
-      shell.setKpi("score", formatScore(s.score));
-      shell.setKpi("speed", s.effectiveTps.toFixed(1));
-      shell.setKpi("best", formatScore(s.bestScore));
-      shell.setLives(rightText);
+      shell.setHud({
+        phase: s.phase,
+        stage: badge,
+        values: {
+          score: formatScore(s.score),
+          speed: s.effectiveTps.toFixed(1),
+          best: formatScore(s.bestScore),
+        },
+        tones: {
+          speed: s.overclockActive ? "warn" : s.slwTimer > 0 ? "info" : "",
+        },
+        livesText: rightText,
+        livesLow: false,
+        muted,
+      });
 
-      if (s.phase === "title") shell.setFooterKeys(TITLE_KEYS);
-      else shell.setFooterKeys(s.config.mod === "hack" ? PLAY_KEYS_HACK : PLAY_KEYS_PURE);
+      if (s.phase === "title") shell.setKeys(TITLE_KEYS);
+      else shell.setKeys(s.config.mod === "hack" ? PLAY_KEYS_HACK : PLAY_KEYS_PURE);
     }
 
     syncOverlay(force = false) {
@@ -1842,111 +1854,88 @@
 
       if (s.phase === "title") {
         const cfg = s.config;
-        const modeOpts = [];
-        if (s.unlockedSector === 1) {
-          modeOpts.push({ id: "sectors", label: "SECTORS" });
-        } else {
-          for (let i = 1; i <= s.unlockedSector; i += 1) {
-            modeOpts.push({ id: `s${i}`, label: `S${formatSector(i)}` });
-          }
-        }
-        modeOpts.push({ id: "endless", label: "ENDLESS" });
         const activeModeId =
           cfg.mode === "endless" ? "endless" : s.unlockedSector === 1 ? "sectors" : `s${cfg.startSector}`;
+        const pickMode = (id) => {
+          this.titleRow = 0;
+          if (id === "endless") Logic.setConfig(s, { mode: "endless" });
+          else if (id === "sectors") Logic.setConfig(s, { mode: "sectors", startSector: 1 });
+          else Logic.setConfig(s, { mode: "sectors", startSector: Number(id.slice(1)) || 1 });
+          savePrefs(s.config);
+          Logic.setConfig(s, { bestScore: HA.storage.getBest(Logic.bestKey(s.config)) });
+          this.rebuildArenaVisuals();
+          this.syncEntities(this.time.now);
+          this.syncTelemetry();
+          this.syncHud();
+          this.syncOverlay(true);
+          audio.uiTick();
+        };
+
+        const modeOpts = [];
+        if (s.unlockedSector === 1) {
+          modeOpts.push({ label: "SECTORS", active: activeModeId === "sectors", onClick: () => pickMode("sectors") });
+        } else {
+          for (let i = 1; i <= s.unlockedSector; i += 1) {
+            const id = `s${i}`;
+            modeOpts.push({ label: `S${formatSector(i)}`, active: activeModeId === id, onClick: () => pickMode(id) });
+          }
+        }
+        modeOpts.push({ label: "ENDLESS", active: activeModeId === "endless", onClick: () => pickMode("endless") });
+
+        const pickOpt = (rowIdx, key, val, rebuild = false) => {
+          this.titleRow = rowIdx;
+          Logic.setConfig(s, { [key]: val });
+          savePrefs(s.config);
+          Logic.setConfig(s, { bestScore: HA.storage.getBest(Logic.bestKey(s.config)) });
+          if (rebuild) {
+            this.rebuildArenaVisuals();
+            this.syncEntities(this.time.now);
+          }
+          this.syncTelemetry();
+          this.syncHud();
+          this.syncOverlay(true);
+          audio.uiTick();
+        };
 
         const startLabel =
           cfg.mode === "sectors" ? `Start Sector ${formatSector(cfg.startSector)}` : "Start Endless";
 
         shell.showOverlay({
-          eyebrow: "HAYATO // ARCADE-07",
-          asciiTitle: TITLE_ASCII,
+          badge: "HAYATO // ARCADE-07",
+          asciiArt: TITLE_ASCII,
           subtitle: "Consume packets, chain flow, hold SPACE to overclock.",
-          rows: [
-            {
-              label: "MODE",
-              focused: this.titleRow === 0,
-              value: activeModeId,
-              options: modeOpts,
-              onSelect: (id) => {
-                this.titleRow = 0;
-                if (id === "endless") Logic.setConfig(s, { mode: "endless" });
-                else if (id === "sectors") Logic.setConfig(s, { mode: "sectors", startSector: 1 });
-                else Logic.setConfig(s, { mode: "sectors", startSector: Number(id.slice(1)) || 1 });
-                savePrefs(s.config);
-                Logic.setConfig(s, { bestScore: HA.storage.getBest(Logic.bestKey(s.config)) });
-                this.rebuildArenaVisuals();
-                this.syncEntities(this.time.now);
-                this.syncTelemetry();
-                this.syncHud();
-                this.syncOverlay(true);
-                audio.uiTick();
-              },
-            },
+          configRows: [
+            { label: "MODE", focused: this.titleRow === 0, options: modeOpts },
             {
               label: "WALLS",
               focused: this.titleRow === 1,
-              value: cfg.walls,
               options: [
-                { id: "solid", label: "SOLID" },
-                { id: "wrap", label: "WRAP" },
+                { label: "SOLID", active: cfg.walls === "solid", onClick: () => pickOpt(1, "walls", "solid", true) },
+                { label: "WRAP", active: cfg.walls === "wrap", onClick: () => pickOpt(1, "walls", "wrap", true) },
               ],
-              onSelect: (id) => {
-                this.titleRow = 1;
-                Logic.setConfig(s, { walls: id });
-                savePrefs(s.config);
-                Logic.setConfig(s, { bestScore: HA.storage.getBest(Logic.bestKey(s.config)) });
-                this.rebuildArenaVisuals();
-                this.syncEntities(this.time.now);
-                this.syncTelemetry();
-                this.syncHud();
-                this.syncOverlay(true);
-                audio.uiTick();
-              },
             },
             {
               label: "MODS",
               focused: this.titleRow === 2,
-              value: cfg.mod,
               options: [
-                { id: "hack", label: "HACK" },
-                { id: "pure", label: "PURE" },
+                { label: "HACK", active: cfg.mod === "hack", onClick: () => pickOpt(2, "mod", "hack", false) },
+                { label: "PURE", active: cfg.mod === "pure", onClick: () => pickOpt(2, "mod", "pure", false) },
               ],
-              onSelect: (id) => {
-                this.titleRow = 2;
-                Logic.setConfig(s, { mod: id });
-                savePrefs(s.config);
-                Logic.setConfig(s, { bestScore: HA.storage.getBest(Logic.bestKey(s.config)) });
-                this.syncTelemetry();
-                this.syncHud();
-                this.syncOverlay(true);
-                audio.uiTick();
-              },
             },
             {
               label: "CAP",
               focused: this.titleRow === 3,
-              value: cfg.cap,
               options: [
-                { id: "normal", label: "NORMAL" },
-                { id: "fast", label: "FAST" },
-                { id: "turbo", label: "TURBO" },
+                { label: "NORMAL", active: cfg.cap === "normal", onClick: () => pickOpt(3, "cap", "normal", false) },
+                { label: "FAST", active: cfg.cap === "fast", onClick: () => pickOpt(3, "cap", "fast", false) },
+                { label: "TURBO", active: cfg.cap === "turbo", onClick: () => pickOpt(3, "cap", "turbo", false) },
               ],
-              onSelect: (id) => {
-                this.titleRow = 3;
-                Logic.setConfig(s, { cap: id });
-                savePrefs(s.config);
-                Logic.setConfig(s, { bestScore: HA.storage.getBest(Logic.bestKey(s.config)) });
-                this.syncTelemetry();
-                this.syncHud();
-                this.syncOverlay(true);
-                audio.uiTick();
-              },
             },
           ],
           stats: [
-            { label: "BEST", value: formatScore(s.bestScore) },
-            { label: "UNLOCKED", value: `S${formatSector(s.unlockedSector)}` },
-            { label: "SPEED CAP", value: `${Logic.CAPS[cfg.cap].capTps.toFixed(1)} TPS` },
+            ["BEST", formatScore(s.bestScore), "ok"],
+            ["UNLOCKED", `S${formatSector(s.unlockedSector)}`, "accent"],
+            ["SPEED CAP", `${Logic.CAPS[cfg.cap].capTps.toFixed(1)} TPS`, ""],
           ],
           actions: [
             { key: "SPACE", label: startLabel, primary: true, onClick: () => this.startNewRun() },
@@ -1958,13 +1947,13 @@
 
       if (s.phase === "paused") {
         shell.showOverlay({
-          eyebrow: "BUS SUSPENDED",
+          badge: "BUS SUSPENDED",
           title: "PAUSED",
           subtitle: `${Logic.modeBadge(s.config, s.sector)} · ${s.sectorName}`,
           stats: [
-            { label: "SCORE", value: formatScore(s.score) },
-            { label: "LENGTH", value: String(s.snake.segments.length).padStart(3, "0") },
-            { label: "SPEED", value: `${s.effectiveTps.toFixed(1)} TPS` },
+            ["SCORE", formatScore(s.score), ""],
+            ["LENGTH", String(s.snake.segments.length).padStart(3, "0"), "ok"],
+            ["SPEED", `${s.effectiveTps.toFixed(1)} TPS`, "accent"],
           ],
           actions: [
             {
@@ -2000,13 +1989,13 @@
 
       if (s.phase === "sector_clear") {
         shell.showOverlay({
-          eyebrow: `SECTOR ${formatSector(s.sector)} BREACHED`,
+          badge: `SECTOR ${formatSector(s.sector)} BREACHED`,
           title: `${s.sectorName} CLEAR`,
           subtitle: `Checkpoint locked · Next: Sector ${formatSector(s.sector + 1)}`,
           stats: [
-            { label: "SECTOR BONUS", value: `+${s.sectorClearBonus}` },
-            { label: "MAX FLOW", value: `×${s.maxFlow}` },
-            { label: "SCORE", value: formatScore(s.score) },
+            ["SECTOR BONUS", `+${s.sectorClearBonus}`, "ok"],
+            ["MAX FLOW", `×${s.maxFlow}`, "warn"],
+            ["SCORE", formatScore(s.score), ""],
           ],
           actions: [
             {
@@ -2067,14 +2056,14 @@
         actions.push({ key: "ESC", label: "Library", onClick: () => HA.quitToLibrary(shell) });
 
         shell.showOverlay({
-          eyebrow: s.isNewBest ? "NEW HIGH SCORE!" : "BUS TERMINATED",
+          badge: s.isNewBest ? "NEW HIGH SCORE!" : "BUS TERMINATED",
           title: headline,
           subtitle: sub,
           stats: [
-            { label: "SCORE", value: formatScore(s.score) },
-            { label: "BEST", value: formatScore(s.bestScore) },
-            { label: "MAX LEN", value: String(s.maxLength).padStart(3, "0") },
-            { label: "MAX FLOW", value: `×${s.maxFlow}` },
+            ["SCORE", formatScore(s.score), ""],
+            ["BEST", formatScore(s.bestScore), s.isNewBest ? "ok" : ""],
+            ["MAX LEN", String(s.maxLength).padStart(3, "0"), "accent"],
+            ["MAX FLOW", `×${s.maxFlow}`, "warn"],
           ],
           actions,
         });
@@ -2088,7 +2077,7 @@
 
       if (j.mute) {
         audio.toggleMute();
-        shell.syncSoundButton();
+        shell.setHud({ muted: audio.isMuted() });
       }
 
       if (phase === "title") {
