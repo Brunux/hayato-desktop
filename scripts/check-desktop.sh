@@ -4486,6 +4486,17 @@ if have hayato-games; then
 	[ -z "$_games_missing" ] &&
 		ok "the game theme and the sample game are installed" ||
 		fail "the games data is incomplete:$_games_missing"
+	_dz_dir="/usr/share/hayato/games/web/dev-zero"
+	if [ ! -d "$_dz_dir" ] && [ -n "${DESKTOP_REPO:-}" ] &&
+		[ -d "$DESKTOP_REPO/rust/crates/hayato-games/data/web/dev-zero" ]; then
+		_dz_dir="$DESKTOP_REPO/rust/crates/hayato-games/data/web/dev-zero"
+	fi
+	if [ -r "$_dz_dir/game.toml" ] && [ -r "$_dz_dir/index.html" ] &&
+		[ -r "$_dz_dir/logic.js" ] && [ -r "$_dz_dir/game.js" ]; then
+		ok "/dev/zero cyberdeck raid assets are present ($_dz_dir)"
+	else
+		fail "/dev/zero game files are missing under $_dz_dir"
+	fi
 	if hayato menu games --rows >/dev/null 2>&1; then
 		ok "the TUI library answers --rows"
 	else

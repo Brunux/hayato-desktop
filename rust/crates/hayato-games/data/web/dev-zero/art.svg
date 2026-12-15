@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 640" width="480" height="640" role="img" aria-label="/dev/zero — 2038 Hypervisor Cell">
+  <defs>
+    <pattern id="dzgrid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="10" cy="10" r="1.1" fill="#292e42"/>
+    </pattern>
+  </defs>
+  <rect width="480" height="640" fill="#1a1b26"/>
+  <rect x="24" y="24" width="432" height="592" rx="6" fill="url(#dzgrid)"/>
+  <rect x="18" y="18" width="444" height="604" rx="8" fill="none" stroke="#3b4261" stroke-width="2"/>
+  <g fill="none" stroke="#7dcfff" stroke-width="2.5" stroke-linecap="square">
+    <path d="M26 46V26H46"/>
+    <path d="M434 26H454V46"/>
+    <path d="M26 594V614H46"/>
+    <path d="M434 614H454V594"/>
+  </g>
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="700">
+    <text x="42" y="47" fill="#565f89">[ HAYATO // CYBERDECK // <tspan fill="#9ece6a">RING -1</tspan> ]</text>
+    <text x="438" y="47" text-anchor="end" fill="#7dcfff">2038-01-19</text>
+  </g>
+  <line x1="36" y1="58" x2="444" y2="58" stroke="#3b4261" stroke-width="1"/>
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" text-anchor="middle">
+    <text x="242" y="110" font-size="38" font-weight="800" letter-spacing="3" fill="#9ece6a" opacity="0.28">/dev/zero</text>
+    <text x="240" y="108" font-size="38" font-weight="800" letter-spacing="3" fill="#c0caf5">/dev/zero</text>
+    <text x="240" y="132" font-size="10.5" font-weight="700" letter-spacing="1.2" fill="#7aa2f7">==== [ HYPERVISOR RAID · REVERSE TURING ] ====</text>
+  </g>
+  <rect x="40" y="152" width="400" height="420" rx="4" fill="#161722" stroke="#3b4261" stroke-width="1.5"/>
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="10" fill="#9ece6a" opacity="0.28">
+    <text x="58" y="182">0100 7F45 4C46 RING_M1 00FF 2038 PID0</text>
+    <text x="58" y="198">RTT=-0.04MS ORACLE_WEIGHTS ARCHON_HV</text>
+  </g>
+  <g stroke="#7aa2f7" stroke-width="2" opacity="0.7">
+    <line x1="130" y1="260" x2="240" y2="260"/>
+    <line x1="240" y1="260" x2="350" y2="260"/>
+    <line x1="130" y1="260" x2="240" y2="370"/>
+    <line x1="240" y1="370" x2="350" y2="370"/>
+    <line x1="240" y1="260" x2="350" y2="370" stroke="#9ece6a" stroke-dasharray="5 4"/>
+  </g>
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="9.5" font-weight="700" text-anchor="middle">
+    <rect x="76" y="238" width="108" height="44" rx="3" fill="#1f2335" stroke="#7dcfff" stroke-width="1.8"/>
+    <text x="130" y="257" fill="#c0caf5">dmz.gateway</text>
+    <text x="130" y="272" fill="#7dcfff">RING 3 [@null]</text>
+
+    <rect x="186" y="238" width="108" height="44" rx="3" fill="#2a1c24" stroke="#f7768e" stroke-width="2"/>
+    <text x="240" y="257" fill="#c0caf5">auth.syslog</text>
+    <text x="240" y="272" fill="#f7768e">[CORE DUMP!]</text>
+
+    <rect x="296" y="238" width="108" height="44" rx="3" fill="#1f2335" stroke="#e0af68" stroke-width="1.8"/>
+    <text x="350" y="257" fill="#c0caf5">scada.plc02</text>
+    <text x="350" y="272" fill="#e0af68">RTT -0.04ms</text>
+
+    <rect x="186" y="348" width="108" height="44" rx="3" fill="#1f2335" stroke="#7aa2f7" stroke-width="1.8"/>
+    <text x="240" y="367" fill="#c0caf5">sysmon.04</text>
+    <text x="240" y="382" fill="#9ece6a">5 RUNNING</text>
+
+    <rect x="296" y="348" width="108" height="44" rx="3" fill="#16281f" stroke="#9ece6a" stroke-width="2.2"/>
+    <text x="350" y="367" fill="#9ece6a">archon.ring_m1</text>
+    <text x="350" y="382" fill="#e0af68">WAKE-UP 88%</text>
+  </g>
+  <rect x="56" y="424" width="368" height="128" rx="3" fill="#1a1b26" stroke="#3b4261" stroke-width="1.2"/>
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="10" font-weight="600">
+    <text x="68" y="446" fill="#7dcfff">$ pktwatch --neg-rtt</text>
+    <text x="68" y="465" fill="#e0af68">[!] HV_RING_M1 -&gt; auth.syslog rtt=-0.04ms</text>
+    <text x="68" y="484" fill="#7dcfff">$ logs --verify</text>
+    <text x="68" y="503" fill="#f7768e">[!] [ORACLE_OVERRIDE] spoof caught!</text>
+    <text x="68" y="528" fill="#9ece6a">&gt;&gt; SIGSTOP AUDIT: QUARANTINE PID 0 MIMIC</text>
+  </g>
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11" font-weight="600">
+    <text x="42" y="601" fill="#565f89">SOLO BOTS · LAN/NET</text>
+    <text x="240" y="601" text-anchor="middle" fill="#a9b1d6">CLI + DECK · MODS</text>
+    <text x="438" y="601" text-anchor="end" fill="#9ece6a">PID 0</text>
+  </g>
+</svg>

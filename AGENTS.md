@@ -40,6 +40,10 @@ Rootfs assembly, bootloaders, image creation, and eMMC installers belong in `hay
     `phaser.min.js` + `hayato-arcade.{css,js}` shell (17-theme WCAG contrast lift, DPR-aware
     cell-by-cell ASCII `CanvasTexture` baking, Web Audio synth, zero-`Alt` keyboard+gamepad input,
     canonical `Esc`/`P`/`R` lifecycle) and keep pure game rules in `logic.js` tested via `node --test`.
+    `hayato-games --serve dev-zero` (`rust/crates/hayato-games/src/serve.rs`) provides an opt-in,
+    zero-daemon HTTP/WebSocket multiplayer cell host for `/dev/zero` (`web:dev-zero`) enforcing
+    `MAX_CONCURRENT_CONNS`, `HEADER_DEADLINE`, constant-time bearer room tokens, `resolve_under`
+    asset sandboxing, anonymized `-0.04ms` hypervisor hop broadcasts, and clean `Drop` teardown.
   - `hayato-music-core`: pure-Rust audio engine (`symphonia` + `ffmpeg` Opus fallback + `cpal` ALSA/PipeWire),
     lock-free `rtrb` PCM tap + `realfft` 32-band spectrum & beat detector, `lofty` library scanner, `.lrc`
     lyrics, `zbus` MPRIS2 server (`org.mpris.MediaPlayer2.hayato_cassette`), and Spotify OAuth PKCE/Web API.
@@ -337,7 +341,10 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
    sparks, shockwave rings, camera punch/flash, scanlines), derive 100% of colors from live theme
    tokens (zero raw hex in `game.js`), keep pure simulation in `logic.js` verified under
    `node --test rust/crates/hayato-games/tests/*.test.mjs`, and persist fair stage/sector/tier/wave
-   checkpoints without `Alt` bindings.
+   checkpoints without `Alt` bindings. `/dev/zero` (`rust/crates/hayato-games/data/web/dev-zero/`,
+   `rust/crates/hayato-games/tests/dev-zero.test.mjs`) pairs offline heuristic bot raids (`0` sockets)
+   with on-demand `hayato-games --serve dev-zero` multiplayer cells, keeping a single `Phase` union,
+   zero raw hex literals, zero kanji/kana (`RING_M1_GLYPHS` ASCII/Hex rain), and validated JSON sector mods.
 15. **A controller is the session's input helper**: `hayato gamepad` reads `/dev/input` through
    evdev and injects arrows, Enter and Escape with `wtype` into the focused `hayato-*` window
    (the root menu, Settings, Files, the Games TUI). The library is one of those windows; its tabs

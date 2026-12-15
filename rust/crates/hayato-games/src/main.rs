@@ -7,6 +7,7 @@
 
 mod app;
 mod scheme;
+mod serve;
 
 use std::process::ExitCode;
 
@@ -18,6 +19,8 @@ hayato-games — the GTK + WebKit host for one Hayato HTML game
 
 Usage:
   hayato-games --play <id>     run one game, then return to the TUI library
+  hayato-games --serve dev-zero [--bind ADDR:PORT] [--token HEX] [--sector MOD.json]
+                               run an on-demand multiplayer cell host (zero idle daemon)
   hayato-games --scan          print the library as JSON, no window
   hayato-games --ensure-layout create ~/Games (one folder per platform, bios/ and the README)
   hayato-games --version       print the desktop version
@@ -52,6 +55,7 @@ fn main() -> ExitCode {
         Some(argument) if argument.starts_with("--play=") => {
             app::run_play(argument.trim_start_matches("--play="))
         }
+        Some("--serve") => serve::run_cli(&args[1..]),
         Some("--scan") => scan(),
         Some("--ensure-layout") => ensure_layout(),
         Some("--version") | Some("-V") => {

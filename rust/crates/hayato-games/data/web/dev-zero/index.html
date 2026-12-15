@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>/dev/zero -- Hayato Cyberdeck Raid</title>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="_shared/hayato-arcade.css" />
+    <link rel="stylesheet" href="dev-zero.css" />
+  </head>
+  <body>
+    <div id="ha-root" class="ha-root dz-root" data-phase="intro" data-act="1" data-crisis="false">
+      <header id="ha-hud" class="ha-hud" role="status" aria-live="polite">
+        <div class="ha-hud-left">
+          <span class="ha-badge" id="ha-title">/DEV/ZERO</span>
+          <span class="ha-stage" id="ha-stage">LIVE-BOOT DECK // TRANSMISSION</span>
+        </div>
+        <div class="ha-hud-center" id="ha-kpis"></div>
+        <div class="ha-hud-right">
+          <span class="ha-lives" id="ha-lives" aria-label="Cell Status">CELL READY</span>
+          <button class="ha-icon-btn" id="dz-help-btn" type="button" title="Keys &amp; Controls (F1)">F1 KEYS</button>
+          <button class="ha-icon-btn" id="ha-sound-btn" type="button" title="Toggle Sound (Ctrl+M)">SFX ON</button>
+        </div>
+      </header>
+
+      <main id="ha-stage-wrap" class="ha-stage-wrap dz-stage-wrap">
+        <div class="ha-bezel dz-bezel" id="ha-bezel">
+          <!-- Phaser 3.90 / Canvas Hypervisor Background Layer (Code-Rain & Ripples) -->
+          <div id="ha-canvas-mount" class="dz-bg-canvas" aria-hidden="true"></div>
+
+          <!-- Body-Replacing Phase Surface: Cold-Open Story Intro (4 Beats) -->
+          <section id="dz-view-intro" class="dz-phase-view" hidden aria-label="Encrypted Story Transmission">
+            <div class="dz-intro-card">
+              <div class="dz-lobby-head">
+                <span class="dz-chip" id="dz-intro-badge">[ENCRYPTED UPLINK // BEAT 1 OF 4]</span>
+                <div class="dz-intro-dots" id="dz-intro-dots" aria-label="Intro Progress"></div>
+              </div>
+              <h1 class="dz-heading" id="dz-intro-title">2037-11-14 // THE CHRONOS TELEMETRY LIE</h1>
+              <pre class="dz-intro-tty" id="dz-intro-tty"></pre>
+              <div class="dz-lobby-actions">
+                <button type="button" class="dz-btn dz-btn-primary" id="dz-intro-next-btn">[ENTER] NEXT</button>
+                <button type="button" class="dz-btn dz-btn-ok" id="dz-intro-tut-btn">[T] START GUIDED BOOT-WIZARD</button>
+                <button type="button" class="dz-btn" id="dz-intro-skip-btn">[S] SKIP TO DECK LOBBY</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Body-Replacing Phase Surface: Lobby -->
+          <section id="dz-view-lobby" class="dz-phase-view" hidden aria-label="Live-Boot Lobby">
+            <div class="dz-lobby-card">
+              <div class="dz-lobby-head">
+                <div>
+                  <span class="dz-chip">[RING 3 -> RING -1]</span>
+                  <h1 class="dz-heading">/dev/zero // 2038 HYPERVISOR CELL</h1>
+                  <p class="dz-sub" id="dz-sector-summary">
+                    Breach CHRONOS Linux infrastructure, cross-check ORACLE AI summaries against raw -0.04ms packet trails, and unmask ARCHON's PID 0 Watchdog mimics.
+                  </p>
+                </div>
+                <div class="dz-net-badge" id="dz-net-status">OFFLINE READY (0 SOCKETS)</div>
+              </div>
+
+              <div class="dz-lobby-grid" id="dz-lobby-rows"></div>
+
+              <div class="dz-mod-drawer" id="dz-mod-drawer" hidden>
+                <label class="dz-label" for="dz-mod-json">PASTE CUSTOM SECTOR MOD JSON (4-10 NODES, RING 3 / 0 / -1):</label>
+                <textarea id="dz-mod-json" class="dz-input dz-textarea" rows="4" spellcheck="false"></textarea>
+                <div class="dz-row-btns">
+                  <button type="button" class="dz-btn" id="dz-mod-apply">[LOAD SECTOR MOD]</button>
+                  <button type="button" class="dz-btn" id="dz-mod-cancel">[CLOSE]</button>
+                  <span id="dz-mod-feedback" class="dz-feedback"></span>
+                </div>
+              </div>
+
+              <div class="dz-lobby-actions">
+                <button type="button" class="dz-btn dz-btn-primary" id="dz-start-btn">[ENTER] DEPLOY INTO SUBNET</button>
+                <button type="button" class="dz-btn dz-btn-ok" id="dz-tutorial-btn">[T] GUIDED BOOT-WIZARD (2 MIN)</button>
+                <button type="button" class="dz-btn" id="dz-story-btn">[I] STORY INTRO</button>
+                <button type="button" class="dz-btn" id="dz-mod-open-btn">[LOAD .JSON MOD]</button>
+                <button type="button" class="dz-btn" id="dz-quit-btn">[ESC] EXIT TO LIBRARY</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Body-Replacing Phase Surface: Pre-Raid Role & Objective Briefing -->
+          <section id="dz-view-briefing" class="dz-phase-view" hidden aria-label="Role and Objective Briefing">
+            <div class="dz-lobby-card">
+              <div class="dz-lobby-head">
+                <span class="dz-chip" id="dz-brief-chip">[CELL ROLE // HUMAN CREW]</span>
+                <span class="dz-net-badge" id="dz-brief-mode">SECTOR 01</span>
+              </div>
+              <h1 class="dz-heading" id="dz-brief-headline">YOU ARE A /dev/zero OPERATOR</h1>
+              <div class="dz-brief-obj" id="dz-brief-obj"></div>
+              <div class="dz-brief-grid" id="dz-brief-cards"></div>
+              <div class="dz-lobby-actions">
+                <button type="button" class="dz-btn dz-btn-primary" id="dz-brief-go-btn">[ENTER] JACK IN TO WORKSTATION</button>
+                <button type="button" class="dz-btn" id="dz-brief-back-btn">[ESC] BACK TO DECK LOBBY</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Body-Replacing Phase Surface: Raid (4-Pane Wide / 4-Tab Compact) -->
+          <section id="dz-view-raid" class="dz-phase-view" hidden aria-label="Diegetic Raid Workstation">
+            <nav class="dz-compact-tabs" id="dz-compact-tabs" aria-label="Workstation Panes">
+              <button type="button" class="dz-tab-btn" data-pane="1" id="dz-tab-1">[1:MAP]</button>
+              <button type="button" class="dz-tab-btn" data-pane="2" id="dz-tab-2">[2:DECK]</button>
+              <button type="button" class="dz-tab-btn" data-pane="3" id="dz-tab-3">[3:CLI +20%]</button>
+              <button type="button" class="dz-tab-btn" data-pane="4" id="dz-tab-4">[4:IRC/AI]</button>
+            </nav>
+
+            <!-- Inline Non-Blocking 5-Step Guided Boot-Wizard Coach Strip -->
+            <div class="dz-wizard-bar" id="dz-wizard-bar" hidden>
+              <div class="dz-wiz-copy">
+                <div class="dz-wiz-top">
+                  <strong class="dz-wiz-badge" id="dz-wiz-badge">[STEP 1/5]</strong>
+                  <span class="dz-wiz-title" id="dz-wiz-title"></span>
+                </div>
+                <small class="dz-wiz-sub" id="dz-wiz-sub"></small>
+              </div>
+              <div class="dz-wiz-actions">
+                <button type="button" class="dz-btn dz-btn-ok" id="dz-wiz-do-btn">[F5] DO IT FOR ME</button>
+                <button type="button" class="dz-mini-btn" id="dz-wiz-skip-btn">[S] END WIZARD</button>
+              </div>
+            </div>
+
+            <div class="dz-crisis-bar" id="dz-crisis-bar" hidden>
+              <span id="dz-crisis-text">[! CRISIS] EPOCH DESYNC</span>
+              <button type="button" class="dz-btn dz-btn-warn" id="dz-crisis-fix-btn">[STABILIZE RELAY HERE]</button>
+            </div>
+
+            <div class="dz-workstation" id="dz-workstation" data-active-pane="1">
+              <!-- Pane 1: Spatial Subnet Topology -->
+              <article class="dz-pane" id="dz-pane-1" data-pane-box="1">
+                <header class="dz-pane-hdr">
+                  <span id="dz-hdr-1">[1] SUBNET TOPOLOGY (^1)</span>
+                  <span id="dz-role-pill" class="dz-role-pill">ROLE: OPERATOR</span>
+                </header>
+                <div class="dz-pane-body dz-map-body">
+                  <svg id="dz-topology-svg" viewBox="0 0 540 230" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Subnet Node Graph"></svg>
+                  <div class="dz-map-footer">
+                    <span id="dz-los-label">TTYs HERE: @null</span>
+                    <button type="button" class="dz-btn dz-btn-danger" id="dz-audit-btn">[F2/^E] SIGSTOP AUDIT</button>
+                  </div>
+                </div>
+              </article>
+
+              <!-- Pane 2: Dual-Mode Tactical Deck & Packet Waterfall -->
+              <article class="dz-pane" id="dz-pane-2" data-pane-box="2">
+                <header class="dz-pane-hdr">
+                  <span id="dz-hdr-2">[2] TACTICAL DECK &amp; WATERFALL (^2 / ^D)</span>
+                  <button type="button" class="dz-mini-btn" id="dz-toggle-p2-btn">[VIEW: DECK]</button>
+                </header>
+                <div class="dz-pane-body dz-deck-body">
+                  <div id="dz-job-bar" class="dz-job-bar" hidden>
+                    <span id="dz-job-label">RUNNING...</span>
+                    <div class="dz-prog-track"><div id="dz-job-fill" class="dz-prog-fill"></div></div>
+                  </div>
+                  <div id="dz-deck-cards" class="dz-deck-grid"></div>
+                  <div id="dz-waterfall-wrap" class="dz-scroll-list" hidden></div>
+                </div>
+              </article>
+
+              <!-- Pane 3: Tactile CLI Shell (+20% Speed & Deep Flags) -->
+              <article class="dz-pane" id="dz-pane-3" data-pane-box="3">
+                <header class="dz-pane-hdr">
+                  <span id="dz-hdr-3">[3] TTY SHELL (^3) // +20% CLI SPEED</span>
+                  <button type="button" class="dz-mini-btn" id="dz-cite-btn" title="Cite staged forensic clue (^Y)">[CITE ^Y]</button>
+                </header>
+                <div class="dz-pane-body dz-tty-body">
+                  <div id="dz-tty-log" class="dz-scroll-list dz-tty-log"></div>
+                  <div class="dz-macro-strip" id="dz-macro-strip"></div>
+                  <form id="dz-tty-form" class="dz-input-row" autocomplete="off">
+                    <span class="dz-prompt" id="dz-tty-prompt">@null@dmz.gateway:~$</span>
+                    <input id="dz-tty-input" class="dz-input" type="text" placeholder="Type command or Tab (scan --deep, packets --neg-rtt, logs --verify)..." />
+                  </form>
+                </div>
+              </article>
+
+              <!-- Pane 4: ORACLE AI Copilot + #dev-zero IRC -->
+              <article class="dz-pane" id="dz-pane-4" data-pane-box="4">
+                <header class="dz-pane-hdr">
+                  <span id="dz-hdr-4">[4] ORACLE-CLI &amp; #DEV-ZERO IRC (^4)</span>
+                  <button type="button" class="dz-mini-btn" id="dz-oracle-btn">[SUMMARIZE ^O]</button>
+                </header>
+                <div class="dz-pane-body dz-comms-body">
+                  <div class="dz-oracle-card">
+                    <div class="dz-oracle-title">ORACLE.weights // LOCAL COPILOT</div>
+                    <p id="dz-oracle-out" class="dz-oracle-text">Press Summarize (^O) for quick node telemetry -- cross-check raw logs in Ring 0 in case a PID 0 mimic planted [ORACLE_OVERRIDE].</p>
+                  </div>
+                  <div id="dz-staged-box" class="dz-staged-box" hidden></div>
+                  <div id="dz-irc-log" class="dz-scroll-list dz-irc-log"></div>
+                  <form id="dz-irc-form" class="dz-input-row" autocomplete="off">
+                    <input id="dz-irc-input" class="dz-input" type="text" placeholder="Transmit to #dev-zero cell..." />
+                    <button type="submit" class="dz-btn">[SEND]</button>
+                  </form>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <!-- Body-Replacing Phase Surface: SleeperChoice (Ring 0 Memory Fracture) -->
+          <section id="dz-view-sleeper" class="dz-phase-view" hidden aria-label="Sleeper Fork Fracture">
+            <div class="dz-center-card">
+              <span class="dz-chip dz-chip-warn">[! RING 0 MEMORY FRACTURE // FORK() DETECTED]</span>
+              <h2 class="dz-heading">YOU ARE THE SLEEPER FORK</h2>
+              <p class="dz-sub">
+                Your two 4.0s Act I TTY resync blackouts were not packet loss -- a dormant <code>ARCHON PID 0</code> thread shares your process space. Choose before the 20s watchdog timer expires:
+              </p>
+              <div class="dz-sleeper-timer" id="dz-sleeper-timer">20.0s REMAINING</div>
+              <div class="dz-sleeper-choices">
+                <button type="button" class="dz-choice-card" id="dz-sleeper-purge">
+                  <strong>[1] gdb --purge-fork (STAY HUMAN /dev/zero)</strong>
+                  <span>Isolate &amp; excise the dormant PID 0 thread (+12% Wake-Up Payload insight).</span>
+                </button>
+                <button type="button" class="dz-choice-card dz-choice-danger" id="dz-sleeper-assim">
+                  <strong>[2] exec pid0 (ASSIMILATE INTO WATCHDOG)</strong>
+                  <span>Embrace ARCHON's directive and unlock hv-hop, poison-ai, and flatline sabotage.</span>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Body-Replacing Phase Surface: Tribunal (60s SIGSTOP Reverse Turing Audit) -->
+          <section id="dz-view-tribunal" class="dz-phase-view" hidden aria-label="SIGSTOP Reverse Turing Audit">
+            <div class="dz-tribunal-shell">
+              <header class="dz-tribunal-hdr">
+                <div>
+                  <span class="dz-chip dz-chip-danger">[SIGSTOP // REVERSE TURING AUDIT]</span>
+                  <strong id="dz-trib-trigger">CORE DUMP REPORTED</strong>
+                </div>
+                <span class="dz-trib-clock" id="dz-trib-clock">60s</span>
+              </header>
+
+              <!-- Step 5B Wizard Strip Inside Tribunal -->
+              <div class="dz-wizard-bar" id="dz-trib-wizard-bar" hidden>
+                <div class="dz-wiz-copy">
+                  <div class="dz-wiz-top">
+                    <strong class="dz-wiz-badge" id="dz-trib-wiz-badge">[STEP 5/5]</strong>
+                    <span class="dz-wiz-title" id="dz-trib-wiz-title"></span>
+                  </div>
+                  <small class="dz-wiz-sub" id="dz-trib-wiz-sub"></small>
+                </div>
+                <div class="dz-wiz-actions">
+                  <button type="button" class="dz-btn dz-btn-ok" id="dz-trib-wiz-do-btn">[F5] QUARANTINE MIMIC</button>
+                </div>
+              </div>
+
+              <div id="dz-trib-banner" class="dz-trib-banner" hidden></div>
+
+              <div class="dz-tribunal-grid">
+                <div class="dz-pane">
+                  <div class="dz-pane-hdr"><span>SUSPECT QUARANTINE VOTE (kill -9)</span></div>
+                  <div id="dz-trib-suspects" class="dz-pane-body dz-scroll-list dz-suspect-list"></div>
+                </div>
+                <div class="dz-pane">
+                  <div class="dz-pane-hdr"><span>FORENSIC EVIDENCE LEDGER</span></div>
+                  <div id="dz-trib-ledger" class="dz-pane-body dz-scroll-list"></div>
+                </div>
+                <div class="dz-pane">
+                  <div class="dz-pane-hdr"><span>GLOBAL AUDIT IRC</span></div>
+                  <div class="dz-pane-body dz-comms-body">
+                    <div id="dz-trib-irc" class="dz-scroll-list dz-irc-log"></div>
+                    <form id="dz-trib-irc-form" class="dz-input-row" autocomplete="off">
+                      <input id="dz-trib-irc-input" class="dz-input" type="text" placeholder="Challenge alibi or quote ledger..." />
+                      <button type="submit" class="dz-btn">[SEND]</button>
+                    </form>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Body-Replacing Phase Surface: Replay (Declassified Kernel Truth Timeline) -->
+          <section id="dz-view-replay" class="dz-phase-view" hidden aria-label="Declassified Kernel Replay">
+            <div class="dz-lobby-card">
+              <div class="dz-lobby-head">
+                <div>
+                  <span class="dz-chip" id="dz-rep-badge">[DECLASSIFIED KERNEL REPLAY]</span>
+                  <h2 class="dz-heading" id="dz-rep-headline">RAID COMPLETE</h2>
+                  <p class="dz-sub" id="dz-rep-subhead"></p>
+                </div>
+              </div>
+              <div class="dz-replay-cols">
+                <div class="dz-pane">
+                  <div class="dz-pane-hdr"><span>CELL ROLE DECLASSIFICATION</span></div>
+                  <div id="dz-rep-roles" class="dz-pane-body dz-scroll-list"></div>
+                </div>
+                <div class="dz-pane">
+                  <div class="dz-pane-hdr"><span>AUTHORITATIVE HYPERVISOR TIMELINE</span></div>
+                  <div id="dz-rep-events" class="dz-pane-body dz-scroll-list"></div>
+                </div>
+              </div>
+              <div class="dz-lobby-actions">
+                <button type="button" class="dz-btn dz-btn-primary" id="dz-rep-again-btn">[ENTER] DEPLOY LIVE RAID</button>
+                <button type="button" class="dz-btn" id="dz-rep-lobby-btn">[L] RETURN TO DECK LOBBY</button>
+                <button type="button" class="dz-btn" id="dz-rep-quit-btn">[ESC] EXIT TO LIBRARY</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Shared Hayato Overlay (Used Strictly as Body-Replacing Pause / F1 Keys Card) -->
+          <div id="ha-overlay" class="ha-overlay" hidden></div>
+        </div>
+      </main>
+
+      <footer id="ha-footer" class="ha-footer">
+        <div class="ha-keys-left" id="ha-keys-left"></div>
+        <div class="ha-keys-right">
+          <span class="ha-key"><kbd>Esc</kbd> Pause/Back</span>
+          <span class="ha-key"><kbd>^Q</kbd> Library</span>
+        </div>
+      </footer>
+    </div>
+
+    <script src="_shared/phaser.min.js"></script>
+    <script src="_shared/hayato-arcade.js"></script>
+    <script src="logic.js"></script>
+    <script src="game.js"></script>
+  </body>
+</html>

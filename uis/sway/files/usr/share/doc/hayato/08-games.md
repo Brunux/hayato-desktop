@@ -9,7 +9,7 @@ and navigates the same in its window and fullscreen. It lists two kinds of game:
 - **Hayato games**: folders of HTML, CSS and JavaScript, played fullscreen in a
   **GTK + WebKitGTK** host. Ships built-in Cyberdeck ASCII Phaser 3 arcade games
   (**Breakout**, **Pong**, **Freeway**, **Asterix**, **Seaquest**, **Pac-Man**,
-  **Snake**, and **Frozen Bubble**).
+  **Snake**, **Frozen Bubble**, and **/dev/zero**).
 
 It is a **shelf**: a rail of platforms at the top, a card per game down the left
 (the cartridge, the title, the core and the size, the path) and a **hero** on the
@@ -393,6 +393,34 @@ and subtle scanlines) served from `hayato-game://<id>/_shared/`
   swipe) to steer, hold **`Space`** to Overclock, **`P`** to pause, **`R`** to
   restart, **`N`** for a new run on Game Over, **`T`** for setup, **`M`** to
   mute, and **`Esc`** to pause / return.
+- **/dev/zero // 2038 Hypervisor Cell** (`web:dev-zero`): 3-Act simulated Linux
+  hacking and Reverse-Turing social deduction raid (`Ring 3` DMZ → `Ring 0`
+  Kernel Vaults → `Ring -1` ASCII/Hex Hypervisor code-rain) playable offline
+  against heuristic crew and **`PID 0` Watchdog Mimic** bots (`0` sockets
+  opened) or online/LAN across 2–10 handles. First launch opens a 4-beat
+  **Cold-Open Story Transmission**, pre-raid **Role & Objective Briefing**
+  cards, and an interactive **5-Step Guided Boot-Wizard** (`F5`/`Ctrl+H`
+  auto-step assist). Features a dual-density 4-pane
+  cyberdeck (**Topology Map**, **Visual Deck & Packet Waterfall**, **Tactile
+  CLI** with `+20%` execution speed and `Tab` autocomplete, and **`ORACLE-CLI`
+  AI Copilot + `#dev-zero` IRC**), three roles (**Operator**, **`PID 0`
+  Watchdog**, and 8-handle **`Sleeper Fork`** `gdb --purge-fork` vs `exec pid0`
+  fracture), adversarial **`[ORACLE_OVERRIDE]`** log-spoofing vs raw CLI
+  verification (`packets --neg-rtt` catching `-0.04ms` air-gap hops,
+  `logs --verify`, `autopsy`), 30-second dual-node grid crises, 60-second
+  **`SIGSTOP` Tribunal** quarantine votes, Declassified Hypervisor Truth
+  Replays, and custom `.json` Sector Mod loading. To host an on-demand
+  multiplayer cell (zero idle daemon, constant-time bearer room token, browser
+  join URL, and optional `--sector MOD.json` auto-sync), run
+  `hayato-games --serve dev-zero [--bind ADDR:PORT] [--token HEX] [--sector MOD.json]`.
+  Controls: **`T`** for the 5-Step Guided Boot-Wizard, **`I`** for Story Intro,
+  **`F5`/`Ctrl+H`** to auto-run the active wizard step, **`Ctrl+1..4`** (or Pad
+  **`L1`/`R1`**) to switch panes, **`Tab`** for CLI autocomplete,
+  **`Ctrl+D`/`F3`** to toggle Deck/Waterfall, **`Ctrl+O`/`F4`** for `ORACLE`
+  summary, **`Ctrl+Y`** (or Pad **Square**) to cite forensic clues,
+  **`F2`/`Ctrl+E`** (or Pad **Triangle**) for `SIGSTOP` Audit, **`F1`/`?`** for
+  keys, **`Ctrl+M`** to mute, **`Esc`** to unwind / pause, and **`Ctrl+Q`** to
+  return to the library.
 
 ## How the pieces fit
 
