@@ -430,7 +430,7 @@ fn a_propose_tool_opens_the_gated_window_and_nothing_else() {
             .opened()
             .iter()
             .any(|l| l.starts_with("foot ")
-                && l.contains("[--app-id=hayato-pick]")
+                && l.contains("[--app-id=hayato-studio]")
                 && l.ends_with("[menu] [--power] [reboot]"))),
         "power_propose opens the framework's Power confirm: {:?}",
         desk.opened()

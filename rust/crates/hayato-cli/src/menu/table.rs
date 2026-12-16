@@ -181,12 +181,13 @@ const fn item(
 
 use Group::{Ai, Capture, Play, Session, System, Utilities, Work};
 
-/// The curated 17-row `Alt+Space` root menu (R21).
+/// The curated 19-row `Alt+Space` root menu (R21).
 ///
-/// Fits 80×24 normal density without scrolling (all 17 fixed rows fit in the
-/// compact gutter layout; wider grids also show section headings and up to 5
-/// adaptive Recent/tip rows). Every other tool lives in [`PALETTE_EXTRA`]
-/// (`All tools`) and is searchable from `Alt+Space` via R20.
+/// The default `1140×740` window and 152×45 show every row with section
+/// headings; at 80×24 normal density the compact gutter layout holds 17 rows and
+/// the list scrolls for the last two. Wider grids also show up to 5 adaptive
+/// Recent/tip rows. Every other tool lives in [`PALETTE_EXTRA`] (`All tools`)
+/// and is searchable from `Alt+Space` via R20.
 pub const ROOT: &[MenuItem] = &[
     // ── Work ───────────────────────────────────────────────────────────────
     item(
@@ -234,6 +235,17 @@ pub const ROOT: &[MenuItem] = &[
         Glyph::File,
         Work,
         session("hayato-notes"),
+    ),
+    item(
+        "remind",
+        tools::name(ToolId::Reminders),
+        "write it now, be told later",
+        Glyph::Clock,
+        Work,
+        Action::Run {
+            program: Program::System("hayato"),
+            args: &[Arg::Lit("menu"), Arg::Lit("remind")],
+        },
     ),
     // ── Capture & Share ────────────────────────────────────────────────────
     item(
@@ -308,6 +320,14 @@ pub const ROOT: &[MenuItem] = &[
         Glyph::Lightbulb,
         Ai,
         Action::Ask,
+    ),
+    item(
+        "dictate",
+        tools::name(ToolId::Dictation),
+        "speak, and it is typed",
+        Glyph::Mic,
+        Ai,
+        session("dictate"),
     ),
     // ── System ─────────────────────────────────────────────────────────────
     item(
@@ -411,7 +431,7 @@ pub const POWER: &[MenuItem] = &[
     ),
 ];
 
-/// Every tool outside the 17-row curated root, exposed in `All tools`
+/// Every tool outside the 19-row curated root, exposed in `All tools`
 /// (`hayato menu all` / `menu palette`) and searchable from `Alt+Space` (R20/R21).
 pub const PALETTE_EXTRA: &[MenuItem] = &[
     item(
@@ -549,17 +569,6 @@ pub const PALETTE_EXTRA: &[MenuItem] = &[
         },
     ),
     item(
-        "remind",
-        tools::name(ToolId::Reminders),
-        "write it now, be told later",
-        Glyph::Clock,
-        Utilities,
-        Action::Run {
-            program: Program::System("hayato"),
-            args: &[Arg::Lit("menu"), Arg::Lit("remind")],
-        },
-    ),
-    item(
         "password",
         tools::name(ToolId::Password),
         "32 random characters \u{2192} clipboard",
@@ -577,14 +586,6 @@ pub const PALETTE_EXTRA: &[MenuItem] = &[
             program: Program::Session("hayato-agents"),
             args: &[Arg::Lit("--default")],
         },
-    ),
-    item(
-        "dictate",
-        tools::name(ToolId::Dictation),
-        "speak, and it is typed",
-        Glyph::Mic,
-        Ai,
-        session("dictate"),
     ),
     item(
         "model",
