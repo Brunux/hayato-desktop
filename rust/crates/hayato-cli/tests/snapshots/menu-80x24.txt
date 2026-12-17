@@ -1,4 +1,4 @@
-Hayato · Menu                                                          19 tools
+Hayato · Menu                                                          20 tools
 ────────────────────────────────────────────────────────────────────────────────
 ╭ Commands ────────────────────────────────────────────────────────────────────╮
 │  Type a tool, a setting, an app or a question                               │
@@ -14,11 +14,11 @@ Hayato · Menu                                                          19 tools
 │              Clipboard  paste history                                     █ │
 │  play        Music  Cassette: library and Spotify                         █ │
 │              Games  retro and HTML games                                  █ │
+│              Steam  download games to ~/Downloads/steam                   █ │
 │  ai          Agents  Claude Code, Codex, local model                      █ │
 │              Ask  one question, answered here                             █ │
-│              Dictation  speak, and it is typed                            █ │
-│  system      Settings  network, sound, look, input…                       █ │
+│              Dictation  speak, and it is typed                            │ │
+│  system      Settings  network, sound, look, input…                       │ │
 │              Software  apps, updates, packages                            │ │
-│              Help  manual, keys, tour, about                              │ │
 ╰──────────────────────────────────────────────────────────────────────────────╯
  [Enter]  open   [type]  filter   [↑↓]  move   [Esc]  close

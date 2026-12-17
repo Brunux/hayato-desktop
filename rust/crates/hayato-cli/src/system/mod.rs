@@ -150,6 +150,7 @@ pub mod share;
 pub mod share_hub;
 pub mod software;
 pub mod ssh;
+pub mod steam;
 pub mod step;
 pub mod studio;
 pub mod swap;

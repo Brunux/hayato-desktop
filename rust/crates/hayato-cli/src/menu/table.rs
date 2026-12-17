@@ -181,7 +181,7 @@ const fn item(
 
 use Group::{Ai, Capture, Play, Session, System, Utilities, Work};
 
-/// The curated 19-row `Alt+Space` root menu (R21).
+/// The curated 20-row `Alt+Space` root menu (R21).
 ///
 /// The default `1140×740` window and 152×45 show every row with section
 /// headings; at 80×24 normal density the compact gutter layout holds 17 rows and
@@ -302,6 +302,17 @@ pub const ROOT: &[MenuItem] = &[
         Action::Run {
             program: Program::Hayato,
             args: &[Arg::Lit("menu"), Arg::Lit("games")],
+        },
+    ),
+    item(
+        "steam",
+        tools::name(ToolId::Steam),
+        "download games to ~/Downloads/steam",
+        Glyph::Download,
+        Play,
+        Action::Run {
+            program: Program::Hayato,
+            args: &[Arg::Lit("menu"), Arg::Lit("steam")],
         },
     ),
     // ── AI ─────────────────────────────────────────────────────────────────
@@ -431,7 +442,7 @@ pub const POWER: &[MenuItem] = &[
     ),
 ];
 
-/// Every tool outside the 19-row curated root, exposed in `All tools`
+/// Every tool outside the 20-row curated root, exposed in `All tools`
 /// (`hayato menu all` / `menu palette`) and searchable from `Alt+Space` (R20/R21).
 pub const PALETTE_EXTRA: &[MenuItem] = &[
     item(

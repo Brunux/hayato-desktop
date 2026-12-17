@@ -50,12 +50,12 @@ window.
 
 ## The root menu, the palette and Ask
 
-**The root menu (`Alt+Space`)** is a curated 19-row window arranged into six
-groups (*Work* — including both **Files** and **Filer**, and **Reminders** — *Capture & Share*, *Play*,
-*AI* — including **Dictation** — *System*, *Session*) plus a trailing **All tools ›** row and an
+**The root menu (`Alt+Space`)** is a curated 20-row window arranged into six
+groups (*Work* — including both **Files** and **Filer**, and **Reminders** — *Capture & Share*, *Play* —
+including **Games** and **Steam** — *AI* — including **Dictation** — *System*, *Session*) plus a trailing **All tools ›** row and an
 adaptive **Recent** slot at the top. The root menu opens at `1140×740` and `152×45` shows all
-nineteen rows with section headings; at 80×24 normal density group names move into a muted left
-gutter (`work`, `capture`, `play`, `ai`, `system`, `session`), the list scrolls two rows, and
+twenty rows with section headings; at 80×24 normal density group names move into a muted left
+gutter (`work`, `capture`, `play`, `ai`, `system`, `session`), the list scrolls three rows, and
 that grid has no room left for the Recent slot. On wider grids each
 group draws its full section heading (`Row::heading`) alongside the adaptive **Recent** slot. The **Recent** slot shows
 `Install Hayato` on live media, `Stop recording` while a Studio recording is
@@ -686,3 +686,5 @@ The final 10 interactive surfaces have migrated from shell scripts into native `
 * **Contextual File Actions (`hayato menu file-actions <path>`)**: replaces the old file-actions menu. Offers contextual actions for browser selections: disk usage calculation (`du -sh`), archive packaging (`tar`), archive extraction, disk image loop mounting (`udisksctl loop-setup`), and ffmpeg media conversion.
 * **Translate (`hayato menu translate`)**: replaces `translate`. Translates primary mouse selection or clipboard into the configured target language using Google / MyMemory fallback. Headless `--languages` and `--target-name` queries output language facts.
 * **Dictate (`hayato menu dictate`)**: replaces `dictate`. Instant speech-to-text dictation toggle using `parecord`, `ffmpeg`, `whisper-cli`, and `wtype`.
+
+Beyond those ports, **Steam Downloader (`hayato menu steam`)** looks up a Steam app ID or store link through PICS, picks Linux/Windows/macOS depots, signs in with a QR code (or uses Steam anonymously for free apps), and downloads the depots into `~/Downloads/steam/<app-id>` via `steamroom` (see `08-games.md`).

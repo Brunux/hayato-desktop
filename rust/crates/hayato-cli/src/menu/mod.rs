@@ -421,6 +421,7 @@ pub fn desktop_search_item(entry: &crate::system::apps::DesktopEntry) -> Option<
             "menu settings" => "settings".to_string(),
             "menu agents" => "agents".to_string(),
             "menu games" => "games".to_string(),
+            "menu steam" => "steam".to_string(),
             "menu notes" => "notes".to_string(),
             "menu clip" => "clip".to_string(),
             "menu notify" => "notify".to_string(),
@@ -747,8 +748,8 @@ mod tests {
         let root_keys: Vec<&str> = table::ROOT.iter().map(|i| i.key).collect();
         assert_eq!(
             root_keys.len(),
-            19,
-            "curated root must stay <= 19 fixed rows (R21)"
+            20,
+            "curated root must stay <= 20 fixed rows (R21)"
         );
         assert!(root_keys.contains(&"terminal"));
         assert!(root_keys.contains(&"browser"));
@@ -759,6 +760,7 @@ mod tests {
         assert!(root_keys.contains(&"share"));
         assert!(root_keys.contains(&"dictate"));
         assert!(root_keys.contains(&"cassette"));
+        assert!(root_keys.contains(&"steam"));
         assert!(root_keys.contains(&"all"));
         assert!(!root_keys.contains(&"drop"));
         assert!(!root_keys.contains(&"camera"));

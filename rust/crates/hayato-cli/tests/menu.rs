@@ -805,11 +805,12 @@ fn rows_lists_the_table_without_a_window() {
         .lines()
         .map(|l| l.split('\t').next().unwrap())
         .collect();
-    assert_eq!(keys.len(), 19);
+    assert_eq!(keys.len(), 20);
     assert_eq!(keys.first(), Some(&"terminal"));
     assert!(keys.contains(&"files-window"));
     assert!(keys.contains(&"remind"));
     assert!(keys.contains(&"dictate"));
+    assert!(keys.contains(&"steam"));
     assert!(keys.contains(&"ask"));
     assert!(keys.contains(&"power"));
     assert_eq!(keys.last(), Some(&"all"));
@@ -1051,9 +1052,9 @@ fn curated_root_fits_80x24_without_scroll_and_recent_never_duplicates_root() {
 
     let home = Home::new("r21-curated");
 
-    // 1. Cold start at 80x24 normal: the curated root is two rows taller than
+    // 1. Cold start at 80x24 normal: the curated root is three rows taller than
     //    this grid can show, so it scrolls; the wide grid (152x45) shows all
-    //    nineteen rows plus the cold-start tip line above Work.
+    //    twenty rows plus the cold-start tip line above Work.
     let mut screen = MenuScreen::new(setup(&home, Surface::Root, None));
     let compact = render(&mut screen, 80, 24);
     assert!(compact.contains("Terminal"), "{compact}");
@@ -1062,7 +1063,7 @@ fn curated_root_fits_80x24_without_scroll_and_recent_never_duplicates_root() {
     assert!(compact.contains("Dictation"), "{compact}");
     assert!(
         !compact.contains("All tools ›"),
-        "nineteen rows cannot all fit 80x24:\n{compact}"
+        "twenty rows cannot all fit 80x24:\n{compact}"
     );
     assert!(
         compact.contains('█'),
@@ -1075,7 +1076,7 @@ fn curated_root_fits_80x24_without_scroll_and_recent_never_duplicates_root() {
     let scrolled = render(&mut screen, 80, 24);
     assert!(
         scrolled.contains("All tools ›"),
-        "End must reach the nineteenth row at 80x24:\n{scrolled}"
+        "End must reach the twentieth row at 80x24:\n{scrolled}"
     );
     let cold_wide = render(&mut screen, 152, 45);
     assert!(cold_wide.contains("Tip: type anything"), "{cold_wide}");

@@ -38,6 +38,13 @@ dirs = "5.0"
 evdev = "0.13"
 openssl = "0.10"
 tungstenite = { version = "0.28", features = ["native-tls"] }
+# Steam downloader (`hayato menu steam`): QR sign-in, PICS metadata, depot
+# manifests and CDN downloads in pure Rust (MIT OR Apache-2.0). The screen
+# runs one current-thread Tokio runtime per worker thread; Tokio already
+# reaches the tree through hayato-music-core.
+steamroom = "0.3.0"
+steamroom-client = "0.3.0"
+tokio = { version = "1", features = ["rt", "time", "sync", "macros", "net"] }
 
 [dev-dependencies]
 tempfile = "3.10"

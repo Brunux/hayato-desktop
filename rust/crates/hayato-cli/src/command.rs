@@ -99,7 +99,7 @@ pub fn initial_size(resolved: &Resolved) -> Option<(u16, u16)> {
 fn initial_size_with(resolved: &Resolved, live_studio: bool) -> Option<(u16, u16)> {
     // `menu --power` is the session-end confirm, not the root list: its card is
     // one short question, so it keeps the Pick window even though the plain
-    // menu now opens at Studio size for the curated 19 rows.
+    // menu now opens at Studio size for the curated 20 rows.
     if resolved.spec.path == "menu" && resolved.args.iter().any(|a| a == "--power") {
         return Shape::Pick.size();
     }
@@ -404,6 +404,15 @@ pub const COMMANDS: &[CommandSpec] = &[
         // games. `hayato-games` is only the GTK + WebKit host for one web game.
         path: "menu games",
         summary: "the game library: retro ROMs and Hayato HTML games",
+        shape: Shape::Studio,
+        symlinks: &[],
+        installed: &[],
+    },
+    CommandSpec {
+        // The Steam downloader: resolve depots with PICS via steamroom, sign in
+        // with a QR code, and save games into ~/Downloads/steam/<app-id>.
+        path: "menu steam",
+        summary: "download Steam games (Linux, Windows, macOS depots) into ~/Downloads/steam",
         shape: Shape::Studio,
         symlinks: &[],
         installed: &[],
@@ -1044,7 +1053,7 @@ mod tests {
 
     #[test]
     fn the_root_menu_is_a_studio_window_and_the_power_confirm_is_not() {
-        // The curated 19 rows need the Studio height; the Power confirm is one
+        // The curated 20 rows need the Studio height; the Power confirm is one
         // short card and keeps the Pick window it has always had.
         let root = resolve("hayato", &args(&["menu"])).unwrap();
         assert_eq!(initial_size(&root), Shape::Studio.size());

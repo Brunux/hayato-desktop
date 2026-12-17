@@ -401,12 +401,12 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
 18. **One header grammar and no duplicate titles**: the header is `<product> · <surface>` on the
    left, the status on the right, and the card title is the context (the question, or what the
    card holds) - never the surface's own name. A picker whose question repeats its name draws no
-   card title. The curated root menu stays **≤ 19 fixed rows** (including both `Files` and `Filer`
-   plus `Reminders` in `Work`, `Dictation` in `AI`, with `All tools ›` as the 19th row; any other
+   card title. The curated root menu stays **≤ 20 fixed rows** (including both `Files` and `Filer`
+   plus `Reminders` in `Work`, `Games` and `Steam` in `Play`, `Dictation` in `AI`, with `All tools ›` as the 20th row; any other
    new tool goes to `All tools` / `PALETTE_EXTRA`, not `ROOT`). When rows plus headings fit
    (152×45), the menu draws `Row::heading` lines; when they do not (80×24), group names move into a
-   muted left gutter (`Row::gutter`) on each group's first row and the list scrolls by the two rows
-   that grid cannot hold (19 rows need 26 lines with the header, filter and card borders). The root
+   muted left gutter (`Row::gutter`) on each group's first row and the list scrolls by the three rows
+   that grid cannot hold (20 rows need 27 lines with the header, filter and card borders). The root
    menu opens at Studio `1140×740`, and adaptive `Recent`/tip slots appear whenever vertical room
    allows beyond the fixed rows. A tool with a curated row carries its live state there -
    `Dictation` becomes `Stop dictation` while recording - instead of adding a second adaptive row.
@@ -738,6 +738,15 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
     (`C-011`, `10-files.md`). `desktop/rust/rust-toolchain.toml` pins the
     `stable` channel with `rustfmt` and `clippy`, and `desktop/rust/Cargo.toml`
     declares `rust-version = "1.85"`.
+47. **Steam downloads are a Studio TUI over `steamroom`, never `steamcmd`**:
+    `hayato menu steam` (`system/steam/`) resolves PICS metadata, filters depots by
+    platform/language/public manifest, signs in with a QR challenge (or anonymously), and
+    downloads verified files into `~/Downloads/steam/<app-id>` with a
+    `.hayato-steam.json` marker for the library pane. Workers run on their own thread
+    and report over a channel; only the refresh token and account name are stored, at
+    `~/.local/state/hayato/steam.json` with mode `0600` (never a password). Pure-data
+    parsing and depot selection live in `system/steam/parse.rs` so tests and the manual
+    cannot drift; `08-games.md` is the long reference.
 
 ## Developer Profile Export
 - `hayato-profile export --include-home` streams the whole home through tar. The single

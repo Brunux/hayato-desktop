@@ -752,6 +752,7 @@ fn execute(
             }
         }
         "menu games" => system::games::menu_with_args(&resolved.args, terminal, design),
+        "menu steam" => system::steam::menu(terminal, design),
         "menu controller" => system::pad::menu(terminal, design),
         "menu media" => system::media::menu(terminal, design),
         "menu notify" => system::notify::menu(terminal, design),

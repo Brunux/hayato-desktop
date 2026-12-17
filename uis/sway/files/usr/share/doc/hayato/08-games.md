@@ -99,6 +99,48 @@ The Games library does **not** use the browser's Gamepad API; the HTML game
 does. RetroArch reads the pad through udev and its own autoconfig, so a pad
 never moves two things at once.
 
+## Steam downloader
+
+**Steam** in the root menu's *Play* group (`hayato menu steam`, also the
+**Steam** launcher entry) opens a separate Studio screen that downloads Steam
+games into `~/Downloads/steam/<app-id>`. It uses pure-Rust `steamroom` for PICS
+metadata and CDN manifests, so no `steamcmd` or .NET runtime is needed and it
+runs on arm64. The screen never plays a game; it fetches the depots a person
+asks for.
+
+**Compose** has a single field that takes a bare app ID (`480`) or a store link
+(`https://store.steampowered.com/app/480/...`), a platform switch for **Linux**,
+**Windows** or **macOS** (Tab / Shift+Tab), and the library of folders already
+under `~/Downloads/steam`. Enter looks up the app on Steam; `Ctrl+R` rescans the
+library; `Ctrl+O` opens the selected game folder in Files; `Ctrl+L` starts QR
+sign-in; Esc clears the field, then closes the window. Up/Down moves through the
+library list.
+
+**Sign-in** is a Steam QR code (the preferred way): `Ctrl+L` fetches a challenge
+link from Steam, draws it as a QR code for the Steam mobile app, and waits for
+approval. `Ctrl+Y` copies the sign-in link to the clipboard if the phone camera
+cannot reach the screen or `qrencode` is missing (the link is then shown as
+text). Once approved, only the account name and the refresh token are saved,
+atomically with mode `0600`, in `~/.local/state/hayato/steam.json`; the password
+is never stored. Free apps work anonymously with no sign-in. If a saved token
+stops working, the next lookup reports the failure and points at `Ctrl+L`
+instead of silently falling back to anonymous access.
+
+**Confirm** lists the depots selected for the chosen platform: real depots of
+the app with a public manifest, matching `oslist` (or empty, meaning all
+platforms) and English (or no language). Shared depots (`sharedinstall` /
+`depotfromapp`) and other languages are skipped. Enter starts the download;
+Tab changes the platform and looks the app up again; Esc goes back.
+
+**Downloading** shows the byte progress bar, depot and file counters, the
+current file and the destination. Files are written into
+`~/Downloads/steam/<app-id>` with verification enabled, so an interrupted
+download resumes and skips files that already match the manifest. Esc (or
+`Ctrl+N`) cancels and leaves a partial install; a `.hayato-steam.json` marker in
+the folder records the app name, platform, status (`downloading`, `partial`,
+`complete`) and depot manifests, which is what the library pane reads to label
+entries **ready**, **partial** or **files on disk**.
+
 ## Options
 
 **`Ctrl+O`** (`F21` on pad) opens four settings and one action — the rest are keys, not

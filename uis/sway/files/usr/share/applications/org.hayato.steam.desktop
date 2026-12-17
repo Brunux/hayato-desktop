@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Steam
+GenericName=Steam downloader
+Comment=Download Steam games into ~/Downloads/steam, with QR sign-in and Linux/Windows/macOS depots
+Exec=hayato menu steam
+Icon=folder-download
+Terminal=false
+Categories=Game;Network;FileTransfer;
+Keywords=steam;games;downloader;download;depot;valve;pc;

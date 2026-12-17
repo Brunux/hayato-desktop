@@ -312,7 +312,7 @@ impl MenuScreen {
     /// Build the curated root list for `capacity` visible row lines:
     /// - Wide (`rows + headings <= capacity`): section heading lines + up to 5 Recent slots.
     /// - Compact (`rows + headings > capacity`, e.g. 80×24): muted left gutter labels on each
-    ///   group's first row; the 19 curated rows overflow by two and scroll.
+    ///   group's first row; the 20 curated rows overflow by three and scroll.
     fn rebuild_root(&mut self, capacity: usize) {
         let fixed_count = self.entries.len();
         let recent_cap = capacity.saturating_sub(fixed_count).min(5);

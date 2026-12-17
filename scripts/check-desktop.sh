@@ -3929,7 +3929,7 @@ if have hayato; then
 		for _menu_key in terminal files files-window grep places capture camera download \
 			settings learn keys calc emoji clip password ssh agent agents dictate model wifi qr \
 			dns bt audio media notify vnc tz clean swap install kill pkg dev colour about \
-			remind lock screensaver suspend hibernate power; do
+			remind steam lock screensaver suspend hibernate power; do
 			grep -q "^$_menu_key	" <<<"$ALL_MENU_ROWS" || _menu_lost="$_menu_lost $_menu_key"
 		done
 		if [ -z "$_menu_lost" ]; then
@@ -3941,6 +3941,11 @@ if have hayato; then
 			ok "the root menu has the Ask row (ai group)"
 		else
 			fail "the root menu has no Ask row: a question to the agent needs a terminal again"
+		fi
+		if menu_runs menu:steam; then
+			ok "the root menu has the Steam row (play group)"
+		else
+			fail "the root menu has no Steam row: the downloader needs a command line again"
 		fi
 	fi
 	if [ "$(readlink -f "$HOME/.config/bin/bar-menu" 2>/dev/null)" = "/usr/bin/hayato" ]; then
@@ -4002,6 +4007,9 @@ if have hayato; then
 			fail "hayato --help does not list \`$_fw_port\`: the surface is gone (spec 017)"
 	done
 	ok "every surface spec 017 ports is a command (menu net…dictate)"
+	grep -qE '^  menu steam ' <<<"$_fw_help" &&
+		ok "hayato --help lists menu steam" ||
+		fail "hayato --help does not list \`menu steam\`: the Steam downloader is gone"
 
 	if hayato menu net --status 2>/dev/null | grep -q '"class":'; then
 		ok "hayato menu net --status returns valid JSON for waybar (spec 017)"
