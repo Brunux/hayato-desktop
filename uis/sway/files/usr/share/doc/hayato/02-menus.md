@@ -57,10 +57,11 @@ adaptive **Recent** slot at the top. The root menu opens at `1140×740` and `152
 twenty rows with section headings; at 80×24 normal density group names move into a muted left
 gutter (`work`, `capture`, `play`, `ai`, `system`, `session`), the list scrolls three rows, and
 that grid has no room left for the Recent slot. On wider grids each
-group draws its full section heading (`Row::heading`) alongside the adaptive **Recent** slot. The **Recent** slot shows
+group draws its full section heading (`Row::heading`) alongside the adaptive **Recent** slot; the headings win over extra Recent rows, so the default Studio grid (`125×36` cells, 29 row lines) shows the 20 fixed rows, 6 group headings, the **Recent** heading and the first 2 Recent rows with every line filled. The **Recent** slot shows
 `Install Hayato` on live media, `Stop recording` while a Studio recording is
 active, and up to 5 promoted non-root tools from frecency (`~/.local/state/hayato/frecency.json`,
-promoted from the 3rd launch and never duplicating a fixed root row). On a cold
+promoted from the 3rd launch and never duplicating a fixed root row), capped to
+the lines left after the headings. On a cold
 start it displays a non-selectable tip line that disappears as soon as anything
 is promoted. While dictation records, the fixed **Dictation** row becomes
 **Stop dictation**, so the state is one row, not a duplicate. **Type to narrow it** — case does not matter — and the best match

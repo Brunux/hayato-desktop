@@ -310,12 +310,14 @@ impl MenuScreen {
     }
 
     /// Build the curated root list for `capacity` visible row lines:
-    /// - Wide (`rows + headings <= capacity`): section heading lines + up to 5 Recent slots.
-    /// - Compact (`rows + headings > capacity`, e.g. 80×24): muted left gutter labels on each
-    ///   group's first row; the 20 curated rows overflow by three and scroll.
+    /// - Wide (`fixed + six group headings <= capacity`): section heading lines first, then as
+    ///   many Recent slots as still fit (up to 5).
+    /// - Compact (e.g. 80×24): muted left gutter labels on each group's first row; the 20
+    ///   curated rows overflow by three and scroll.
     fn rebuild_root(&mut self, capacity: usize) {
         let fixed_count = self.entries.len();
         let recent_cap = capacity.saturating_sub(fixed_count).min(5);
+        let group_headings = 6;
 
         let mut root_keys: HashSet<String> = HashSet::new();
         for entry in &self.entries {
@@ -378,10 +380,25 @@ impl MenuScreen {
             }
         }
 
-        let show_tip = adaptive.is_empty() && recent_cap >= 1;
+        // Keep the section headings on a wide grid instead of collapsing back to
+        // the compact gutter when Recent pushes the list one line over. Only the
+        // Recent rows beyond the remaining budget are dropped: the default
+        // Studio grid (125×36, 29 row lines) fits 20 fixed rows, 6 group
+        // headings, the Recent heading and 2 adaptive rows with no blank rows.
+        let wide_layout = fixed_count + group_headings <= capacity;
+        let recent_budget = if wide_layout {
+            capacity.saturating_sub(fixed_count + group_headings + 1)
+        } else {
+            recent_cap
+        };
+        if wide_layout {
+            adaptive.truncate(recent_budget);
+        }
+
+        let show_tip = adaptive.is_empty() && recent_budget >= 1;
         let recent_lines = if show_tip { 1 } else { adaptive.len() };
         // 6 fixed groups (Work, Capture & Share, Play, AI, System, Session) + optional Recent.
-        let heading_count = 6 + usize::from(recent_lines > 0);
+        let heading_count = group_headings + usize::from(recent_lines > 0);
         let wide = fixed_count + recent_lines + heading_count <= capacity;
 
         let mut rows = Vec::with_capacity(fixed_count + recent_lines + heading_count);

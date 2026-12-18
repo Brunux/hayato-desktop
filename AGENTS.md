@@ -403,15 +403,19 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
    card holds) - never the surface's own name. A picker whose question repeats its name draws no
    card title. The curated root menu stays **≤ 20 fixed rows** (including both `Files` and `Filer`
    plus `Reminders` in `Work`, `Games` and `Steam` in `Play`, `Dictation` in `AI`, with `All tools ›` as the 20th row; any other
-   new tool goes to `All tools` / `PALETTE_EXTRA`, not `ROOT`). When rows plus headings fit
-   (152×45), the menu draws `Row::heading` lines; when they do not (80×24), group names move into a
-   muted left gutter (`Row::gutter`) on each group's first row and the list scrolls by the three rows
-   that grid cannot hold (20 rows need 27 lines with the header, filter and card borders). The root
-   menu opens at Studio `1140×740`, and adaptive `Recent`/tip slots appear whenever vertical room
-   allows beyond the fixed rows. A tool with a curated row carries its live state there -
+   new tool goes to `All tools` / `PALETTE_EXTRA`, not `ROOT`). When the fixed rows and six group
+   headings fit, the menu draws `Row::heading` lines and keeps them even if that means dropping
+   the lowest-priority adaptive `Recent` rows; when even the headings cannot fit (80×24), group
+   names move into a muted left gutter (`Row::gutter`) on each group's first row and the list
+   scrolls by the three rows that grid cannot hold (20 rows need 27 lines with the header, filter
+   and card borders). The root menu opens at Studio `1140×740` (125×36 cells, 29 row lines), which
+   fits 20 fixed rows + 6 headings + Recent heading + 2 Recent rows with no blank line at the
+   bottom, and adaptive `Recent`/tip slots use whatever lines remain (up to 5) beyond the fixed
+   rows. A tool with a curated row carries its live state there -
    `Dictation` becomes `Stop dictation` while recording - instead of adding a second adaptive row.
    `ListState` skips headings and `Row::tip` lines on every move and click, `Recent` never
-   duplicates a fixed root row, and `tests/menu.rs` snapshots the result at 80×24 and 152×45.
+   duplicates a fixed root row, and `tests/menu.rs` snapshots the result at 80×24 and 152×45 and
+   pins the 125×36 Studio grid (`studio_root_keeps_section_headings_and_fills_its_grid_with_three_recent`).
 
 19. **A dead end offers the next step**: a finished task draws its outcome as a card in the
    outcome's colour (green Done, red Failed, amber Stopped), and a failure offers `c`/`Ctrl+Y` (copy

@@ -1160,3 +1160,63 @@ fn curated_root_fits_80x24_without_scroll_and_recent_never_duplicates_root() {
     let back = render(&mut screen, 80, 24);
     assert!(back.contains("Hayato · Menu"), "{back}");
 }
+
+#[test]
+fn studio_root_keeps_section_headings_and_fills_its_grid_with_three_recent() {
+    use hayato_cli::menu::frecency::Frecency;
+
+    // The on-host Studio window is 1140x740 with foot's 11pt JetBrains Mono:
+    // 125 columns x 36 rows, leaving 29 row lines inside the card. Twenty
+    // fixed rows + six group headings + Recent heading + two Recent rows fill
+    // all 29 lines. Before the layout fix, the third Recent row made the wide
+    // fit check fail and dropped all headings, leaving six blank lines.
+    let home = Home::new("studio-fill");
+    let mut frecency = Frecency::load(home.state().join("frecency.json"));
+    let now = hayato_cli::menu::now();
+    for _ in 0..6 {
+        frecency.record("vpn", now);
+    }
+    for _ in 0..5 {
+        frecency.record("calc", now);
+    }
+    for _ in 0..4 {
+        frecency.record("translate", now);
+    }
+    frecency.save().unwrap();
+
+    let mut screen = MenuScreen::new(setup(&home, Surface::Root, None));
+    let studio = render(&mut screen, 125, 36);
+    let lines: Vec<&str> = studio.lines().collect();
+    for heading in [
+        "Recent",
+        "Work",
+        "Capture & Share",
+        "Play",
+        "AI",
+        "System",
+        "Session",
+    ] {
+        assert!(
+            lines.iter().any(|line| line
+                .trim_start_matches('│')
+                .trim_start()
+                .starts_with(heading)),
+            "missing `{heading}` section heading at 125x36:\n{studio}"
+        );
+    }
+    assert!(studio.contains("VPN"), "{studio}");
+    assert!(studio.contains("Calculator"), "{studio}");
+    assert!(
+        !studio.contains("Translate"),
+        "third Recent row should yield to the headings at 29 lines:\n{studio}"
+    );
+    assert!(!studio.contains('█'), "no scrollbar at 125x36:\n{studio}");
+    let all_tools = lines
+        .iter()
+        .position(|line| line.contains("All tools ›"))
+        .expect("All tools row visible");
+    assert!(
+        lines[all_tools + 1].starts_with('╰'),
+        "the 29 row lines must reach the card bottom with no blank rows:\n{studio}"
+    );
+}

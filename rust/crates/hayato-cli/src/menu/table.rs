@@ -183,11 +183,13 @@ use Group::{Ai, Capture, Play, Session, System, Utilities, Work};
 
 /// The curated 20-row `Alt+Space` root menu (R21).
 ///
-/// The default `1140×740` window and 152×45 show every row with section
-/// headings; at 80×24 normal density the compact gutter layout holds 17 rows and
-/// the list scrolls for the last two. Wider grids also show up to 5 adaptive
-/// Recent/tip rows. Every other tool lives in [`PALETTE_EXTRA`] (`All tools`)
-/// and is searchable from `Alt+Space` via R20.
+/// The default `1140×740` window (125×36 cells, 29 row lines) and 152×45
+/// show every row with section headings; at 80×24 normal density the compact
+/// gutter layout holds 17 rows and the list scrolls for the last three.
+/// Wider grids also show up to 5 adaptive Recent/tip rows, dropping the
+/// lowest-priority Recent rows when needed so the headings never collapse.
+/// Every other tool lives in [`PALETTE_EXTRA`] (`All tools`) and is searchable
+/// from `Alt+Space` via R20.
 pub const ROOT: &[MenuItem] = &[
     // ── Work ───────────────────────────────────────────────────────────────
     item(
