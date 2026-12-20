@@ -3985,7 +3985,7 @@ if have hayato; then
 		else
 			fail "the root menu has no Ask row: a question to the agent needs a terminal again"
 		fi
-		if menu_runs menu:steam; then
+		if menu_runs 'hayato menu steam'; then
 			ok "the root menu has the Steam row (play group)"
 		else
 			fail "the root menu has no Steam row: the downloader needs a command line again"
