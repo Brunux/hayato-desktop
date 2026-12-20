@@ -5,6 +5,8 @@
 //! stop or when the handle is dropped.
 
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -20,6 +22,7 @@ pub enum CastCommand {
     Seek { seconds: i64, relative: bool },
     Volume(u32),
     Mute(bool),
+    SetSubtitle(Option<String>),
     Refresh,
     Shutdown,
 }
@@ -43,6 +46,7 @@ pub enum CastEvent {
         speed: Option<f64>,
         eta_secs: Option<u64>,
     },
+    SubtitleApplied(Result<(), String>),
     Failed(String),
     Stopped,
 }
@@ -50,18 +54,35 @@ pub enum CastEvent {
 pub struct CastWorker {
     tx: Sender<CastCommand>,
     rx: Receiver<CastEvent>,
+    cancel: Arc<AtomicBool>,
     join: Option<JoinHandle<()>>,
 }
 
 impl CastWorker {
     pub fn start_local(device: Device, path: PathBuf, choice: ModeChoice) -> Self {
-        Self::spawn(move |tx, events| {
-            let session = match CastSession::start_local(device, &path, choice, |step| {
-                let _ = tx.send(CastEvent::Step(step));
-            }) {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let worker_cancel = Arc::clone(&cancel);
+        Self::spawn(cancel, move |tx, events| {
+            let stopped = {
+                let flag = Arc::clone(&worker_cancel);
+                move || flag.load(Ordering::Relaxed)
+            };
+            let session = match CastSession::start_local_while(
+                device,
+                &path,
+                choice,
+                |step| {
+                    let _ = tx.send(CastEvent::Step(step));
+                },
+                &stopped,
+            ) {
                 Ok(session) => session,
                 Err(err) => {
-                    let _ = tx.send(CastEvent::Failed(err));
+                    if stopped() {
+                        let _ = tx.send(CastEvent::Stopped);
+                    } else {
+                        let _ = tx.send(CastEvent::Failed(err));
+                    }
                     return;
                 }
             };
@@ -70,13 +91,29 @@ impl CastWorker {
     }
 
     pub fn start_url(device: Device, url: String, proxy: bool) -> Self {
-        Self::spawn(move |tx, events| {
-            let session = match CastSession::start_url(device, &url, proxy, |step| {
-                let _ = tx.send(CastEvent::Step(step));
-            }) {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let worker_cancel = Arc::clone(&cancel);
+        Self::spawn(cancel, move |tx, events| {
+            let stopped = {
+                let flag = Arc::clone(&worker_cancel);
+                move || flag.load(Ordering::Relaxed)
+            };
+            let session = match CastSession::start_url_while(
+                device,
+                &url,
+                proxy,
+                |step| {
+                    let _ = tx.send(CastEvent::Step(step));
+                },
+                &stopped,
+            ) {
                 Ok(session) => session,
                 Err(err) => {
-                    let _ = tx.send(CastEvent::Failed(err));
+                    if stopped() {
+                        let _ = tx.send(CastEvent::Stopped);
+                    } else {
+                        let _ = tx.send(CastEvent::Failed(err));
+                    }
                     return;
                 }
             };
@@ -84,15 +121,25 @@ impl CastWorker {
         })
     }
 
-    fn spawn(run: impl FnOnce(Sender<CastEvent>, Receiver<CastCommand>) + Send + 'static) -> Self {
+    fn spawn(
+        cancel: Arc<AtomicBool>,
+        run: impl FnOnce(Sender<CastEvent>, Receiver<CastCommand>) + Send + 'static,
+    ) -> Self {
         let (cmd_tx, cmd_rx) = mpsc::channel();
         let (event_tx, event_rx) = mpsc::channel();
         let join = thread::spawn(move || run(event_tx, cmd_rx));
         Self {
             tx: cmd_tx,
             rx: event_rx,
+            cancel,
             join: Some(join),
         }
+    }
+
+    /// Abort a pending TV connection prompt wait (the worker's HTTP poll
+    /// checks the flag every 200 ms) without blocking the caller.
+    pub fn cancel(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
     }
 
     pub fn send(&self, command: CastCommand) -> bool {
@@ -107,8 +154,10 @@ impl CastWorker {
         }
     }
 
-    /// Blocking teardown used by `Drop`: request shutdown and join the worker.
+    /// Blocking teardown used by `Drop`: cancel any pending TV wait, request
+    /// shutdown and join the worker.
     pub fn shutdown(&mut self) {
+        self.cancel();
         let _ = self.tx.send(CastCommand::Shutdown);
         if let Some(join) = self.join.take() {
             let _ = join.join();
@@ -139,7 +188,6 @@ fn run_session(mut session: CastSession, tx: Sender<CastEvent>, commands: Receiv
     });
 
     let duration_secs = info.probe.as_ref().and_then(|probe| probe.duration_secs);
-    let mut failures = 0u32;
     let mut last_progress: Option<media::FfmpegProgress> = None;
     let mut last_refresh = Instant::now();
     let started = Instant::now();
@@ -190,6 +238,12 @@ fn run_session(mut session: CastSession, tx: Sender<CastEvent>, commands: Receiv
                 last_refresh = Instant::now();
                 push_snapshot(&session, &tx);
             }
+            Ok(CastCommand::SetSubtitle(srt_utf8)) => {
+                let res = session.apply_subtitle(srt_utf8, &|| false);
+                let _ = tx.send(CastEvent::SubtitleApplied(res));
+                last_refresh = Instant::now();
+                push_snapshot(&session, &tx);
+            }
             Ok(CastCommand::Refresh) => {
                 last_refresh = Instant::now();
                 push_snapshot(&session, &tx);
@@ -219,18 +273,13 @@ fn run_session(mut session: CastSession, tx: Sender<CastEvent>, commands: Receiv
                 }
                 if last_refresh.elapsed() >= Duration::from_secs(1) {
                     last_refresh = Instant::now();
-                    match session.refresh() {
-                        Ok(snapshot) => {
-                            failures = 0;
-                            let _ = tx.send(CastEvent::Snapshot(snapshot));
-                        }
-                        Err(err) => {
-                            failures += 1;
-                            if failures >= 3 {
-                                fail_and_stop(&mut session, &tx, err);
-                                return;
-                            }
-                        }
+                    // A read-only state poll is not a reason to end playback:
+                    // LG (and other renderers) can leave SOAP requests
+                    // unanswered for a while while a connection prompt is on
+                    // screen or the player is starting. Keep the last
+                    // snapshot and ask again on the next tick.
+                    if let Ok(snapshot) = session.refresh() {
+                        let _ = tx.send(CastEvent::Snapshot(snapshot));
                     }
                 }
             }

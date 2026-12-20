@@ -1,4 +1,4 @@
-Hayato · Streaming                                                  No TV found
+Hayato · Streaming                                                        0 TVs
 ────────────────────────────────────────────────────────────────────────────────
 ╭ TVs · 0 found ───────────────────────────────────────────────────────────────╮
 │  No TVs answered on the local network (SSDP, 3 s).                          │
@@ -6,7 +6,7 @@ Hayato · Streaming                                                  No TV found
 │ Check the TV is on the same Wi-Fi and allows mobile connections (LG webOS: T │
 │ V On With Mobile).                                                           │
 │                                                                              │
-│ ↻ Scan again        Enter                                                    │
+│ ▸ ↻ Scan again                                                               │
 │                                                                              │
 │                                                                              │
 │                                                                              │
@@ -21,4 +21,4 @@ Hayato · Streaming                                                  No TV found
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- [Enter]  rescan   [^R]  rescan   [Esc]  close
+ [Enter]  rescan   [^R]  rescan   [?]  keys   [Esc]  close

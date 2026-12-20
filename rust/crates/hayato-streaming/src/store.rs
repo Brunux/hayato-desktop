@@ -7,9 +7,98 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::media::ModeChoice;
+use crate::subtitles::{FpsFix, SubProvider};
 
 const MAX_TVS: usize = 8;
 const MAX_RECENTS: usize = 10;
+const MAX_SUBTITLE_HISTORY: usize = 120;
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SubtitleTryStatus {
+    #[default]
+    Tried,
+    Applied,
+    OutOfSync,
+}
+
+impl SubtitleTryStatus {
+    pub fn badge(self) -> &'static str {
+        match self {
+            SubtitleTryStatus::Applied => "USED",
+            SubtitleTryStatus::Tried => "TRIED",
+            SubtitleTryStatus::OutOfSync => "BAD",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct SubtitleHistoryEntry {
+    pub movie_key: String,
+    pub result_id: String,
+    pub release: String,
+    pub status: SubtitleTryStatus,
+    pub offset_ms: i64,
+    pub updated_at: u64,
+}
+
+/// Subtitle provider configuration persisted with `0600` permissions.
+/// Custom `Debug` masks `api_key` so secrets never leak into logs.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct SubtitleConfig {
+    pub provider: Option<SubProvider>,
+    pub default_lang: String,
+    pub api_key: Option<String>,
+    pub os_username: Option<String>,
+    pub auto_load_local: bool,
+    pub last_offset_ms: i64,
+    pub fps_fix: FpsFix,
+}
+
+impl Default for SubtitleConfig {
+    fn default() -> Self {
+        Self {
+            provider: None,
+            default_lang: "en".into(),
+            api_key: None,
+            os_username: None,
+            auto_load_local: true,
+            last_offset_ms: 0,
+            fps_fix: FpsFix::None,
+        }
+    }
+}
+
+impl std::fmt::Debug for SubtitleConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SubtitleConfig")
+            .field("provider", &self.provider)
+            .field("default_lang", &self.default_lang)
+            .field("api_key", &self.api_key.as_ref().map(|_| "***"))
+            .field("os_username", &self.os_username)
+            .field("auto_load_local", &self.auto_load_local)
+            .field("last_offset_ms", &self.last_offset_ms)
+            .field("fps_fix", &self.fps_fix)
+            .finish()
+    }
+}
+
+impl SubtitleConfig {
+    pub fn is_configured(&self) -> bool {
+        let Some(provider) = self.provider else {
+            return false;
+        };
+        if provider.requires_key() {
+            self.api_key
+                .as_deref()
+                .is_some_and(|k| !k.trim().is_empty())
+        } else {
+            true
+        }
+    }
+}
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -52,6 +141,8 @@ pub struct StoredState {
     pub source_mode: SavedSourceMode,
     pub proxy: bool,
     pub last_mode: String,
+    pub subtitles: SubtitleConfig,
+    pub subtitle_history: Vec<SubtitleHistoryEntry>,
 }
 
 pub fn now_unix() -> u64 {
@@ -87,6 +178,7 @@ impl StoredState {
             .map(|mut state| {
                 state.tvs.truncate(MAX_TVS);
                 state.recents.truncate(MAX_RECENTS);
+                state.subtitle_history.truncate(MAX_SUBTITLE_HISTORY);
                 state
             })
             .unwrap_or_default()
@@ -102,7 +194,8 @@ impl StoredState {
         }
         let body =
             serde_json::to_string_pretty(self).map_err(|e| format!("serialize state: {e}"))?;
-        hayato_theme::store::write_atomic(path, &format!("{body}\n"))
+        hayato_theme::store::write_atomic_mode(path, &format!("{body}\n"), 0o600)?;
+        Ok(())
     }
 
     pub fn remember_tv(&mut self, tv: &SavedTv) {
@@ -182,6 +275,76 @@ impl StoredState {
     pub fn last_mode(&self) -> ModeChoice {
         ModeChoice::parse(&self.last_mode).unwrap_or(ModeChoice::Auto)
     }
+
+    pub fn subtitle_entry(
+        &self,
+        movie_key: &str,
+        result_id: &str,
+    ) -> Option<&SubtitleHistoryEntry> {
+        self.subtitle_history
+            .iter()
+            .find(|e| e.movie_key == movie_key && e.result_id == result_id)
+    }
+
+    pub fn subtitle_status(&self, movie_key: &str, result_id: &str) -> Option<SubtitleTryStatus> {
+        self.subtitle_entry(movie_key, result_id).map(|e| e.status)
+    }
+
+    pub fn record_subtitle_status(
+        &mut self,
+        movie_key: &str,
+        result_id: &str,
+        release: &str,
+        status: SubtitleTryStatus,
+        offset_ms: i64,
+    ) {
+        if movie_key.is_empty() || result_id.is_empty() {
+            return;
+        }
+        // When marking a new subtitle Applied for this movie, demote previous Applied to Tried.
+        if status == SubtitleTryStatus::Applied {
+            for e in &mut self.subtitle_history {
+                if e.movie_key == movie_key
+                    && e.result_id != result_id
+                    && e.status == SubtitleTryStatus::Applied
+                {
+                    e.status = SubtitleTryStatus::Tried;
+                }
+            }
+        }
+        self.subtitle_history
+            .retain(|e| !(e.movie_key == movie_key && e.result_id == result_id));
+        self.subtitle_history.insert(
+            0,
+            SubtitleHistoryEntry {
+                movie_key: movie_key.to_string(),
+                result_id: result_id.to_string(),
+                release: release.to_string(),
+                status,
+                offset_ms,
+                updated_at: now_unix(),
+            },
+        );
+        self.subtitle_history.truncate(MAX_SUBTITLE_HISTORY);
+    }
+
+    pub fn toggle_subtitle_out_of_sync(
+        &mut self,
+        movie_key: &str,
+        result_id: &str,
+        release: &str,
+    ) -> SubtitleTryStatus {
+        let prev_offset = self
+            .subtitle_entry(movie_key, result_id)
+            .map(|e| e.offset_ms)
+            .unwrap_or(0);
+        let next = match self.subtitle_status(movie_key, result_id) {
+            Some(SubtitleTryStatus::OutOfSync) => SubtitleTryStatus::Tried,
+            _ => SubtitleTryStatus::OutOfSync,
+        };
+        self.record_subtitle_status(movie_key, result_id, release, next, prev_offset);
+        next
+    }
 }
 
 #[cfg(test)]
@@ -199,6 +362,31 @@ mod tests {
             rendering_control: "http://192.168.100.13:1503/RenderingControl/x/control.xml".into(),
             last_seen: 1,
         }
+    }
+
+    #[test]
+    fn subtitle_config_masks_debug_and_writes_0600() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("streaming.json");
+        let mut state = StoredState::default();
+        state.subtitles.provider = Some(SubProvider::SubDl);
+        state.subtitles.api_key = Some("secret-key-123".into());
+        state.save_to(&path).unwrap();
+        let debug = format!("{:?}", state.subtitles);
+        assert!(
+            !debug.contains("secret-key-123"),
+            "API key leaked in Debug: {debug}"
+        );
+        assert!(debug.contains("***"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "streaming.json must be 0600, got {mode:o}");
+        }
+        let loaded = StoredState::load_from(&path);
+        assert_eq!(loaded.subtitles.api_key.as_deref(), Some("secret-key-123"));
+        assert_eq!(loaded.subtitles.provider, Some(SubProvider::SubDl));
     }
 
     #[test]
@@ -282,5 +470,67 @@ mod tests {
             .find(|r| r.path.ends_with("here.mp4"))
             .unwrap();
         assert!(!alive.missing);
+    }
+
+    #[test]
+    fn tracks_subtitle_history_and_demotes_previous_applied() {
+        let mut state = StoredState::default();
+        state.record_subtitle_status("movie-a", "wyzie-1", "Rel.A", SubtitleTryStatus::Applied, 0);
+        state.record_subtitle_status(
+            "movie-a",
+            "wyzie-2",
+            "Rel.B",
+            SubtitleTryStatus::Applied,
+            500,
+        );
+        assert_eq!(
+            state.subtitle_status("movie-a", "wyzie-1"),
+            Some(SubtitleTryStatus::Tried)
+        );
+        assert_eq!(
+            state.subtitle_status("movie-a", "wyzie-2"),
+            Some(SubtitleTryStatus::Applied)
+        );
+        let toggled = state.toggle_subtitle_out_of_sync("movie-a", "wyzie-2", "Rel.B");
+        assert_eq!(toggled, SubtitleTryStatus::OutOfSync);
+        let toggled_back = state.toggle_subtitle_out_of_sync("movie-a", "wyzie-2", "Rel.B");
+        assert_eq!(toggled_back, SubtitleTryStatus::Tried);
+    }
+
+    #[test]
+    fn caps_subtitle_history_and_reads_sparse_legacy_json() {
+        let legacy: StoredState = serde_json::from_str("{\"proxy\":false}").unwrap();
+        assert!(legacy.subtitle_history.is_empty());
+
+        let mut state = StoredState::default();
+        for i in 0..(MAX_SUBTITLE_HISTORY + 15) {
+            state.record_subtitle_status(
+                "movie-a",
+                &format!("id-{i}"),
+                &format!("Rel.{i}"),
+                SubtitleTryStatus::Tried,
+                0,
+            );
+        }
+        assert_eq!(state.subtitle_history.len(), MAX_SUBTITLE_HISTORY);
+        assert_eq!(
+            state.subtitle_history[0].result_id,
+            format!("id-{}", MAX_SUBTITLE_HISTORY + 14)
+        );
+
+        // Overwriting an existing 0644 file must still yield 0600 on disk,
+        // and corrupt JSON must safely fall back to defaults without panicking.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("streaming.json");
+        fs::write(&path, "{broken json").unwrap();
+        assert!(StoredState::load_from(&path).tvs.is_empty());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+            state.save_to(&path).unwrap();
+            let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
     }
 }

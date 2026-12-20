@@ -6,11 +6,14 @@ pub mod cast;
 pub mod cli;
 pub mod http;
 pub mod media;
+pub mod pick;
 pub mod screen;
 pub mod server;
 pub mod session;
 pub mod ssdp;
 pub mod store;
+pub mod sub_ui;
+pub mod subtitles;
 pub mod upnp;
 pub mod xml;
 
@@ -28,6 +31,23 @@ pub fn version() -> &'static str {
 
 pub use cli::run_cli;
 
+/// Parse TUI launch arguments: optional `tui`/`--tui` and optional `--file <path>`.
+/// Returns `Some(prefill_file)` if these args belong to the TUI, or `None` if
+/// they should be dispatched to the headless CLI.
+pub fn parse_tui_args(args: &[String]) -> Option<Option<String>> {
+    let mut rest = args;
+    if let Some(first) = rest.first()
+        && matches!(first.as_str(), "tui" | "--tui")
+    {
+        rest = &rest[1..];
+    }
+    match rest {
+        [] => Some(None),
+        [flag, path] if flag == "--file" => Some(Some(path.clone())),
+        _ => None,
+    }
+}
+
 /// Run the Studio screen in an already-prepared terminal (used by
 /// `hayato streaming`). Returns the shell's exit code.
 pub fn run_tui(
@@ -35,12 +55,13 @@ pub fn run_tui(
     design: &Design,
     args: &[String],
 ) -> Result<i32, String> {
-    if let Some(first) = args.first()
-        && !matches!(first.as_str(), "tui" | "--tui")
-    {
+    let Some(prefill_file) = parse_tui_args(args) else {
         return Ok(run_cli(args));
-    }
-    let mut screen = screen::StreamingScreen::new();
+    };
+    let mut screen = match prefill_file {
+        Some(path) => screen::StreamingScreen::new_with_file(path),
+        None => screen::StreamingScreen::new(),
+    };
     let mut app = App::new(Header::new("Hayato").subtitle("Streaming"))
         .design(design.clone())
         .screen(&mut screen);

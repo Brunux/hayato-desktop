@@ -1,12 +1,12 @@
-Hayato · Streaming                                                                                                                         Source · URL
+Hayato · Streaming                                                                                                                    2 TVs · UP7700PSB
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ╭ TVs · 2 found ────────────────────────────╮ ╭ Source ────────────────────────────────────────────────────────────────────────────────────────────────╮
-│     UP7700PSB  192.168.100.13 · webOS    │ │ Mode     File   [ URL ] Tab switches · click a chip                                                    │
-│     SM9000PUA  192.168.100.24 · webOS    │ │                                                                                                        │
-│                                           │ │ URL   ▍https://example.org/clip.mp4                                                                    │
-│                                           │ │        http(s) only · handed straight to the TV                                                        │
+│ ▍  UP7700PSB                    ● target │ │ Mode    File    URL                                                                      [Tab] actions │
+│      192.168.100.13 · webOS               │ │                                                                                                        │
+│    SM9000PUA                             │ │ URL   ▍https://example.org/clip.mp4                                                                    │
+│      192.168.100.24 · webOS               │ │        http(s) only · handed straight to the TV                                                        │
 │                                           │ │                                                                                                        │
-│                                           │ │ ▸ [x] Play through this laptop (proxy)   p                                                             │
+│                                           │ │ ▸ [x] Play through this laptop (proxy)                                                                 │
 │                                           │ │   relay the URL through the local server (ffmpeg MPEG-TS, Range pass-through)                          │
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
@@ -42,4 +42,4 @@ Hayato · Streaming                                                             
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
 ╰───────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────╯
- [Enter]  cast   [Tab]  file   [p]  proxy   [Esc]  clear/back
+ [Enter]  cast   [Tab]  file   [p]  proxy   [Esc]  back

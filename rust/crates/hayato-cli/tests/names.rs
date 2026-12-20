@@ -15,7 +15,7 @@ use hayato_cli::system::{
     calc::CalcScreen, clean::CleanScreen, clip::ClipScreen, dev::DevScreen, display::DisplayScreen,
     display::Output as DisplayOutput, emoji::EmojiScreen, kill::KillScreen, notify::NotifyScreen,
     remind::RemindScreen, run::RunScreen, settings::SettingsScreen, setup::SetupScreen,
-    software::SoftwareScreen, steam::SteamScreen, theme_picker::ThemePickerScreen, vpn::VpnScreen,
+    software::SoftwareScreen, theme_picker::ThemePickerScreen, vpn::VpnScreen,
     window::WindowScreen,
 };
 use hayato_cli::tools::{TOOLS, ToolId, name};
@@ -141,7 +141,6 @@ fn screen_headers_match_tools_registry() {
     assert_header(&RunScreen::new(), ToolId::Run);
     assert_header(&SettingsScreen::new_for_test(), ToolId::Settings);
     assert_header(&SetupScreen::for_snapshot(), ToolId::Setup);
-    assert_header(&SteamScreen::new(), ToolId::Steam);
     assert_header(&SoftwareScreen::for_snapshot_discover(), ToolId::Software);
     assert_header(&ThemePickerScreen::new(), ToolId::Themes);
     assert_header(&VpnScreen::for_snapshot(), ToolId::Vpn);

@@ -3,10 +3,11 @@
 The Rust side of Hayato: the workspace that `docs/plan-ui.md` grows into the session UI
 framework (`hayato-ui`, `hayato-theme`, `hayato` multi-call binary, `hayato mcp`).
 
-It holds the workspace's 12 crates (`hayato-cli`, `hayato-ui`, `hayato-theme`,
+It holds the workspace's 17 crates (`hayato-cli`, `hayato-ui`, `hayato-theme`,
 `hayato-mcp`, `hayato-notify`, `hayato-filer`, `hayato-games-core`,
 `hayato-games`, `hayato-music-core`, `hayato-cassette`, `hayato-streaming`,
-and `spike-sixel`).
+`hayato-steam`, `hayato-share`, `hayato-connect`, `hayato-software`,
+`hayato-agent`, and `spike-sixel`).
 The framework is built by `scripts/build-hayato.sh` and installed by
 `scripts/install-hayato.sh`; `hayato` reports the repository's `VERSION`
 (compiled in), which is what `check-system.sh` compares with the image record.
@@ -38,6 +39,36 @@ ephemeral token-gated LAN HTTP server with byte ranges, and an `ffmpeg`
 remux/transcode fallback with `-progress` parsing. The TV is the transport
 authority and the single teardown path stops the TV, closes the listener and
 reaps `ffmpeg` (no daemon).
+
+## `crates/hayato-steam` - Steam game downloads
+
+Standalone `hayato-steam` binary extracted from `hayato-cli` (removes
+`steamroom`, `steamroom-client`, `tokio`, and `prost-build` from `hayato-cli`).
+
+## `crates/hayato-share` - LAN share server & LocalSend v2
+
+Shared library crate owning `SharePayload`, LocalSend v2 discovery/push with
+HTTPS certificate-fingerprint pinning (`--pinnedpubkey`), and the token-gated
+LAN HTTP server helpers reused by `hayato-connect` and `hayato-cli`.
+
+## `crates/hayato-connect` - encrypted phone-to-computer workspace
+
+Library crate owning the zero-daemon TLS/WSS + KDE Connect v7/v8 workspace
+(`TrustStore`, `ConnectServer`, `KdeService`, folder sync, alerts, camera,
+media, and `ConnectScreen`). Depends on `hayato-share`, `hayato-ui`, and
+`hayato-theme` (keeps `tungstenite` out of `hayato-cli`).
+
+## `crates/hayato-software` - Software Hub, `pkg_guard`, and cleanup
+
+Library crate owning `software/{apt,catalog,meta_cache,mod}.rs`, `pkg.rs`,
+`pkg_guard.rs` (fail-closed simulation, `Purg` + `:arch` protection, `--`
+separators), and `clean.rs`.
+
+## `crates/hayato-agent` - local-model Agent Console
+
+Library crate owning managed `127.0.0.1` `llama-server`, SSE streaming, SSRF- and
+symlink-hardened tool execution, and `AgentConsoleScreen`, bridged to
+`hayato-cli`'s `hayato-mcp::Server<Desk>` and desktop helpers via `AgentHost`.
 
 ## `crates/spike-sixel`
 

@@ -1,10 +1,10 @@
-Hayato · Streaming                                                                                                                  Discovering · 2 TVs
+Hayato · Streaming                                                                                                                   2 TVs · searching…
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ╭ TVs · 2 found ────────────────────────────╮ ╭ Discovering ───────────────────────────────────────────────────────────────────────────────────────────╮
-│ ▍   UP7700PSB  192.168.100.13 · webOS    │ │ ⠋ Asking MediaRenderers on the local network (SSDP, 3 s)…                                              │
-│     SM9000PUA  192.168.100.24 · webOS    │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │ TVs appear on the left as they answer; Enter on a row picks it immediately.                            │
+│ ▍  UP7700PSB                    ● target │ │ ⠋ Asking MediaRenderers on the local network (SSDP, 3 s)…                                              │
+│      192.168.100.13 · webOS               │ │                                                                                                        │
+│    SM9000PUA                             │ │                                                                                                        │
+│      192.168.100.24 · webOS               │ │ TVs appear on the left as they answer; Enter on a row picks it immediately.                            │
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
@@ -42,4 +42,4 @@ Hayato · Streaming                                                             
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
 ╰───────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────╯
- [^R]  rescan   [↑↓]  select   [Enter]  choose   [Esc]  close
+ [^R]  rescan   [↑↓]  select   [Enter]  choose   [?]  keys   [Esc]  close

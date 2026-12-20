@@ -1,0 +1,45 @@
+Hayato · Streaming                                                                                                                  Setup · Step 1 of 4
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ TVs · 2 found ────────────────────────────╮ ╭ Subtitle Service Setup ────────────────────────────────────────────────────────────────────────────────╮
+│ ▍  UP7700PSB                   ● playing │ │ ● Service ── ○ Language ── ○ API Key ── ○ Test                                                         │
+│      192.168.100.13 · webOS               │ │                                                                                                        │
+│    SM9000PUA                             │ │ Choose an online provider (local files always work without setup):                                     │
+│      192.168.100.24 · webOS               │ │                                                                                                        │
+│                                           │ │     SubDL  Free API key · ZIP archives · fast release match                                           │
+│                                           │ │ ▍   Wyzie Subs  Free API key · auto IMDb lookup · broad catalog                                       │
+│                                           │ │     OpenSubtitles.com  API key + optional login · 64 KB hash matching                                 │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │ Keys saved in ~/.local/state/hayato/streaming.json (0600, never logged).                               │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│ ╭ Session ──────────────────────────────╮ │ │                                                                                                        │
+│ │ Mode     remux                        │ │ │                                                                                                        │
+│ │ Endpoint 192.168.100.14:49152         │ │ │                                                                                                        │
+│ │ Security token hidden                 │ │ │                                                                                                        │
+│ │ Subs     Spanish · Star.Wars.III.es.… │ │ │                                                                                                        │
+│ ╰───────────────────────────────────────╯ │ │                                                                                                        │
+╰───────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ [Enter]  next   [←]  back   [Esc]  cancel

@@ -1,112 +1,40 @@
 //! `hayato-streaming` — Hayato Streaming Studio (TUI + CLI).
+//!
+//! Reuses [`hayato_ui::term`] (single source of truth for raw mode, Kitty
+//! keyboard pop, panic/signal termios restore) and [`hayato_ui::launch`]
+//! (anti-nesting `HAYATO_UI=1` guard + `foot` spawn with stderr preserved).
 
-use std::io::{self, IsTerminal, Write};
-use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicI32, Ordering};
-use std::sync::{Once, OnceLock};
+use std::io::{self, IsTerminal};
 
-use hayato_streaming::run_tui;
+use hayato_streaming::cli::USAGE;
+use hayato_streaming::screen::STUDIO_SIZE;
+use hayato_streaming::{run_tui, store, subtitles};
 use hayato_ui::Design;
+use hayato_ui::launch::{should_spawn_foot, spawn_foot};
+use hayato_ui::term::Session as TerminalSession;
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
-use ratatui::crossterm::cursor;
-use ratatui::crossterm::event::EnableMouseCapture;
-use ratatui::crossterm::execute;
-use ratatui::crossterm::terminal::{EnterAlternateScreen, disable_raw_mode, enable_raw_mode};
 
-const USAGE: &str = "\
-usage: hayato-streaming [tui]
-       hayato-streaming discover [--timeout SECS] [--json]
-       hayato-streaming devices [--json]
-       hayato-streaming status [--tv NAME|IP] [--json]
-       hayato-streaming play <path|url> [--tv NAME|IP] [--mode auto|direct|remux|transcode] [--proxy]
-       hayato-streaming pause|resume|stop [--tv NAME|IP]
-       hayato-streaming seek <±N|h:mm:ss> [--tv NAME|IP]
-       hayato-streaming volume <0-100|+N|-N> [--tv NAME|IP]
-       hayato-streaming mute <on|off|toggle> [--tv NAME|IP]";
-
-const RESTORE: &str = "\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[0m\x1b[?25h\x1b[?1049l";
-static SAVED_TERMIOS: OnceLock<libc::termios> = OnceLock::new();
-static TTY_FD: AtomicI32 = AtomicI32::new(-1);
-
-struct TerminalSession;
-
-impl TerminalSession {
-    fn enter() -> io::Result<Self> {
-        install_hooks();
-        enable_raw_mode()?;
-        execute!(
-            io::stdout(),
-            EnterAlternateScreen,
-            EnableMouseCapture,
-            cursor::Hide
-        )?;
-        Ok(Self)
+fn self_test() -> Result<(), String> {
+    let mut st = store::StoredState::default();
+    st.record_subtitle_status(
+        "demo.mkv",
+        "self-test-id",
+        "Demo.1080p",
+        store::SubtitleTryStatus::Applied,
+        0,
+    );
+    let json = serde_json::to_string(&st).map_err(|e| format!("serialize state: {e}"))?;
+    let back: store::StoredState =
+        serde_json::from_str(&json).map_err(|e| format!("deserialize state: {e}"))?;
+    if back.subtitle_status("demo.mkv", "self-test-id") != Some(store::SubtitleTryStatus::Applied) {
+        return Err("subtitle history round-trip failed".into());
     }
-}
-
-impl Drop for TerminalSession {
-    fn drop(&mut self) {
-        let _ = disable_raw_mode();
-        let mut out = io::stdout();
-        let _ = out.write_all(RESTORE.as_bytes());
-        let _ = out.flush();
+    let srt = subtitles::srt::vtt_to_srt("WEBVTT\n\n00:01.000 --> 00:02.000\nOk\n");
+    if !srt.contains("00:00:01,000 --> 00:00:02,000") {
+        return Err("vtt_to_srt smoke check failed".into());
     }
-}
-
-fn install_hooks() {
-    static ONCE: Once = Once::new();
-    ONCE.call_once(|| {
-        let mut saved: libc::termios = unsafe { std::mem::zeroed() };
-        if unsafe { libc::tcgetattr(libc::STDIN_FILENO, &mut saved) } == 0 {
-            let _ = SAVED_TERMIOS.set(saved);
-            TTY_FD.store(libc::STDIN_FILENO, Ordering::Relaxed);
-        }
-        let previous = std::panic::take_hook();
-        std::panic::set_hook(Box::new(move |info| {
-            let mut out = io::stdout();
-            let _ = out.write_all(RESTORE.as_bytes());
-            let _ = out.flush();
-            previous(info);
-        }));
-        for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
-            unsafe {
-                libc::signal(signal, on_signal as *const () as libc::sighandler_t);
-            }
-        }
-    });
-}
-
-extern "C" fn on_signal(signal: libc::c_int) {
-    if let Some(saved) = SAVED_TERMIOS.get() {
-        let fd = TTY_FD.load(Ordering::Relaxed);
-        if fd >= 0 {
-            unsafe {
-                libc::tcsetattr(fd, libc::TCSANOW, saved);
-            }
-        }
-    }
-    unsafe {
-        libc::write(libc::STDOUT_FILENO, RESTORE.as_ptr().cast(), RESTORE.len());
-        libc::_exit(128 + signal);
-    }
-}
-
-fn spawn_in_foot() {
-    let exe = std::env::current_exe().unwrap_or_else(|_| "hayato-streaming".into());
-    let _ = Command::new("foot")
-        .args([
-            "--app-id=hayato-studio",
-            "--window-size-pixels=1140x740",
-            "--log-level=error",
-            "-e",
-        ])
-        .arg(exe)
-        .arg("tui")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
+    Ok(())
 }
 
 fn main() {
@@ -124,16 +52,32 @@ fn main() {
         return;
     }
     if args.first().is_some_and(|a| a == "--self-test") {
-        println!("ok");
-        return;
+        match self_test() {
+            Ok(()) => {
+                println!("ok");
+                return;
+            }
+            Err(err) => {
+                eprintln!("hayato-streaming: self-test failed: {err}");
+                std::process::exit(1);
+            }
+        }
     }
-    let tui_mode =
-        args.is_empty() || matches!(args.first().map(String::as_str), Some("tui" | "--tui"));
+    let tui_mode = hayato_streaming::parse_tui_args(&args).is_some();
     if !tui_mode {
         std::process::exit(hayato_streaming::run_cli(&args));
     }
-    if !io::stdout().is_terminal() && std::env::var_os("WAYLAND_DISPLAY").is_some() {
-        spawn_in_foot();
+    if should_spawn_foot(io::stdout().is_terminal()) {
+        let exe = std::env::current_exe().unwrap_or_else(|_| "hayato-streaming".into());
+        let mut child_args = vec!["tui".to_string()];
+        if let Some(Some(path)) = hayato_streaming::parse_tui_args(&args) {
+            child_args.push("--file".to_string());
+            child_args.push(path);
+        }
+        if let Err(err) = spawn_foot("hayato-studio", Some(STUDIO_SIZE), &exe, &child_args) {
+            eprintln!("hayato-streaming: cannot open foot window: {err}");
+            std::process::exit(3);
+        }
         return;
     }
     let session = match TerminalSession::enter() {
@@ -152,7 +96,7 @@ fn main() {
         }
     };
     let design = Design::for_session(std::env::var("XDG_RUNTIME_DIR").ok().as_deref());
-    let code = match run_tui(&mut terminal, &design, &[]) {
+    let code = match run_tui(&mut terminal, &design, &args) {
         Ok(code) => code,
         Err(error) => {
             eprintln!("hayato-streaming: {error}");

@@ -4,15 +4,10 @@
 //! Runs strictly while the Connect window is open (`Drop` tears down the TLS/WSS
 //! server, discovery scanner, and clipboard watcher cleanly).
 
-pub mod alerts;
-pub mod camera;
-pub mod crypto;
-pub mod kdeconnect;
-pub mod media;
-pub mod screen;
-pub mod server;
-pub mod sync;
-pub mod trust;
+pub use hayato_connect::{
+    ConnectRequest, ConnectScreen, alerts, camera, crypto, kdeconnect, media, screen, server,
+    signal_bar, sync, trust,
+};
 
 use std::path::PathBuf;
 
@@ -20,8 +15,6 @@ use hayato_ui::Design;
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 
-use self::screen::ConnectRequest;
-pub use self::screen::ConnectScreen;
 use self::trust::TrustStore;
 use crate::Failure;
 
@@ -53,10 +46,6 @@ pub fn try_query(args: &[String]) -> Option<i32> {
     None
 }
 
-pub fn signal_bar() {
-    let _ = crate::system::out(&["pkill", "-RTMIN+8", "waybar"]);
-}
-
 pub fn runtime_session_path() -> Option<PathBuf> {
     std::env::var("XDG_RUNTIME_DIR")
         .ok()
@@ -76,8 +65,17 @@ struct RuntimeSession {
 fn live_session() -> Option<(PathBuf, RuntimeSession)> {
     let path = runtime_session_path()?;
     let raw = std::fs::read_to_string(&path).ok()?;
-    let sess: RuntimeSession = serde_json::from_str(&raw).ok()?;
-    let comm = std::fs::read_to_string(format!("/proc/{}/comm", sess.pid)).ok()?;
+    let Ok(sess) = serde_json::from_str::<RuntimeSession>(&raw) else {
+        let _ = std::fs::remove_file(&path);
+        return None;
+    };
+    let comm = match std::fs::read_to_string(format!("/proc/{}/comm", sess.pid)) {
+        Ok(c) => c,
+        Err(_) => {
+            let _ = std::fs::remove_file(&path);
+            return None;
+        }
+    };
     if !comm.trim().contains("hayato") {
         let _ = std::fs::remove_file(&path);
         return None;
@@ -89,6 +87,11 @@ pub fn bar_json() -> String {
     let Some((_, sess)) = live_session() else {
         return r#"{"text":"","class":"empty","tooltip":""}"#.to_string();
     };
+    let safe_ip = sess
+        .ip
+        .parse::<std::net::IpAddr>()
+        .map(|a| a.to_string())
+        .unwrap_or_else(|_| "invalid-ip".to_string());
     let paired = TrustStore::load_default().devices().len();
     let badge = if paired > 0 {
         format!("<span font_desc='JetBrains Mono 13'>\u{f10b}</span> {paired}")
@@ -105,11 +108,11 @@ pub fn bar_json() -> String {
     };
     let tooltip = format!(
         "<span alpha='50%'>╭─</span> <b>CONNECT // LIVE</b>\n\
-         <span alpha='45%'>│</span> <span alpha='60%'>URL </span>  https://{}:{}\
+         <span alpha='45%'>│</span> <span alpha='60%'>URL </span>  https://{safe_ip}:{}\
          {kde_line}\n\
          <span alpha='45%'>│</span> <span alpha='60%'>DEV </span>  {paired} paired\n\
          <span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] open · [RMB] close</span>",
-        sess.ip, sess.port
+        sess.port
     );
     serde_json::json!({
         "text": badge,
@@ -121,9 +124,15 @@ pub fn bar_json() -> String {
 
 pub fn stop_active_session() -> i32 {
     if let Some((path, sess)) = live_session() {
-        let _ = std::process::Command::new("kill")
-            .args(["-TERM", &sess.pid.to_string()])
-            .status();
+        #[cfg(unix)]
+        if let Ok(pid) = i32::try_from(sess.pid)
+            && pid > 0
+        {
+            // SAFETY: pid came from live_session() after /proc/<pid>/comm check.
+            unsafe {
+                libc::kill(pid, libc::SIGTERM);
+            }
+        }
         let _ = std::fs::remove_file(path);
     }
     signal_bar();

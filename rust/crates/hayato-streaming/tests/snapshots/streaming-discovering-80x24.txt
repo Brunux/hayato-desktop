@@ -1,10 +1,10 @@
-Hayato · Streaming                                          Discovering · 2 TVs
+Hayato · Streaming                                           2 TVs · searching…
 ────────────────────────────────────────────────────────────────────────────────
 ╭ TVs · 2 found ───────────────────────────────────────────────────────────────╮
-│ ▍   UP7700PSB  192.168.100.13 · webOS                                       │
-│     SM9000PUA  192.168.100.24 · webOS                                       │
-│                                                                              │
-│                                                                              │
+│ ▍  UP7700PSB                                                       ● target │
+│      192.168.100.13 · webOS                                                  │
+│    SM9000PUA                                                                │
+│      192.168.100.24 · webOS                                                  │
 │                                                                              │
 │                                                                              │
 │                                                                              │
@@ -21,4 +21,4 @@ Hayato · Streaming                                          Discovering · 2 TV
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- [^R]  rescan   [↑↓]  select   [Enter]  choose   [Esc]  close
+ [^R]  rescan   [↑↓]  select   [Enter]  choose   [?]  keys   [Esc]  close

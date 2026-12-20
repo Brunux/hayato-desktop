@@ -1,24 +1,24 @@
-Hayato · Streaming                                           Casting · Remuxing
+Hayato · Streaming                                               47% · remuxing
 ────────────────────────────────────────────────────────────────────────────────
 ╭ Casting ─────────────────────────────────────────────────────────────────────╮
 │ TV   UP7700PSB · 192.168.100.13                                             │
 │                                                                              │
-│ Source  ▶ /home/brunux/Videos/demo.mkv                                       │
+│ Source   /home/brunux/Videos/demo.mkv                                        │
 │ Plan    Remux to MPEG-TS · video copy                                        │
+│                                                                              │
+│ Pipeline                                                                     │
+│  ✓  Probe media       ffprobe codecs & container                             │
+│  ●  Prepare stream    direct serve or ffmpeg MPEG-TS                         │
+│  ○  Handshake TV      accept connection prompt if shown (120s)               │
+│  ○  Start playback    syncs subtitles at 0:00                                │
 │                                                                              │
 │ ▕███████████████████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░▕  47%   │
 │                                                                              │
-│ Step  Remuxing (ffmpeg) · TV starts when the stream opens                    │
-│                                                                              │
-│ x cancel   Esc cancel & close                                                │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
+│ Remuxing with ffmpeg · press OK if the TV asks to allow                      │
 │                                                                              │
 │                                                                              │
 │                                                                              │
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- [x]  cancel   [Esc]  cancel & close
+ [x]  cancel   [?]  keys   [Esc]  cancel

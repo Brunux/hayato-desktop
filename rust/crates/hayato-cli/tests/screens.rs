@@ -31,7 +31,7 @@ use hayato_cli::system::{
     display::Output as DisplayOutput, emoji::EmojiScreen, games::GamesScreen, keys::KeysScreen,
     kill::KillScreen, learn::LearnScreen, media::MediaScreen, net::NetScreen, notify::NotifyScreen,
     pad::ControllerScreen, pkg::PkgScreen, qr::QrScreen, remind::RemindScreen, run::RunScreen,
-    settings::SettingsScreen, setup::SetupScreen, software::SoftwareScreen, steam::SteamScreen,
+    settings::SettingsScreen, setup::SetupScreen, software::SoftwareScreen,
     theme_picker::ThemePickerScreen, vpn::VpnScreen, window::WindowScreen,
 };
 use hayato_ui::{App, Density, Design, Header, Screen};
@@ -274,11 +274,6 @@ fn learn_with_the_manual_missing_still_renders() {
 #[test]
 fn games_with_an_empty_library_still_renders() {
     smoke("games", || Box::new(GamesScreen::new()));
-}
-
-#[test]
-fn steam_with_an_empty_library_still_renders() {
-    smoke("steam", || Box::new(SteamScreen::new()));
 }
 
 #[test]
@@ -637,7 +632,6 @@ fn the_base_phase_keeps_the_window_the_command_opened() {
         ("apps", Box::new(AppsScreen::new()), Shape::Pick),
         ("learn", Box::new(LearnScreen::new()), Shape::Studio),
         ("games", Box::new(GamesScreen::new()), Shape::Studio),
-        ("steam", Box::new(SteamScreen::new()), Shape::Studio),
         ("about", Box::new(AboutScreen::new()), Shape::Studio),
         ("clean", Box::new(CleanScreen::new()), Shape::Studio),
         ("connect", Box::new(ConnectScreen::for_test()), Shape::Wide),

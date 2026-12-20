@@ -1,4 +1,4 @@
-Hayato · Streaming                                                                                                                          No TV found
+Hayato · Streaming                                                                                                                                0 TVs
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ╭ TVs · 0 found ────────────────────────────╮ ╭ No TV found ───────────────────────────────────────────────────────────────────────────────────────────╮
 │  No TVs answered on the local network (S │ │  No MediaRenderers answered on the local network (SSDP, 3 s).                                         │
@@ -8,7 +8,7 @@ Hayato · Streaming                                                             
 │ ows mobile connections (LG webOS: TV On W │ │ h Mobile / Mobile Connection Management).                                                              │
 │ ith Mobile).                              │ │                                                                                                        │
 │                                           │ │                                                                                                        │
-│ ↻ Scan again        Enter                 │ │ ▸ ↻ Scan again   (Enter or Ctrl+R)                                                                     │
+│ ▸ ↻ Scan again                            │ │ ▸ ↻ Scan again  rescan the local network                                                               │
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
@@ -42,4 +42,4 @@ Hayato · Streaming                                                             
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
 ╰───────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────╯
- [Enter]  rescan   [^R]  rescan   [Esc]  close
+ [Enter]  rescan   [^R]  rescan   [?]  keys   [Esc]  close

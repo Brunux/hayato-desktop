@@ -5,14 +5,71 @@
 //! The parser is small, bounded, and covered by unit tests with fixture bytes.
 
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::TcpStream;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub type Result<T> = std::result::Result<T, String>;
 
 const MAX_HEAD: usize = 64 * 1024;
 const MAX_BODY: usize = 4 * 1024 * 1024;
+
+/// Cancellable deadline for a request the TV may hold open while it waits
+/// for the person to accept a connection prompt on screen.
+pub struct Wait<'a> {
+    pub deadline: Instant,
+    pub cancelled: &'a dyn Fn() -> bool,
+    pub poll: Duration,
+}
+
+impl<'a> Wait<'a> {
+    pub fn new(timeout: Duration, cancelled: &'a dyn Fn() -> bool) -> Self {
+        Self {
+            deadline: Instant::now() + timeout,
+            cancelled,
+            poll: Duration::from_millis(200),
+        }
+    }
+}
+
+struct GuardedReader<'a, R> {
+    inner: R,
+    deadline: Instant,
+    timeout: Duration,
+    cancelled: Option<&'a dyn Fn() -> bool>,
+}
+
+impl<R: Read> Read for GuardedReader<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        loop {
+            match self.inner.read(buf) {
+                Ok(n) => return Ok(n),
+                Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+                Err(err) if matches!(err.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                    if let Some(cancelled) = self.cancelled
+                        && cancelled()
+                    {
+                        return Err(io::Error::other("cancelled while waiting for the TV"));
+                    }
+                    if Instant::now() >= self.deadline {
+                        let message = if self.cancelled.is_some() {
+                            "the TV did not answer in time (accept the connection prompt on the TV)"
+                                .to_string()
+                        } else {
+                            format!(
+                                "the TV did not answer in time (waited {:.1} s)",
+                                self.timeout.as_secs_f64()
+                            )
+                        };
+                        return Err(io::Error::new(ErrorKind::TimedOut, message));
+                    }
+                    continue;
+                }
+                Err(err) => return Err(err),
+            }
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Response {
@@ -185,17 +242,62 @@ pub fn request(
     body: Option<&[u8]>,
     timeout: Duration,
 ) -> Result<Response> {
+    request_inner(method, url, headers, body, timeout, None)
+}
+
+/// Send one request that may stay open while the TV waits for the person to
+/// accept the connection prompt on screen. The read loop polls a short
+/// interval so `wait.cancelled` ends it promptly and `wait.deadline` bounds it.
+pub fn request_waiting(
+    method: &str,
+    url: &str,
+    headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+    wait: &Wait<'_>,
+) -> Result<Response> {
+    let timeout =
+        Duration::from_secs(5).min(wait.deadline.saturating_duration_since(Instant::now()));
+    request_inner(
+        method,
+        url,
+        headers,
+        body,
+        timeout.max(Duration::from_millis(200)),
+        Some(wait),
+    )
+}
+
+fn request_inner(
+    method: &str,
+    url: &str,
+    headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+    timeout: Duration,
+    wait: Option<&Wait<'_>>,
+) -> Result<Response> {
     let parsed = parse_url(url)?;
+    let deadline = wait.map_or_else(|| Instant::now() + timeout, |w| w.deadline);
+    let remaining = deadline
+        .saturating_duration_since(Instant::now())
+        .max(Duration::from_millis(1));
     let address = format!("{}:{}", parsed.host, parsed.port);
     let mut stream = TcpStream::connect_timeout(
         &std::net::ToSocketAddrs::to_socket_addrs(&address)
             .map_err(|e| format!("resolve {address}: {e}"))?
             .next()
             .ok_or_else(|| format!("{address} resolved to no address"))?,
-        timeout,
+        timeout.min(remaining),
     )
     .map_err(|e| format!("connect {address}: {e}"))?;
-    let _ = stream.set_read_timeout(Some(timeout));
+    let poll = wait.map_or_else(
+        || {
+            timeout
+                .min(Duration::from_millis(200))
+                .max(Duration::from_millis(1))
+        },
+        |w| w.poll.max(Duration::from_millis(1)),
+    );
+    let _ = stream.set_read_timeout(Some(poll));
     let _ = stream.set_write_timeout(Some(timeout));
 
     let host_header = if parsed.port == 80 {
@@ -237,7 +339,13 @@ pub fn request(
     }
     let _ = stream.flush();
 
-    let mut reader = BufReader::new(stream);
+    let reader = GuardedReader {
+        inner: stream,
+        deadline,
+        timeout,
+        cancelled: wait.map(|w| w.cancelled),
+    };
+    let mut reader = BufReader::new(reader);
     let mut raw_head = Vec::new();
     loop {
         let mut line = Vec::new();
@@ -397,6 +505,126 @@ mod tests {
         let response = get(&format!("http://{addr}/hello"), Duration::from_secs(2)).unwrap();
         assert_eq!(response.status, 200);
         assert_eq!(response.body, b"ok");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn waiting_request_outlives_a_tv_prompt_beyond_the_normal_timeout() {
+        use std::net::TcpListener;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::thread;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0u8; 1024];
+            let n = stream.read(&mut request).unwrap();
+            assert!(n > 0);
+            // Longer than the old 4 s SOAP timeout, shorter than the wait.
+            thread::sleep(Duration::from_millis(700));
+            let _ = stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+        });
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&cancelled);
+        let not_cancelled = || flag.load(Ordering::Relaxed);
+        let wait = Wait::new(Duration::from_secs(3), &not_cancelled);
+        let response = request_waiting(
+            "POST",
+            &format!("http://{addr}/prompt"),
+            &[("Content-Length", "0")],
+            None,
+            &wait,
+        )
+        .unwrap();
+        assert_eq!(response.status, 200);
+        assert_eq!(response.body, b"ok");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn a_waiting_request_stops_promptly_when_cancelled_or_timed_out() {
+        use std::net::TcpListener;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::thread;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            for _ in 0..2 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    return;
+                };
+                let mut request = [0u8; 1024];
+                let _ = stream.read(&mut request);
+                // Hold the response open longer than both waits below.
+                thread::sleep(Duration::from_millis(700));
+            }
+        });
+
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&cancelled);
+        let cancelled_fn = || flag.load(Ordering::Relaxed);
+        let setter = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(120));
+            cancelled.store(true, Ordering::Relaxed);
+        });
+        let wait = Wait::new(Duration::from_secs(5), &cancelled_fn);
+        let started = Instant::now();
+        let err = request_waiting(
+            "POST",
+            &format!("http://{addr}/prompt"),
+            &[("Content-Length", "0")],
+            None,
+            &wait,
+        )
+        .unwrap_err();
+        assert!(err.contains("cancelled while waiting"), "{err}");
+        assert!(started.elapsed() < Duration::from_millis(600));
+        setter.join().unwrap();
+
+        let never = || false;
+        let wait = Wait::new(Duration::from_millis(100), &never);
+        let started = Instant::now();
+        let err = request_waiting(
+            "POST",
+            &format!("http://{addr}/prompt"),
+            &[("Content-Length", "0")],
+            None,
+            &wait,
+        )
+        .unwrap_err();
+        assert!(err.contains("did not answer in time"), "{err}");
+        assert!(started.elapsed() < Duration::from_millis(600));
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn a_plain_request_reports_a_readable_timeout_instead_of_an_os_error() {
+        use std::net::TcpListener;
+        use std::thread;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut request = [0u8; 1024];
+                let _ = stream.read(&mut request);
+                thread::sleep(Duration::from_millis(500));
+            }
+        });
+        let started = Instant::now();
+        let err = request(
+            "POST",
+            &format!("http://{addr}/state"),
+            &[("Content-Length", "0")],
+            None,
+            Duration::from_millis(150),
+        )
+        .unwrap_err();
+        assert!(err.contains("did not answer in time"), "{err}");
+        assert!(!err.contains("temporarily unavailable"), "{err}");
+        assert!(started.elapsed() < Duration::from_millis(450));
         server.join().unwrap();
     }
 }

@@ -526,11 +526,15 @@ pub const COMMANDS: &[CommandSpec] = &[
         // Streaming: cast a local file or a URL to an LG webOS TV over
         // DLNA/UPnP (spec 028). The TV is the transport authority; the crate's
         // ephemeral LAN server exists only while a cast is being served.
+        // Streaming ships as its own standalone binary (`hayato-streaming`)
+        // matching `hayato-cassette` and `hayato-filer` — keep both `symlinks`
+        // and `installed` empty so `hayato --symlinks` / `postinst` never
+        // overwrite `/usr/bin/hayato-streaming` with a symlink.
         path: "streaming",
         summary: "cast a file or URL to a TV (DLNA/UPnP)",
         shape: Shape::Studio,
-        symlinks: &["hayato-streaming"],
-        installed: &["hayato-streaming"],
+        symlinks: &[],
+        installed: &[],
     },
     CommandSpec {
         // Remind: title → note → when flow (spec 011).

@@ -1,4 +1,4 @@
-Hayato · Streaming                                                                                                                  Discovering · 0 TVs
+Hayato · Streaming                                                                                                                   0 TVs · searching…
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ╭ TVs · 0 found ────────────────────────────╮ ╭ Discovering ───────────────────────────────────────────────────────────────────────────────────────────╮
 │ ⠋ Searching on the local network…  SSDP · │ │ ⠋ Asking MediaRenderers on the local network (SSDP, 3 s)…                                              │
@@ -42,4 +42,4 @@ Hayato · Streaming                                                             
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
 ╰───────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────╯
- [^R]  rescan   [↑↓]  select   [Enter]  choose   [Esc]  close
+ [^R]  rescan   [↑↓]  select   [Enter]  choose   [?]  keys   [Esc]  close

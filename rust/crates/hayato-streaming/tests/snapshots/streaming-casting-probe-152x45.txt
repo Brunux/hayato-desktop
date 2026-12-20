@@ -1,14 +1,18 @@
-Hayato · Streaming                                                                                                                    Casting · Probing
+Hayato · Streaming                                                                                                                              Probing
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ╭ TVs · 2 found ────────────────────────────╮ ╭ Casting ───────────────────────────────────────────────────────────────────────────────────────────────╮
-│     UP7700PSB  192.168.100.13 · webOS    │ │ Source  ▶ /home/brunux/Videos/demo.mkv                                                                 │
-│     SM9000PUA  192.168.100.24 · webOS    │ │ Plan    Probing with ffprobe…                                                                          │
+│ ▍  UP7700PSB                   ● casting │ │ Source   /home/brunux/Videos/demo.mkv                                                                  │
+│      192.168.100.13 · webOS               │ │ Plan    Probing with ffprobe…                                                                          │
+│    SM9000PUA                             │ │                                                                                                        │
+│      192.168.100.24 · webOS               │ │ Pipeline                                                                                               │
+│                                           │ │  ●  Probe media       ffprobe codecs & container                                                       │
+│                                           │ │  ○  Prepare stream    direct serve or ffmpeg MPEG-TS                                                   │
+│                                           │ │  ○  Handshake TV      accept connection prompt if shown (120s)                                         │
+│                                           │ │  ○  Start playback    syncs subtitles at 0:00                                                          │
 │                                           │ │                                                                                                        │
 │                                           │ │ ⠋ Probing…                                                                                             │
 │                                           │ │                                                                                                        │
-│                                           │ │ Step  Probing with ffprobe…                                                                            │
-│                                           │ │                                                                                                        │
-│                                           │ │ x cancel   Esc cancel & close                                                                          │
+│                                           │ │ Probing container and streams with ffprobe…                                                            │
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
@@ -31,15 +35,11 @@ Hayato · Streaming                                                             
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
+│ ╭ Session ──────────────────────────────╮ │ │                                                                                                        │
+│ │ Mode     probing                      │ │ │                                                                                                        │
+│ │ Endpoint 192.168.100.14:49152         │ │ │                                                                                                        │
+│ │ Security token hidden                 │ │ │                                                                                                        │
+│ │ Subs     Off                          │ │ │                                                                                                        │
+│ ╰───────────────────────────────────────╯ │ │                                                                                                        │
 ╰───────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────╯
- [x]  cancel   [Esc]  cancel & close
+ [x]  cancel   [?]  keys   [Esc]  cancel

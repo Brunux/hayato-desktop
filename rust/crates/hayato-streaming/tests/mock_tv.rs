@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+use hayato_streaming::cast::{CastEvent, CastWorker};
 use hayato_streaming::media::ModeChoice;
 use hayato_streaming::session::CastSession;
 use hayato_streaming::ssdp::Device;
@@ -16,6 +17,11 @@ use hayato_streaming::ssdp::Device;
 struct TvLog {
     actions: Vec<String>,
     last_uri: String,
+}
+
+struct TvConfig {
+    play_delay: Duration,
+    transport_fault: bool,
 }
 
 struct MockTv {
@@ -27,18 +33,31 @@ struct MockTv {
 
 impl MockTv {
     fn start() -> Self {
+        Self::start_with(Duration::ZERO, false)
+    }
+
+    fn start_with_delay(play_delay: Duration) -> Self {
+        Self::start_with(play_delay, false)
+    }
+
+    fn start_with(play_delay: Duration, transport_fault: bool) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();
         let log = Arc::new(Mutex::new(TvLog::default()));
         let stop = Arc::new(AtomicBool::new(false));
+        let config = Arc::new(TvConfig {
+            play_delay,
+            transport_fault,
+        });
         let thread_log = Arc::clone(&log);
         let thread_stop = Arc::clone(&stop);
+        let thread_config = Arc::clone(&config);
         let join = thread::spawn(move || {
             while !thread_stop.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((stream, _)) => {
-                        let _ = handle(stream, &thread_log);
+                        let _ = handle(stream, &thread_log, &thread_config, &thread_stop);
                     }
                     Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(5));
@@ -84,7 +103,12 @@ impl Drop for MockTv {
     }
 }
 
-fn handle(mut stream: TcpStream, log: &Mutex<TvLog>) -> std::io::Result<()> {
+fn handle(
+    mut stream: TcpStream,
+    log: &Mutex<TvLog>,
+    config: &TvConfig,
+    stop: &AtomicBool,
+) -> std::io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_millis(800)))?;
     let mut buffer = Vec::new();
     let mut chunk = [0u8; 4096];
@@ -141,7 +165,26 @@ fn handle(mut stream: TcpStream, log: &Mutex<TvLog>) -> std::io::Result<()> {
         let mut log = log.lock().unwrap();
         log.actions.push(action.clone());
     }
-    let response_body = match action.as_str() {
+    // Simulate the TV showing its "accept this connection" prompt: `Play`
+    // stays unanswered until the person accepts (or the test cancels).
+    if action == "Play" && !config.play_delay.is_zero() {
+        let started = std::time::Instant::now();
+        while started.elapsed() < config.play_delay {
+            if stop.load(Ordering::Relaxed) {
+                return Ok(());
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+    }
+    let (status_line, response_body) = if action == "GetTransportInfo" && config.transport_fault {
+        // Simulate a TV that stops answering status probes while its player
+        // is still loading; playback itself must keep running locally.
+        (
+            "500 Internal Server Error",
+            "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body><u:Fault><detail><UPnPError><errorCode>501</errorCode><errorDescription>Action Failed</errorDescription></UPnPError></detail></u:Fault></s:Body></s:Envelope>".to_string(),
+        )
+    } else {
+        let response_body = match action.as_str() {
         "SetAVTransportURI" => {
             let uri = body
                 .split_once("<CurrentURI>")
@@ -166,8 +209,10 @@ fn handle(mut stream: TcpStream, log: &Mutex<TvLog>) -> std::io::Result<()> {
         ),
         _ => "<s:Envelope><s:Body><u:Fault><detail><UPnPError><errorCode>401</errorCode></UPnPError></detail></u:Fault></s:Body></s:Envelope>".into(),
     };
+        ("200 OK", response_body)
+    };
     let response = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/xml; charset=\"utf-8\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        "HTTP/1.1 {status_line}\r\nContent-Type: text/xml; charset=\"utf-8\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         response_body.len(),
         response_body
     );
@@ -179,6 +224,40 @@ fn soap_response(action: &str, inner: &str) -> String {
     format!(
         "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body><u:{action}Response xmlns:u=\"urn:schemas-upnp-org:service:AVTransport:1\">{inner}</u:{action}Response></s:Body></s:Envelope>"
     )
+}
+
+#[test]
+fn state_poll_errors_do_not_tear_down_a_playing_cast() {
+    // The TV can answer status probes with an error (or time out) while its
+    // player is loading or a connection prompt is on screen. That is not a
+    // reason to stop the cast: the old worker failed after three poll errors.
+    let tv = MockTv::start_with(Duration::ZERO, true);
+    let worker = CastWorker::start_url(tv.device(), "http://192.0.2.10/clip.mp4".into(), false);
+    let mut events = Vec::new();
+    let started = std::time::Instant::now();
+    while started.elapsed() < Duration::from_millis(3800) {
+        while let Some(event) = worker.try_event() {
+            events.push(event);
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    while let Some(event) = worker.try_event() {
+        events.push(event);
+    }
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, CastEvent::Started { .. })),
+        "{events:?}"
+    );
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, CastEvent::Failed(_) | CastEvent::Stopped)),
+        "state polls must not end the cast: {events:?}"
+    );
+    drop(worker);
+    assert!(tv.actions().iter().any(|action| action == "Stop"));
 }
 
 #[test]
@@ -265,4 +344,49 @@ fn local_file_requires_a_readable_regular_file() {
     .unwrap();
     assert!(err.starts_with("file not found:"), "{err}");
     assert!(tv.actions().is_empty());
+}
+
+#[test]
+fn a_late_tv_accept_after_the_old_timeout_still_starts_playback() {
+    // The old client gave up on `Play` after 4 s, leaving the TV on its
+    // connection prompt with a dead ephemeral URL. Accepting at 4.3 s works.
+    let tv = MockTv::start_with_delay(Duration::from_millis(4300));
+    let device = tv.device();
+    let started = std::time::Instant::now();
+    let mut session =
+        CastSession::start_url(device, "http://192.0.2.10/clip.mp4", false, |_| {}).unwrap();
+    assert!(started.elapsed() >= Duration::from_millis(4300));
+    let actions = tv.actions();
+    assert!(
+        actions.contains(&"SetAVTransportURI".to_string()),
+        "{actions:?}"
+    );
+    assert!(actions.contains(&"Play".to_string()), "{actions:?}");
+    session.stop();
+}
+
+#[test]
+fn cancelling_while_the_tv_prompt_is_open_returns_promptly() {
+    let tv = MockTv::start_with_delay(Duration::from_secs(10));
+    let device = tv.device();
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&cancelled);
+    let setter = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(150));
+        flag.store(true, Ordering::Relaxed);
+    });
+    let started = std::time::Instant::now();
+    let err =
+        CastSession::start_url_while(device, "http://192.0.2.10/clip.mp4", false, |_| {}, &|| {
+            cancelled.load(Ordering::Relaxed)
+        })
+        .err()
+        .unwrap();
+    assert!(err.contains("cancelled while waiting"), "{err}");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "cancel took {:?}",
+        started.elapsed()
+    );
+    setter.join().unwrap();
 }

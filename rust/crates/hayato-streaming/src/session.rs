@@ -17,6 +17,13 @@ use crate::ssdp::Device;
 use crate::store::{SavedTv, now_unix};
 use crate::upnp::{self, TransportInfo};
 
+/// How long SetAVTransportURI + Play may wait while the TV shows its
+/// "accept this connection" prompt. The wait is polled every 200 ms and ends
+/// promptly when the screen/CLI request is cancelled.
+/// Wait bound for the TV handshake while the person accepts the connection
+/// prompt on the TV screen. Polled every 200 ms so cancel exits promptly.
+pub const TV_ACCEPT_WAIT: Duration = Duration::from_secs(120);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Source {
     Local { path: PathBuf },
@@ -161,7 +168,19 @@ impl CastSession {
         device: Device,
         path: &Path,
         choice: ModeChoice,
+        on_step: impl FnMut(CastStep),
+    ) -> Result<Self, String> {
+        Self::start_local_while(device, path, choice, on_step, &|| false)
+    }
+
+    /// Like [`CastSession::start_local`], but `cancelled` aborts a pending TV
+    /// connection prompt promptly (the screen's `x`/`Esc` and CLI Ctrl+C).
+    pub fn start_local_while(
+        device: Device,
+        path: &Path,
+        choice: ModeChoice,
         mut on_step: impl FnMut(CastStep),
+        cancelled: &dyn Fn() -> bool,
     ) -> Result<Self, String> {
         let meta = std::fs::metadata(path)
             .map_err(|e| format!("file not found: {} ({e})", path.display()))?;
@@ -194,11 +213,14 @@ impl CastSession {
         let server = MediaServer::start(peer, target)?;
         let url = server.info().url.clone();
         on_step(CastStep::Connecting);
-        if let Err(err) = push_to_tv(&device, &url, &name, &decision) {
+        if let Err(err) = push_to_tv(&device, &url, &name, &decision, cancelled) {
             let mut server = server;
             server.stop();
             let _ = upnp::stop_quick(&device);
-            return Err(err);
+            if cancelled() {
+                return Err("cancelled while waiting for the TV".to_string());
+            }
+            return Err(push_error(err));
         }
         Ok(Self {
             info: SessionInfo {
@@ -224,7 +246,19 @@ impl CastSession {
         device: Device,
         raw_url: &str,
         proxy: bool,
+        on_step: impl FnMut(CastStep),
+    ) -> Result<Self, String> {
+        Self::start_url_while(device, raw_url, proxy, on_step, &|| false)
+    }
+
+    /// Like [`CastSession::start_url`], with cancellation of a pending TV
+    /// connection prompt.
+    pub fn start_url_while(
+        device: Device,
+        raw_url: &str,
+        proxy: bool,
         mut on_step: impl FnMut(CastStep),
+        cancelled: &dyn Fn() -> bool,
     ) -> Result<Self, String> {
         let url = media::validate_url(raw_url)?;
         let title = Source::Url {
@@ -257,12 +291,15 @@ impl CastSession {
             };
             (url.clone(), decision, PlayMode::Direct, None)
         };
-        if let Err(err) = push_to_tv(&device, &push_url, &title, &decision) {
+        if let Err(err) = push_to_tv(&device, &push_url, &title, &decision, cancelled) {
             if let Some(mut server) = server {
                 server.stop();
             }
             let _ = upnp::stop_quick(&device);
-            return Err(err);
+            if cancelled() {
+                return Err("cancelled while waiting for the TV".to_string());
+            }
+            return Err(push_error(err));
         }
         Ok(Self {
             info: SessionInfo {
@@ -349,6 +386,61 @@ impl CastSession {
         upnp::set_mute(&self.info.device, muted)
     }
 
+    /// Apply or clear the active UTF-8 SRT subtitle while playing by updating
+    /// the ephemeral server slot, re-pushing `SetAVTransportURI` + `Play` with
+    /// DLNA `CaptionInfoEx`, and restoring the current playback position.
+    pub fn apply_subtitle(
+        &self,
+        srt_utf8: Option<String>,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<(), String> {
+        let Some(server) = &self.server else {
+            return Err("cannot attach subtitles without a local streaming server".into());
+        };
+        let was_paused = upnp::transport_info(&self.info.device)
+            .map(|t| t.is_paused())
+            .unwrap_or(false);
+        let resume_secs = upnp::position_info(&self.info.device)
+            .ok()
+            .and_then(|p| p.rel_time_secs)
+            .unwrap_or(0);
+
+        let sub_url = match srt_utf8 {
+            Some(text) => Some(server.set_subtitle(text)),
+            None => {
+                server.clear_subtitle();
+                None
+            }
+        };
+
+        let is_stream = self.info.decision.mode.is_stream();
+        if is_stream {
+            server.set_start_secs(resume_secs);
+        }
+
+        let wait = http::Wait::new(TV_ACCEPT_WAIT, cancelled);
+        upnp::set_uri_waiting_with_sub(
+            &self.info.device,
+            &self.info.url,
+            &self.info.title,
+            &self.info.decision.mime,
+            self.info.decision.dlna_features(),
+            sub_url.as_deref(),
+            &wait,
+        )?;
+        let play_wait = http::Wait::new(TV_ACCEPT_WAIT, cancelled);
+        upnp::play_waiting(&self.info.device, &play_wait)?;
+
+        if !is_stream && resume_secs > 1 {
+            std::thread::sleep(Duration::from_millis(600));
+            let _ = upnp::seek(&self.info.device, resume_secs);
+        }
+        if was_paused {
+            let _ = upnp::pause(&self.info.device);
+        }
+        Ok(())
+    }
+
     pub fn transport(&self) -> Result<TransportInfo, String> {
         upnp::transport_info(&self.info.device)
     }
@@ -383,10 +475,34 @@ fn push_to_tv(
     url: &str,
     title: &str,
     decision: &PlayDecision,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<(), String> {
-    upnp::set_uri(device, url, title, &decision.mime, decision.dlna_features())?;
-    upnp::play(device)?;
+    let set_wait = http::Wait::new(TV_ACCEPT_WAIT, cancelled);
+    upnp::set_uri_waiting_with_sub(
+        device,
+        url,
+        title,
+        &decision.mime,
+        decision.dlna_features(),
+        None,
+        &set_wait,
+    )?;
+    let play_wait = http::Wait::new(TV_ACCEPT_WAIT, cancelled);
+    upnp::play_waiting(device, &play_wait)?;
     Ok(())
+}
+
+fn push_error(err: String) -> String {
+    if err.contains("accept the connection prompt") {
+        "TV did not answer in time — accept the connection on the TV, then retry".into()
+    } else if err.contains("UPnP error 716") {
+        "TV could not fetch the stream — check both devices are on the same network".into()
+    } else if err.contains("UPnP error 701") {
+        "TV is busy or rejected the handshake — take the TV remote, accept any prompt and retry"
+            .into()
+    } else {
+        err
+    }
 }
 
 /// A short-lived, read-only look at a TV's transport state (used by `status`).

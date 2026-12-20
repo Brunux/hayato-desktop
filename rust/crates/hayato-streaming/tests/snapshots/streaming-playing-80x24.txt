@@ -1,18 +1,16 @@
-Hayato · Streaming                                                      Playing
+Hayato · Streaming                                       Playing · 0:12/1:02:03
 ────────────────────────────────────────────────────────────────────────────────
 ╭ Now playing ─────────────────────────────────────────────────────────────────╮
 │ TV   UP7700PSB · 192.168.100.13                                             │
 │                                                                              │
-│ demo.mkv                                                                     │
-│ Source  ▶ /home/brunux/Videos/demo.mkv · remux                               │
-│         remux to MPEG-TS: h264 / aac fits, container .mkv does not           │
+│ DE  demo                                                            Playing │
+│     remux                                                                    │
 │                                                                              │
-│  Playing                                                                    │
-│ ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ 0:12/1:02:03 │
+│ 0:12  ●─────────────────────────────────────────────────  1:02:03 (-1:01:51) │
 │                                                                              │
-│ Volume  61%       TV: http://192.168.100.14:49152/s/demo.mkv?token=01234567… │
+│ Volume    61%  ██████░░░░                                                    │
 │                                                                              │
-│                                                                              │
+│ Subs     Off                                                      [s] change │
 │                                                                              │
 │                                                                              │
 │                                                                              │
@@ -20,5 +18,7 @@ Hayato · Streaming                                                      Playing
 │                                                                              │
 │                                                                              │
 │                                                                              │
+│                                                                              │
+│  Space play/pause   ← −10s   → +10s   s subs   m mute   t tv   x stop        │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- [Space]  pause   [←→]  ±10s   [+-]  vol   [m]  mute   [x]  stop   [Esc]  close
+ [Space]  play/pause   [←→]  ±10s   [s]  subs   [x]  stop   …      [Esc]  close

@@ -32,13 +32,16 @@ pub mod app;
 pub mod card;
 pub mod design;
 pub mod glyphs;
+pub mod launch;
 #[cfg(feature = "pictures")]
 pub mod pictures;
 pub mod privilege;
+pub mod privileged;
 pub mod reap;
 pub mod recording;
 pub mod runtime;
 pub mod task;
+pub mod term;
 pub mod widgets;
 
 pub use app::{
@@ -52,10 +55,11 @@ pub use privilege::{Access, Denial, PrivGate, PrivPhase, PrivRequest, Secret, Ve
 pub use task::{Step, StepState, Task, TaskState, TaskView};
 pub use widgets::{
     ActionItem, ActionNotice, ActionRunner, ActionStrip, ActionStripEvent, BRAILLE_SPINNER,
-    Confirm, ConfirmAction, Header, Input, InputAction, KeyHint, ListAction, ListState, LogPane,
-    QrCode, Row, Tier, centered, draw_badge, draw_card, draw_card_with, draw_empty, draw_failure,
-    draw_filter_bar, draw_gauge, draw_gauge_with, draw_header, draw_keybar, draw_progress, draw_qr,
-    draw_scrollbar, draw_signal_bars, list_layout, signal_bars,
+    Confirm, ConfirmAction, DUAL_PANE_MIN_WIDTH, Header, Input, InputAction, KeyHint, ListAction,
+    ListState, LogPane, QrCode, Row, Tier, centered, draw_badge, draw_card, draw_card_with,
+    draw_empty, draw_failure, draw_filter_bar, draw_gauge, draw_gauge_with, draw_header,
+    draw_keybar, draw_progress, draw_qr, draw_qr_fit, draw_scrollbar, draw_signal_bars,
+    fallback_qr, list_layout, put_wrap, signal_bars, split_panes, wrap_lines,
 };
 
 /// A buffer as text, one line per row, for tests that want to read the screen

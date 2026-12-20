@@ -150,7 +150,6 @@ pub mod share;
 pub mod share_hub;
 pub mod software;
 pub mod ssh;
-pub mod steam;
 pub mod step;
 pub mod studio;
 pub mod swap;
@@ -171,66 +170,11 @@ use std::process::{Command, Stdio};
 
 use hayato_ui::{Card, Glyph, Icon, Urgency};
 
-/// The lines a command printed, or `None` when it is missing or failed.
-///
-/// A failing tool is never an empty answer: every caller here treats `None` as
-/// "unknown" and says so, which is what keeps a missing `nmcli` from drawing a
-/// switch that reads "off".
-pub fn out(argv: &[&str]) -> Option<String> {
-    let (program, args) = argv.split_first()?;
-    let text = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    if !text.status.success() {
-        return None;
-    }
-    Some(String::from_utf8_lossy(&text.stdout).trim_end().to_string())
-}
-
-/// The same, but a failure is the reason a step failed (its first stderr line,
-/// or the exit code when it said nothing): a `parted` that refused has to be
-/// visible, not folded into "unknown".
-pub fn checked(argv: &[&str]) -> Result<String, String> {
-    let (program, args) = argv.split_first().ok_or("an empty command")?;
-    let text = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|error| format!("could not run {program}: {error}"))?;
-    if text.status.success() {
-        return Ok(String::from_utf8_lossy(&text.stdout).trim_end().to_string());
-    }
-    let stderr = String::from_utf8_lossy(&text.stderr);
-    let line = stderr
-        .lines()
-        .rev()
-        .find(|line| !line.trim().is_empty())
-        .unwrap_or("");
-    Err(if line.is_empty() {
-        format!("{program} exited {} without a message", text.status)
-    } else {
-        line.trim().to_string()
-    })
-}
+pub use hayato_ui::launch::{checked, missing, out};
 
 /// `command -v`, without a shell.
 pub fn have(program: &str) -> bool {
     crate::files::open::on_path(&std::env::var("PATH").unwrap_or_default(), program)
-}
-
-/// The programs a picker needs before it offers anything, as one sentence the
-/// window can show: a menu that opens and then fails every row is worse than
-/// one that says what is missing.
-pub fn missing(names: &[&str]) -> Option<String> {
-    let gone: Vec<&str> = names.iter().copied().filter(|n| !have(n)).collect();
-    if gone.is_empty() {
-        None
-    } else {
-        Some(format!("Missing: {}", gone.join(" ")))
-    }
 }
 
 /// Say one thing in a card, after the window is gone or when there is none.
@@ -346,70 +290,8 @@ pub fn spawn_detached_argv(program: impl AsRef<std::ffi::OsStr>, args: &[&str]) 
     let _ = hayato_ui::reap::spawn_reaped(&mut command);
 }
 
-/// Minimum terminal width (columns) for side-by-side dual-pane layouts.
-/// Matches `files::PREVIEW_MIN_WIDTH` (`84`) so `900x600` (`hayato-pick`,
-/// ~94–98 cols inside `Alt+Space`) and `940x620` (`hayato-task`) windows render
-/// both panes while `80x24` grids remain single-pane.
-pub const DUAL_PANE_MIN_WIDTH: u16 = 84;
-
-/// Split `area` horizontally with a 1-column gap into `(left, Some(right))`
-/// when `area.width >= DUAL_PANE_MIN_WIDTH`, or `(area, None)` on compact grids.
-pub fn split_panes(
-    area: ratatui::layout::Rect,
-    left_pct: u16,
-    left_min: u16,
-) -> (ratatui::layout::Rect, Option<ratatui::layout::Rect>) {
-    if area.width < DUAL_PANE_MIN_WIDTH {
-        return (area, None);
-    }
-    let gap = 1u16;
-    let max_left = area.width.saturating_sub(28 + gap);
-    let left_w = ((u32::from(area.width) * u32::from(left_pct)) / 100)
-        .max(u32::from(left_min))
-        .min(u32::from(max_left)) as u16;
-    let right_w = area.width.saturating_sub(left_w + gap);
-    (
-        ratatui::layout::Rect::new(area.x, area.y, left_w, area.height),
-        Some(ratatui::layout::Rect::new(
-            area.x + left_w + gap,
-            area.y,
-            right_w,
-            area.height,
-        )),
-    )
-}
-
-/// Deterministic 11×11 placeholder QR pattern for headless/CI tests when `qrencode` is absent.
-pub(crate) fn fallback_qr() -> hayato_ui::QrCode {
-    hayato_ui::QrCode {
-        width: 11,
-        height: 11,
-        modules: (0..121).map(|i| i % 2 == 0).collect(),
-    }
-}
-
-/// Draw `qr` into `area` when the terminal cells fit cleanly, or show `fallback`.
-pub fn draw_qr_fit(
-    buf: &mut ratatui::buffer::Buffer,
-    area: ratatui::layout::Rect,
-    design: &hayato_ui::Design,
-    qr: &hayato_ui::QrCode,
-    fallback: &str,
-) {
-    let (need_w, need_h) = qr.cell_size();
-    if area.width >= need_w && area.height >= need_h {
-        hayato_ui::draw_qr(buf, area, design, qr);
-    } else if area.height >= 1 && area.width >= 8 {
-        let _ = hayato_ui::widgets::put_trunc(
-            buf,
-            area.x,
-            area.y,
-            fallback,
-            area.width,
-            design.style(hayato_ui::TextStyle::Dim),
-        );
-    }
-}
+/// Re-exported canonical dual-pane & QR helpers from [`hayato_ui`].
+pub use hayato_ui::{DUAL_PANE_MIN_WIDTH, draw_qr_fit, fallback_qr, split_panes};
 
 /// Spawn a shell line detached in a new session. Kept for the surfaces that
 /// still sequence several external tools; new work builds an argv instead

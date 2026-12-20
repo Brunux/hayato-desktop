@@ -1,14 +1,19 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/hayato-agent",
     "crates/hayato-cassette",
     "crates/hayato-cli",
+    "crates/hayato-connect",
     "crates/hayato-filer",
     "crates/hayato-games",
     "crates/hayato-games-core",
     "crates/hayato-mcp",
     "crates/hayato-music-core",
     "crates/hayato-notify",
+    "crates/hayato-share",
+    "crates/hayato-software",
+    "crates/hayato-steam",
     "crates/hayato-streaming",
     "crates/hayato-theme",
     "crates/hayato-ui",
@@ -21,6 +26,15 @@ lto = "thin"
 codegen-units = 1
 panic = "abort"
 strip = "symbols"
+
+# Fast local release-like iteration profile (no LTO, parallel codegen, incremental).
+# Keep `[profile.release]` untouched for shipped CI images and Debian packages.
+[profile.quick]
+inherits = "release"
+opt-level = 2
+lto = false
+codegen-units = 4
+incremental = true
 
 # The spike is a validation tool, not a shipped binary: it exists to prove that
 # foot + ratatui-image draw a theme PNG and a thumbnail through the sixel

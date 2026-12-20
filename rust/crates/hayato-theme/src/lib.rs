@@ -15,6 +15,7 @@ pub mod render;
 pub mod store;
 pub mod theme;
 pub mod wallpaper;
+pub mod xdg;
 
 pub use store::{Outcome, Paths, SURFACES, Surface};
 pub use theme::{Hex, Motion, Roles, Theme};

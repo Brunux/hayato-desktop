@@ -1,0 +1,21 @@
+[package]
+name = "hayato-connect"
+version = "0.0.0"
+edition = "2024"
+description = "Hayato Connect: zero-daemon encrypted phone-to-computer workspace (TLS/WSS + KDE Connect)"
+
+[dependencies]
+chrono = "0.4"
+dirs = "5.0"
+hayato-share = { path = "../hayato-share" }
+hayato-theme = { path = "../hayato-theme" }
+hayato-ui = { path = "../hayato-ui" }
+libc = "0.2"
+openssl = "0.10"
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tungstenite = { version = "0.28", features = ["native-tls"] }
+
+[dev-dependencies]
+tempfile = "3.10"

@@ -172,6 +172,11 @@ fn handle_tv(mut stream: TcpStream, log: &Arc<Mutex<TvLog>>) -> std::io::Result<
                     Ok(n) => response.extend_from_slice(&buf[..n]),
                     Err(_) => break,
                 }
+                // The fake ffmpeg keeps the stream open after its bytes; stop
+                // once the expected payload has arrived.
+                if response.windows(7).any(|w| w == b"TSBYTES") {
+                    break;
+                }
             }
             let text = String::from_utf8_lossy(&response).to_string();
             let status = text
@@ -302,7 +307,8 @@ exec sleep 30
         }
         assert!(
             Instant::now() < fetch_deadline,
-            "mock TV never fetched the stream"
+            "mock TV never fetched the stream; actions: {:?}",
+            tv.log.lock().unwrap().actions
         );
         thread::sleep(Duration::from_millis(20));
     }

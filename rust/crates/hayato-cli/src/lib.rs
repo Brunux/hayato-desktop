@@ -304,12 +304,19 @@ fn query(resolved: &Resolved) -> Option<i32> {
             }
             Some(EXIT_OK)
         }
-        // Streaming's headless subcommands (`discover`, `devices`, `status`,
-        // `play`, transport controls) print to this terminal; only the bare
-        // window and explicit `tui` go through the host so `foot` opens for them.
-        ("streaming", ["tui", ..]) | ("streaming", ["--tui", ..]) => None,
-        ("streaming", []) => None,
-        ("streaming", _) => Some(hayato_streaming::run_cli(&resolved.args)),
+        // Streaming ships as its own standalone binary (`hayato-streaming`) so
+        // editing DLNA/subtitles never recompiles `hayato-cli`. `exec` hands
+        // off before `hayato-cli` touches the terminal or opens a window.
+        ("streaming", _) => Some(hayato_ui::launch::exec_tool(
+            "hayato-streaming",
+            &resolved.args,
+            EXIT_FAILED,
+        )),
+        ("menu steam", _) => Some(hayato_ui::launch::exec_tool(
+            "hayato-steam",
+            &resolved.args,
+            EXIT_FAILED,
+        )),
         ("capture", _) | ("menu capture", _) if args.contains(&"--rows") => {
             let tab = system::capture_hub::parse_tab_arg(&resolved.args);
             let mut out = io::stdout();
@@ -758,7 +765,10 @@ fn execute(
             }
         }
         "menu games" => system::games::menu_with_args(&resolved.args, terminal, design),
-        "menu steam" => system::steam::menu(terminal, design),
+        "menu steam" => Err(Failure::new(
+            "hayato-steam runs as a standalone binary",
+            "launch `hayato-steam` directly (handled before terminal init)",
+        )),
         "menu controller" => system::pad::menu(terminal, design),
         "menu media" => system::media::menu(terminal, design),
         "menu notify" => system::notify::menu(terminal, design),
@@ -793,8 +803,10 @@ fn execute(
                 system::drop::menu(&resolved.args, terminal, design)
             }
         }
-        "streaming" => hayato_streaming::run_tui(terminal, design, &resolved.args)
-            .map_err(|error| Failure::new("the streaming window stopped", error)),
+        "streaming" => Err(Failure::new(
+            "hayato-streaming runs as a standalone binary",
+            "launch `hayato-streaming` directly (handled before terminal init)",
+        )),
         "share" => system::share_hub::menu(&resolved.args, terminal, design),
         "connect" => {
             if resolved.args.is_empty() {

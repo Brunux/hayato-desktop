@@ -1,0 +1,24 @@
+Hayato · Streaming                                          Setup · Step 1 of 4
+────────────────────────────────────────────────────────────────────────────────
+╭ Subtitle Service Setup ──────────────────────────────────────────────────────╮
+│ ● Service ── ○ Language ── ○ API Key ── ○ Test                               │
+│                                                                              │
+│ Choose an online provider (local files always work without setup):           │
+│                                                                              │
+│     SubDL  Free API key · ZIP archives · fast release match                 │
+│ ▍   Wyzie Subs  Free API key · auto IMDb lookup · broad catalog             │
+│     OpenSubtitles.com  API key + optional login · 64 KB hash matching       │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│ Keys saved in ~/.local/state/hayato/streaming.json (0600, never logged).     │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ [Enter]  next   [←]  back   [Esc]  cancel

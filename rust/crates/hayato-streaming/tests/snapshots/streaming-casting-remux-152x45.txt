@@ -1,14 +1,18 @@
-Hayato · Streaming                                                                                                                   Casting · Remuxing
+Hayato · Streaming                                                                                                                       47% · remuxing
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ╭ TVs · 2 found ────────────────────────────╮ ╭ Casting ───────────────────────────────────────────────────────────────────────────────────────────────╮
-│     UP7700PSB  192.168.100.13 · webOS    │ │ Source  ▶ /home/brunux/Videos/demo.mkv                                                                 │
-│     SM9000PUA  192.168.100.24 · webOS    │ │ Plan    Remux to MPEG-TS · video copy                                                                  │
+│ ▍  UP7700PSB                   ● casting │ │ Source   /home/brunux/Videos/demo.mkv                                                                  │
+│      192.168.100.13 · webOS               │ │ Plan    Remux to MPEG-TS · video copy                                                                  │
+│    SM9000PUA                             │ │                                                                                                        │
+│      192.168.100.24 · webOS               │ │ Pipeline                                                                                               │
+│                                           │ │  ✓  Probe media       ffprobe codecs & container                                                       │
+│                                           │ │  ●  Prepare stream    direct serve or ffmpeg MPEG-TS                                                   │
+│                                           │ │  ○  Handshake TV      accept connection prompt if shown (120s)                                         │
+│                                           │ │  ○  Start playback    syncs subtitles at 0:00                                                          │
 │                                           │ │                                                                                                        │
 │                                           │ │ ▕████████████████████████████████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░▕  47%   │
 │                                           │ │                                                                                                        │
-│                                           │ │ Step  Remuxing (ffmpeg) · TV starts when the stream opens                                              │
-│                                           │ │                                                                                                        │
-│                                           │ │ x cancel   Esc cancel & close                                                                          │
+│                                           │ │ Remuxing with ffmpeg · press OK if the TV asks to allow                                                │
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
@@ -31,15 +35,11 @@ Hayato · Streaming                                                             
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
+│ ╭ Session ──────────────────────────────╮ │ │                                                                                                        │
+│ │ Mode     remux                        │ │ │                                                                                                        │
+│ │ Endpoint 192.168.100.14:49152         │ │ │                                                                                                        │
+│ │ Security token hidden                 │ │ │                                                                                                        │
+│ │ Subs     Off                          │ │ │                                                                                                        │
+│ ╰───────────────────────────────────────╯ │ │                                                                                                        │
 ╰───────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────╯
- [x]  cancel   [Esc]  cancel & close
+ [x]  cancel   [?]  keys   [Esc]  cancel

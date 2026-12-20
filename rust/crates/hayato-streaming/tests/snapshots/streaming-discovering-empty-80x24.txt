@@ -1,4 +1,4 @@
-Hayato · Streaming                                          Discovering · 0 TVs
+Hayato · Streaming                                           0 TVs · searching…
 ────────────────────────────────────────────────────────────────────────────────
 ╭ TVs · 0 found ───────────────────────────────────────────────────────────────╮
 │ ⠋ Searching on the local network…  SSDP · 3 s left                           │
@@ -21,4 +21,4 @@ Hayato · Streaming                                          Discovering · 0 TV
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- [^R]  rescan   [↑↓]  select   [Enter]  choose   [Esc]  close
+ [^R]  rescan   [↑↓]  select   [Enter]  choose   [?]  keys   [Esc]  close

@@ -19,8 +19,8 @@ extern "C" fn on_signal(_: libc::c_int) {
     STOP_REQUESTED.store(true, Ordering::Relaxed);
 }
 
-const USAGE: &str = "\
-usage: hayato-streaming [tui]
+pub const USAGE: &str = "\
+usage: hayato-streaming [tui] [--file PATH]
        hayato-streaming discover [--timeout SECS] [--json]
        hayato-streaming devices [--json]
        hayato-streaming status [--tv NAME|IP] [--json]
@@ -317,12 +317,27 @@ fn cmd_play(flags: &Flags) -> Result<(), String> {
         libc::signal(libc::SIGINT, on_signal as *const () as libc::sighandler_t);
         libc::signal(libc::SIGTERM, on_signal as *const () as libc::sighandler_t);
     }
+    let cancelled = || STOP_REQUESTED.load(Ordering::Relaxed);
     let mut session = if is_url {
         let url = media::validate_url(input)?;
-        CastSession::start_url(device.clone(), &url, flags.proxy, |_| {})?
+        match CastSession::start_url_while(device.clone(), &url, flags.proxy, |_| {}, &cancelled) {
+            Ok(session) => session,
+            Err(_) if cancelled() => {
+                println!("Cancelled.");
+                return Ok(());
+            }
+            Err(err) => return Err(err),
+        }
     } else {
         let path = Path::new(input);
-        CastSession::start_local(device.clone(), path, flags.mode, |_| {})?
+        match CastSession::start_local_while(device.clone(), path, flags.mode, |_| {}, &cancelled) {
+            Ok(session) => session,
+            Err(_) if cancelled() => {
+                println!("Cancelled.");
+                return Ok(());
+            }
+            Err(err) => return Err(err),
+        }
     };
     let info = session.info().clone();
     {

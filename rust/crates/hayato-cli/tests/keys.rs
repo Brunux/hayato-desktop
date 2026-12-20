@@ -153,9 +153,18 @@ fn cli_sources() -> Vec<(PathBuf, String)> {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut dirs = vec![manifest.join("src")];
     if let Some(crates) = manifest.parent() {
-        let streaming = crates.join("hayato-streaming/src");
-        if streaming.is_dir() {
-            dirs.push(streaming);
+        for name in [
+            "hayato-agent",
+            "hayato-connect",
+            "hayato-share",
+            "hayato-software",
+            "hayato-steam",
+            "hayato-streaming",
+        ] {
+            let src = crates.join(name).join("src");
+            if src.is_dir() {
+                dirs.push(src);
+            }
         }
     }
     dirs.iter()

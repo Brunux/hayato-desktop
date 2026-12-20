@@ -1,24 +1,24 @@
-Hayato · Streaming                                        Casting · Transcoding
+Hayato · Streaming                                                  Transcoding
 ────────────────────────────────────────────────────────────────────────────────
 ╭ Casting ─────────────────────────────────────────────────────────────────────╮
 │ TV   UP7700PSB · 192.168.100.13                                             │
 │                                                                              │
-│ Source  ▶ /home/brunux/Videos/demo.mkv                                       │
+│ Source   /home/brunux/Videos/demo.mkv                                        │
 │ Plan    Transcode to MPEG-TS · H.264 + AAC                                   │
+│                                                                              │
+│ Pipeline                                                                     │
+│  ✓  Probe media       ffprobe codecs & container                             │
+│  ●  Prepare stream    direct serve or ffmpeg MPEG-TS                         │
+│  ○  Handshake TV      accept connection prompt if shown (120s)               │
+│  ○  Start playback    syncs subtitles at 0:00                                │
 │                                                                              │
 │ ⠋ Transcoding (ffmpeg) · live MPEG-TS, indeterminate…                        │
 │                                                                              │
-│ Step  Transcoding (ffmpeg) · TV starts when the stream opens                 │
-│                                                                              │
-│ x cancel   Esc cancel & close                                                │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
+│ Transcoding with ffmpeg · press OK if the TV asks to allow                   │
 │                                                                              │
 │                                                                              │
 │                                                                              │
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- [x]  cancel   [Esc]  cancel & close
+ [x]  cancel   [?]  keys   [Esc]  cancel

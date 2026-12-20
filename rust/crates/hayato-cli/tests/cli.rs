@@ -199,6 +199,55 @@ fn streaming_help_stays_headless_and_names_its_subcommands() {
 }
 
 #[test]
+fn streaming_is_absent_from_symlinks_and_exec_propagates_errors_and_args() {
+    let syms = run(&["--symlinks"]);
+    assert!(syms.status.success());
+    let text = String::from_utf8_lossy(&syms.stdout);
+    assert!(
+        !text.lines().any(|l| l.starts_with("hayato-streaming\t")),
+        "postinst would overwrite standalone binary with symlink: {text}"
+    );
+
+    // Copy `hayato` into an isolated temp dir with no sibling `hayato-streaming`
+    // and empty PATH to verify graceful EXIT_FAILED (3) on missing binary.
+    let dir = tempfile::tempdir().unwrap();
+    let bin_copy = dir.path().join("hayato");
+    std::fs::copy(env!("CARGO_BIN_EXE_hayato"), &bin_copy).unwrap();
+    let missing = std::process::Command::new(&bin_copy)
+        .args(["streaming", "--help"])
+        .env("PATH", "")
+        .output()
+        .unwrap();
+    assert_eq!(missing.status.code(), Some(3));
+    let stderr = String::from_utf8_lossy(&missing.stderr);
+    assert!(stderr.contains("cannot launch"), "{stderr}");
+
+    // Place a stub sibling `hayato-streaming` to confirm sibling-first lookup,
+    // verbatim exit code propagation, and spaces/Unicode argv forwarding.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let stub = dir.path().join("hayato-streaming");
+        std::fs::write(
+            &stub,
+            "#!/bin/sh\nfor a in \"$@\"; do printf '<%s>' \"$a\"; done\nexit 17\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let out = std::process::Command::new(&bin_copy)
+            .args(["streaming", "--file", "/tmp/My Movie (2025) café.mkv"])
+            .env("PATH", "")
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(17));
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "<--file></tmp/My Movie (2025) café.mkv>"
+        );
+    }
+}
+
+#[test]
 fn symlinks_are_read_from_the_same_table() {
     let out = run(&["--symlinks"]);
     assert!(out.status.success());

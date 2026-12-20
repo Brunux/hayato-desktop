@@ -1,17 +1,17 @@
-Hayato · Streaming                                                       Failed
+Hayato · Streaming                                                  Cast failed
 ────────────────────────────────────────────────────────────────────────────────
 ╭ Failed ──────────────────────────────────────────────────────────────────────╮
 │ TV   UP7700PSB · 192.168.100.13                                             │
 │                                                                              │
 │  Cast rejected by the TV (UPnP 714: Illegal MIME type)                      │
 │                                                                              │
-│ Source  ▶ /home/brunux/Videos/demo.mkv                                       │
+│ Source   /home/brunux/Videos/demo.mkv                                        │
 │ Clean   TV stop sent · HTTP server closed · no ffmpeg running                │
+│ Suggested  TV rejected the container/MIME type — try remux or transcode to … │
 │                                                                              │
-│ ▸ ↻ Retry                   Enter retries the same TV and source             │
-│   ↩ Change source           s                                                │
-│   ⏺ Choose another TV       t                                                │
-│                                                                              │
+│ ▸ ↻ Retry                   retry the same TV and source                     │
+│   ↩ Change source           pick another file or URL                         │
+│   ⏺ Choose another TV       return to the TV list                            │
 │                                                                              │
 │                                                                              │
 │                                                                              │
@@ -21,4 +21,4 @@ Hayato · Streaming                                                       Failed
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- [Enter]  retry   [s]  source   [t]  tv   [Esc]  close
+ [Enter]  retry   [s]  source   [t]  tv   [?]  keys   [Esc]  back

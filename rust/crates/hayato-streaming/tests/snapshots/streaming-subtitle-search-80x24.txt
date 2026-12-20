@@ -1,0 +1,24 @@
+Hayato · Streaming                                     Online Subs · Wyzie Subs
+────────────────────────────────────────────────────────────────────────────────
+╭ Search Online · Wyzie Subs (es) ─────────────────────────────────────────────╮
+│ Query   Star Wars Episode III Revenge of the Sith 2005                       │
+│ Filter: [f] All   ·   Sort: [s] Match   ·   3 shown / 3 total                │
+│                                                                              │
+│ ▍ ✓ Star.Wars.Episode.III.2005.1080p.BluRay.x264-GROUP                [USED] │
+│     es · SRT · UTF-8 · 23.976fps · 3.2k dl · Wyzie/charlie                   │
+│   ↓ Star.Wars.III.Revenge.of.the.Sith.2005.720p.WEBRip                       │
+│     es · SRT · UTF-8 · [HI] · 25fps · 980 dl · Wyzie/oscar                   │
+│   ✕ Star.Wars.III.2005.DVDScr.XviD-OLD                                 [BAD] │
+│     es · SRT · CP1252 · 25fps · 120 dl · Wyzie/delta                         │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│ Saves beside movie as <title>.<lang>.srt · [b] flags out-of-sync             │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ [Enter]  apply   [b]  bad sync   [f]  filter   [s]  sort   …       [Esc]  back

@@ -65,6 +65,128 @@ pub fn put_trunc(buf: &mut Buffer, x: u16, y: u16, text: &str, max: u16, style: 
     put(buf, x, y, "\u{2026}", 1, style)
 }
 
+/// Minimum terminal width (columns) for side-by-side dual-pane layouts.
+pub const DUAL_PANE_MIN_WIDTH: u16 = 84;
+
+/// Split `area` horizontally with a 1-column gap into `(left, Some(right))`
+/// when `area.width >= DUAL_PANE_MIN_WIDTH`, or `(area, None)` on compact grids.
+pub fn split_panes(area: Rect, left_pct: u16, left_min: u16) -> (Rect, Option<Rect>) {
+    if area.width < DUAL_PANE_MIN_WIDTH {
+        return (area, None);
+    }
+    let gap = 1u16;
+    let max_left = area.width.saturating_sub(28 + gap);
+    let left_w = ((u32::from(area.width) * u32::from(left_pct)) / 100)
+        .max(u32::from(left_min))
+        .min(u32::from(max_left)) as u16;
+    let right_w = area.width.saturating_sub(left_w + gap);
+    (
+        Rect::new(area.x, area.y, left_w, area.height),
+        Some(Rect::new(
+            area.x + left_w + gap,
+            area.y,
+            right_w,
+            area.height,
+        )),
+    )
+}
+
+/// Deterministic 11×11 placeholder QR pattern for headless/CI tests when `qrencode` is absent.
+pub fn fallback_qr() -> QrCode {
+    QrCode {
+        width: 11,
+        height: 11,
+        modules: (0..121).map(|i| i % 2 == 0).collect(),
+    }
+}
+
+/// Draw `qr` into `area` when the terminal cells fit cleanly, or show `fallback`.
+pub fn draw_qr_fit(buf: &mut Buffer, area: Rect, design: &Design, qr: &QrCode, fallback: &str) {
+    let (need_w, need_h) = qr.cell_size();
+    if area.width >= need_w && area.height >= need_h {
+        draw_qr(buf, area, design, qr);
+    } else if area.height >= 1 && area.width >= 8 {
+        put_trunc(
+            buf,
+            area.x,
+            area.y,
+            fallback,
+            area.width,
+            design.style(TextStyle::Dim),
+        );
+    }
+}
+
+/// Split `text` into display-width-bounded lines (CJK/wide-char safe via
+/// `unicode-width`), stopping after `max_lines`.
+pub fn wrap_lines(text: &str, max_width: usize, max_lines: usize) -> Vec<String> {
+    if max_lines == 0 {
+        return Vec::new();
+    }
+    let w = max_width.max(1);
+    let mut lines = Vec::new();
+    let mut cur = String::new();
+    let mut cur_w = 0usize;
+    for ch in text.chars() {
+        let cw = UnicodeWidthChar::width(ch).unwrap_or(0);
+        if cur_w + cw > w && !cur.is_empty() {
+            lines.push(cur);
+            cur = String::new();
+            cur_w = 0;
+            if lines.len() >= max_lines {
+                break;
+            }
+        }
+        cur.push(ch);
+        cur_w += cw;
+    }
+    if !cur.is_empty() && lines.len() < max_lines {
+        lines.push(cur);
+    }
+    lines
+}
+
+/// Write `text` wrapped across consecutive rows up to `bottom` (display-width
+/// safe via `unicode-width`). Returns the next available `y`.
+pub fn put_wrap(
+    buf: &mut Buffer,
+    x: u16,
+    mut y: u16,
+    width: u16,
+    bottom: u16,
+    text: &str,
+    style: Style,
+) -> u16 {
+    if width == 0 || y >= bottom {
+        return y;
+    }
+    let max = width as usize;
+    let mut remaining = text;
+    while !remaining.is_empty() && y < bottom {
+        if UnicodeWidthStr::width(remaining) <= max {
+            put(buf, x, y, remaining, width, style);
+            return y.saturating_add(1);
+        }
+        let mut cut = 0usize;
+        let mut width_used = 0usize;
+        for ch in remaining.chars() {
+            let w = UnicodeWidthChar::width(ch).unwrap_or(0);
+            if width_used + w > max {
+                break;
+            }
+            width_used += w;
+            cut += ch.len_utf8();
+        }
+        if cut == 0 {
+            return y.saturating_add(1);
+        }
+        put(buf, x, y, &remaining[..cut], width, style);
+        remaining = remaining[cut..].trim_start();
+        y = y.saturating_add(1);
+    }
+    y
+}
+
 /// The same truncation rule, but the text is right-aligned inside `area`.
 fn put_right(buf: &mut Buffer, area: Rect, y: u16, text: &str, style: Style, floor: u16) {
     let width = UnicodeWidthStr::width(text) as u16;

@@ -173,6 +173,23 @@ pub fn write_atomic(target: &Path, body: &str) -> Result<(), String> {
 
 /// [`write_atomic`] for a body that is not text.
 pub fn write_atomic_bytes(target: &Path, body: &[u8]) -> Result<(), String> {
+    write_atomic_bytes_mode(target, body, None)
+}
+
+/// [`write_atomic`] with explicit Unix file permissions applied at creation
+/// time (`OpenOptionsExt::mode`) so secrets never have a `0644 -> 0600` TOCTOU
+/// window on disk.
+pub fn write_atomic_mode(target: &Path, body: &str, mode: u32) -> Result<(), String> {
+    write_atomic_bytes_mode(target, body.as_bytes(), Some(mode))
+}
+
+/// [`write_atomic_bytes`] with explicit Unix file permissions applied at
+/// creation time.
+pub fn write_atomic_bytes_mode(
+    target: &Path,
+    body: &[u8],
+    mode: Option<u32>,
+) -> Result<(), String> {
     use std::io::Write;
 
     let parent = match target.parent() {
@@ -182,7 +199,19 @@ pub fn write_atomic_bytes(target: &Path, body: &[u8]) -> Result<(), String> {
     fs::create_dir_all(parent)
         .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
     let temp = sibling(target, "new");
-    let written = fs::File::create(&temp).and_then(|mut file| {
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    if let Some(m) = mode {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(m);
+    }
+    let written = opts.open(&temp).and_then(|mut file| {
+        #[cfg(unix)]
+        if let Some(m) = mode {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(fs::Permissions::from_mode(m))?;
+        }
         file.write_all(body)?;
         file.sync_all()
     });
@@ -617,5 +646,25 @@ mod tests {
             .collect();
         let summary = diff_summary(&long_old, &long_new);
         assert!(summary.contains("4 more"), "{summary}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_atomic_mode_enforces_mode_on_create_and_overwrite() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp = Temp::new("atomic-mode");
+        let target = temp.paths().home.join("secret.json");
+        write_atomic_bytes_mode(&target, b"first", Some(0o600)).unwrap();
+        let mode = fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert_eq!(fs::read(&target).unwrap(), b"first");
+
+        // Overwrite an existing world-readable file and verify permissions tighten to 0600.
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o644)).unwrap();
+        write_atomic_mode(&target, "second", 0o600).unwrap();
+        let mode = fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert_eq!(fs::read_to_string(&target).unwrap(), "second");
     }
 }

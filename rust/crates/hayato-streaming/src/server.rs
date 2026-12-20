@@ -72,6 +72,8 @@ pub struct ServedInfo {
     pub mode: PlayMode,
 }
 
+type SubtitleSlot = Arc<Mutex<Option<(u64, Vec<u8>)>>>;
+
 #[derive(Clone)]
 struct Shared {
     stop: Arc<AtomicBool>,
@@ -80,6 +82,10 @@ struct Shared {
     conns: Arc<AtomicUsize>,
     progress: Arc<Mutex<Option<media::FfmpegProgress>>>,
     fetched: Arc<AtomicBool>,
+    subtitle: SubtitleSlot,
+    next_sub: Arc<AtomicU64>,
+    sub_base_url: String,
+    start_secs: Arc<AtomicU64>,
 }
 
 pub struct MediaServer {
@@ -115,7 +121,8 @@ impl MediaServer {
             IpAddr::V6(v6) => format!("[{v6}]"),
         };
         let encoded_name = percent_encode(&target.name);
-        let url = format!("http://{host}:{port}/s/{token}/{encoded_name}");
+        let sub_base_url = format!("http://{host}:{port}/s/{token}");
+        let url = format!("{sub_base_url}/{encoded_name}");
         let info = ServedInfo {
             url,
             host,
@@ -129,6 +136,10 @@ impl MediaServer {
             conns: Arc::new(AtomicUsize::new(0)),
             progress: Arc::new(Mutex::new(None)),
             fetched: Arc::new(AtomicBool::new(false)),
+            subtitle: Arc::new(Mutex::new(None)),
+            next_sub: Arc::new(AtomicU64::new(1)),
+            sub_base_url,
+            start_secs: Arc::new(AtomicU64::new(0)),
         };
         let threads: Arc<Mutex<Vec<JoinHandle<()>>>> = Arc::new(Mutex::new(Vec::new()));
         let accept_shared = shared.clone();
@@ -190,6 +201,34 @@ impl MediaServer {
     /// the media URL.
     pub fn has_fetched(&self) -> bool {
         self.shared.fetched.load(Ordering::Relaxed)
+    }
+
+    /// Register UTF-8 SRT bytes under the active session token and return the
+    /// ephemeral subtitle URL (`http://<host>:<port>/s/<token>/sub-<gen>.srt`).
+    pub fn set_subtitle(&self, srt_utf8: String) -> String {
+        let sub_id = self.shared.next_sub.fetch_add(1, Ordering::Relaxed);
+        if let Ok(mut slot) = self.shared.subtitle.lock() {
+            *slot = Some((sub_id, srt_utf8.into_bytes()));
+        }
+        format!("{}/sub-{sub_id}.srt", self.shared.sub_base_url)
+    }
+
+    pub fn clear_subtitle(&self) {
+        if let Ok(mut slot) = self.shared.subtitle.lock() {
+            *slot = None;
+        }
+    }
+
+    pub fn subtitle_url(&self) -> Option<String> {
+        let slot = self.shared.subtitle.lock().ok()?;
+        let (sub_id, _) = slot.as_ref()?;
+        Some(format!("{}/sub-{sub_id}.srt", self.shared.sub_base_url))
+    }
+
+    /// Set the `-ss` start offset (seconds) used when respawning `ffmpeg` for
+    /// remux/transcode streams during a subtitle re-push.
+    pub fn set_start_secs(&self, secs: u64) {
+        self.shared.start_secs.store(secs, Ordering::Relaxed);
     }
 
     /// Stop accepting, kill any ffmpeg child, and wait for connection threads.
@@ -462,12 +501,47 @@ fn handle_connection(
         send_error(&mut stream, "404 Not Found", "not found");
         return Ok(());
     };
-    let supplied = rest.split('/').next().unwrap_or("");
+    let mut segs = rest.split('/');
+    let supplied = segs.next().unwrap_or("");
     if !constant_time_eq(supplied.as_bytes(), token.as_bytes()) {
         send_error(&mut stream, "403 Forbidden", "bad token");
         return Ok(());
     }
+    let tail = segs.next().unwrap_or("");
+    if tail.starts_with("sub-") && tail.ends_with(".srt") {
+        let sub_gen = tail
+            .strip_prefix("sub-")
+            .and_then(|s| s.strip_suffix(".srt"))
+            .and_then(|s| s.parse::<u64>().ok());
+        let data = sub_gen.and_then(|want| {
+            shared.subtitle.lock().ok().and_then(|slot| {
+                slot.as_ref()
+                    .filter(|(have, _)| *have == want)
+                    .map(|(_, bytes)| bytes.clone())
+            })
+        });
+        let Some(bytes) = data else {
+            send_error(&mut stream, "404 Not Found", "subtitle not found");
+            return Ok(());
+        };
+        let out_headers = [
+            ("Content-Type", "text/srt; charset=utf-8".into()),
+            ("Content-Length", bytes.len().to_string()),
+            ("Accept-Ranges", "none".into()),
+            ("transferMode.dlna.org", "Interactive".into()),
+        ];
+        let _ = write_head(&mut stream, "200 OK", &out_headers);
+        if method != "HEAD" {
+            let _ = stream.write_all(&bytes);
+            let _ = stream.flush();
+        }
+        return Ok(());
+    }
     shared.fetched.store(true, Ordering::Relaxed);
+    let sub_url = shared.subtitle.lock().ok().and_then(|slot| {
+        slot.as_ref()
+            .map(|(sub_id, _)| format!("{}/sub-{sub_id}.srt", shared.sub_base_url))
+    });
     let range_header = headers
         .iter()
         .find(|(name, _)| name == "range")
@@ -475,7 +549,7 @@ fn handle_connection(
 
     if target.mode.is_stream() {
         if method == "HEAD" {
-            let mut out_headers = stream_headers(target);
+            let mut out_headers = stream_headers(target, sub_url.as_deref());
             out_headers.push(("Content-Length", "0".into()));
             let _ = write_head(&mut stream, "200 OK", &out_headers);
             return Ok(());
@@ -488,11 +562,12 @@ fn handle_connection(
         range_header,
         method == "HEAD",
         &shared.stop,
+        sub_url.as_deref(),
     )
 }
 
-fn stream_headers(target: &ServeTarget) -> Vec<(&'static str, String)> {
-    vec![
+fn stream_headers(target: &ServeTarget, sub_url: Option<&str>) -> Vec<(&'static str, String)> {
+    let mut headers = vec![
         ("Content-Type", target.mode.mime(&target.mime)),
         ("Accept-Ranges", "none".into()),
         ("transferMode.dlna.org", "Streaming".into()),
@@ -500,7 +575,11 @@ fn stream_headers(target: &ServeTarget) -> Vec<(&'static str, String)> {
             "contentFeatures.dlna.org",
             target.mode.dlna_features().to_string(),
         ),
-    ]
+    ];
+    if let Some(sub) = sub_url {
+        headers.push(("CaptionInfo.sec.samsung.com", sub.to_string()));
+    }
+    headers
 }
 
 fn serve_file(
@@ -509,6 +588,7 @@ fn serve_file(
     range_header: Option<&str>,
     head_only: bool,
     stop: &Arc<AtomicBool>,
+    sub_url: Option<&str>,
 ) -> Result<()> {
     let mut file = File::open(&target.path).map_err(|e| format!("open media: {e}"))?;
     let total = file
@@ -549,6 +629,9 @@ fn serve_file(
     if matches!(selection, ByteRange::Partial { .. }) {
         let end = start + length.saturating_sub(1);
         headers.push(("Content-Range", format!("bytes {start}-{end}/{total}")));
+    }
+    if let Some(sub) = sub_url {
+        headers.push(("CaptionInfo.sec.samsung.com", sub.to_string()));
     }
     write_head(stream, status, &headers).map_err(|e| format!("write response: {e}"))?;
     if head_only || length == 0 {
@@ -593,7 +676,7 @@ fn stream_ffmpeg(stream: &mut TcpStream, target: &ServeTarget, shared: &Shared) 
     if let Ok(mut slot) = shared.progress.lock() {
         *slot = None;
     }
-    let args = match &target.url {
+    let mut args = match &target.url {
         Some(url) => vec![
             "-hide_banner".to_string(),
             "-loglevel".to_string(),
@@ -611,6 +694,14 @@ fn stream_ffmpeg(stream: &mut TcpStream, target: &ServeTarget, shared: &Shared) 
         ],
         None => media::ffmpeg_args(&target.path, &target.mode),
     };
+    let start_secs = shared.start_secs.load(Ordering::Relaxed);
+    if start_secs > 0 {
+        // Place `-ss <secs>` right before `-i` for fast input seek on respawn.
+        if let Some(idx) = args.iter().position(|a| a == "-i") {
+            args.insert(idx, start_secs.to_string());
+            args.insert(idx, "-ss".to_string());
+        }
+    }
     let mut child = match Command::new("ffmpeg")
         .args(&args)
         .stdin(Stdio::null())
@@ -653,7 +744,11 @@ fn stream_ffmpeg(stream: &mut TcpStream, target: &ServeTarget, shared: &Shared) 
     if let Ok(mut guard) = shared.children.lock() {
         guard.push((id, child));
     }
-    let headers = stream_headers(target);
+    let sub_url = shared.subtitle.lock().ok().and_then(|slot| {
+        slot.as_ref()
+            .map(|(sub_id, _)| format!("{}/sub-{sub_id}.srt", shared.sub_base_url))
+    });
+    let headers = stream_headers(target, sub_url.as_deref());
     let mut headers: Vec<(&str, String)> = headers
         .into_iter()
         .filter(|(name, _)| *name != "Content-Length")

@@ -60,6 +60,9 @@ pub fn detect_kind(path: &Path) -> FileKind {
         || lower.ends_with(".mov")
         || lower.ends_with(".avi")
         || lower.ends_with(".m4v")
+        || lower.ends_with(".ts")
+        || lower.ends_with(".m2ts")
+        || lower.ends_with(".mts")
     {
         FileKind::Video
     } else if lower.ends_with(".mp3")
@@ -95,6 +98,15 @@ pub fn questions(
 ) -> Vec<Question> {
     let mut rows = Vec::new();
     let mut keys = Vec::new();
+
+    if kind == FileKind::Video {
+        rows.push(row(
+            "Cast to TV\u{2026}",
+            "DLNA · opens Streaming with this file ready",
+            Glyph::Display,
+        ));
+        keys.push("cast".to_string());
+    }
 
     if kind == FileKind::Directory {
         let du_detail = cached_du
@@ -255,6 +267,14 @@ pub fn menu_for_path(
         };
 
         match action.as_str() {
+            "cast" => {
+                let target_str = target.to_string_lossy();
+                crate::system::spawn_detached_argv(
+                    "hayato",
+                    &["streaming", "--file", target_str.as_ref()],
+                );
+                return Ok(0);
+            }
             "share" | "drop" => {
                 return super::share::open(
                     super::share::SharePayload::from_path(target.to_path_buf()),

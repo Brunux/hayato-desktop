@@ -1,0 +1,24 @@
+Hayato · Streaming           Subs · Spanish · Star.Wars.III.es.srt · sync +0.0s
+────────────────────────────────────────────────────────────────────────────────
+╭ Subtitles · Star.Wars.Episode.III.2005.1080p.BluRay.mkv ─────────────────────╮
+│ Active   Spanish · Star.Wars.III.es.srt · sync +0.0s                         │
+│ Service  Wyzie Subs (es) · ready                                             │
+│                                                                              │
+│ ▍   Off  disable captions                                                   │
+│     Spanish · Star.Wars.III.es.srt  local sidecar · active                  │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│ Sync  +0.0s   FPS: Normal   (re-pushes at 0:12/1:02:03)                      │
+│  { -2s   [ -0.5s   0 reset   ] +0.5s   } +2s   f fps           [Tab] actions │
+│                                                                              │
+│                                                                              │
+│  Enter apply   o search   w setup   d off   Esc back           [Tab] actions │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ [Enter]  apply   [[]]  ±0.5s   [o]  search   [w]  setup   …        [Esc]  back

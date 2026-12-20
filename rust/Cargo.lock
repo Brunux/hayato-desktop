@@ -1983,6 +1983,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "hayato-agent"
+version = "0.0.0"
+dependencies = [
+ "chrono",
+ "hayato-mcp",
+ "hayato-theme",
+ "hayato-ui",
+ "libc",
+ "ratatui",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "hayato-cassette"
 version = "0.0.0"
 dependencies = [
@@ -2006,9 +2020,12 @@ dependencies = [
  "chrono",
  "dirs",
  "evdev",
+ "hayato-agent",
+ "hayato-connect",
  "hayato-games-core",
  "hayato-mcp",
- "hayato-streaming",
+ "hayato-share",
+ "hayato-software",
  "hayato-theme",
  "hayato-ui",
  "image",
@@ -2018,13 +2035,27 @@ dependencies = [
  "ratatui-image",
  "serde",
  "serde_json",
- "steamroom",
- "steamroom-client",
  "tachyonfx",
  "tempfile",
- "tokio",
- "tungstenite 0.28.0",
  "unicode-width 0.2.2",
+]
+
+[[package]]
+name = "hayato-connect"
+version = "0.0.0"
+dependencies = [
+ "chrono",
+ "dirs",
+ "hayato-share",
+ "hayato-theme",
+ "hayato-ui",
+ "libc",
+ "openssl",
+ "ratatui",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tungstenite 0.28.0",
 ]
 
 [[package]]
@@ -2113,6 +2144,48 @@ dependencies = [
  "wayland-protocols",
  "wayland-protocols-wlr",
  "zbus",
+]
+
+[[package]]
+name = "hayato-share"
+version = "0.0.0"
+dependencies = [
+ "dirs",
+ "hayato-theme",
+ "libc",
+ "openssl",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "hayato-software"
+version = "0.0.0"
+dependencies = [
+ "hayato-theme",
+ "hayato-ui",
+ "ratatui",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "unicode-width 0.2.2",
+]
+
+[[package]]
+name = "hayato-steam"
+version = "0.0.0"
+dependencies = [
+ "hayato-theme",
+ "hayato-ui",
+ "ratatui",
+ "serde",
+ "serde_json",
+ "steamroom",
+ "steamroom-client",
+ "tempfile",
+ "tokio",
+ "unicode-width 0.2.2",
 ]
 
 [[package]]

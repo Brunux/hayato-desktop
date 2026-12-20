@@ -1,13 +1,12 @@
-Hayato · Streaming                                                      Playing
+Hayato · Streaming                                       Playing · 0:12/1:02:03
 ────────────────────────────────────────────────────────────────────────────────
 ╭ Keys in this window ─────────────────────────────────────────────────────────╮
 │ This screen                                                                  │
-│ Space        pause                                                           │
+│ Space        play/pause                                                      │
 │ ←→           ±10s                                                            │
-│ +-           vol                                                             │
-│ m            mute                                                            │
+│ s            subs                                                            │
 │ x            stop                                                            │
-│ t            tv                                                              │
+│ ?            keys                                                            │
 │ Esc          close                                                           │
 │                                                                              │
 │ Everywhere                                                                   │
@@ -18,6 +17,7 @@ Hayato · Streaming                                                      Playing
 │ ^R           refresh                                                         │
 │ Tab          row actions                                                     │
 │ ^1..N        hub tab                                                         │
+│ ?            keys in this window                                             │
 │                                                                              │
 │ All keys: Alt+/ (Help · Keys)                                                │
 ╰──────────────────────────────────────────────────────────────────────────────╯

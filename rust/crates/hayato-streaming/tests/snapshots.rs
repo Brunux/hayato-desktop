@@ -7,13 +7,16 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use hayato_streaming::pick::{PickEntry, PickState};
 use hayato_streaming::screen::{
     AfterStop, Fixture, Phase, RetryTarget, SourceMode, StreamingScreen,
 };
 use hayato_streaming::session::{CastStep, TransportSnapshot};
 use hayato_streaming::ssdp::Device;
-use hayato_streaming::store::{RecentFile, StoredState};
-use hayato_ui::{App, Design, Header};
+use hayato_streaming::store::{RecentFile, StoredState, SubtitleTryStatus};
+use hayato_streaming::sub_ui::{SubReturnTo, SubUiState, SubWizardStep};
+use hayato_streaming::subtitles::{SubProvider, SubtitleResult, SubtitleTrack, TrackSource};
+use hayato_ui::{App, Design, Glyph, Header, Row};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
@@ -29,6 +32,7 @@ const STATES: &[&str] = &[
     "source-file",
     "source-url",
     "source-url-proxy",
+    "pick-file",
     "casting-probe",
     "casting-remux",
     "casting-transcode",
@@ -36,6 +40,9 @@ const STATES: &[&str] = &[
     "playing-paused",
     "playing-live",
     "playing-pointer",
+    "subtitles",
+    "subtitle-search",
+    "subtitle-wizard",
     "stopping",
     "failed-cast",
     "failed-source",
@@ -83,12 +90,12 @@ fn base_recents(proxy: bool) -> StoredState {
         tvs: vec![lg_tv().to_saved(), bedroom_tv().to_saved()],
         recents: vec![
             RecentFile {
-                path: "Cargo.toml".into(),
+                path: "Videos/Inception.2010.1080p.WEB-DL.x264.AAC.mkv".into(),
                 played_at: 1,
                 missing: false,
             },
             RecentFile {
-                path: "src/lib.rs".into(),
+                path: "Downloads/Dune.Part.Two.2024.2160p.HEVC.mkv".into(),
                 played_at: 1,
                 missing: false,
             },
@@ -311,6 +318,51 @@ fn playing_pointer_variant_swaps_the_key_band_for_action_pills() {
 }
 
 #[test]
+fn pick_file_lists_parent_dirs_and_media_on_both_grids() {
+    for (width, height) in SIZES {
+        let pick = PickState::from_fixture(
+            "~/Videos/",
+            vec![
+                Row::new("..").glyph(Glyph::ArrowUp).detail("parent folder"),
+                Row::new("holiday/").glyph(Glyph::Folder),
+                Row::new("demo.mkv")
+                    .glyph(Glyph::Video)
+                    .detail("1.4 GB · today"),
+                Row::new("concert.mkv")
+                    .glyph(Glyph::Video)
+                    .detail("2.1 GB · last week"),
+                Row::new("notes.txt")
+                    .glyph(Glyph::File)
+                    .detail("2 KB · yesterday"),
+            ],
+            vec![
+                PickEntry::Parent(PathBuf::from("/home/brunux")),
+                PickEntry::Dir(PathBuf::from("/home/brunux/Videos/holiday")),
+                PickEntry::File(PathBuf::from("/home/brunux/Videos/demo.mkv")),
+                PickEntry::File(PathBuf::from("/home/brunux/Videos/concert.mkv")),
+                PickEntry::File(PathBuf::from("/home/brunux/Videos/notes.txt")),
+            ],
+            "1 dir · 3 files",
+            None,
+        );
+        let mut screen = StreamingScreen::from_fixture(fixture(
+            Phase::PickFile,
+            vec![lg_tv(), bedroom_tv()],
+            false,
+        ))
+        .with_pick_state(pick);
+        let backend = TestBackend::new(width, height);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let mut app = App::new(Header::new("Hayato").subtitle("Streaming"))
+            .design(design())
+            .screen(&mut screen);
+        terminal.draw(|frame| app.render(frame)).unwrap();
+        let rendered = text(terminal.backend().buffer());
+        snapshot(&format!("streaming-pick-file-{width}x{height}"), &rendered);
+    }
+}
+
+#[test]
 fn stopping_says_what_teardown_is_doing() {
     snapshots("stopping", || {
         fixture(
@@ -362,6 +414,147 @@ fn help_overlay_builds_from_the_key_band() {
             &format!("streaming-help-playing-{width}x{height}"),
             &rendered,
         );
+    }
+}
+
+#[test]
+fn subtitles_panel_and_search_and_wizard_render_cleanly() {
+    let movie = PathBuf::from("/home/brunux/Videos/Star.Wars.Episode.III.2005.1080p.BluRay.mkv");
+    let sample_srt = b"1\n00:00:10,000 --> 00:00:16,000\nThis is where the fun begins.\n";
+
+    let results = vec![
+        SubtitleResult {
+            id: "wyzie-a".into(),
+            release: "Star.Wars.Episode.III.2005.1080p.BluRay.x264-GROUP".into(),
+            language: "es".into(),
+            provider: SubProvider::Wyzie,
+            source_site: "charlie".into(),
+            format: "srt".into(),
+            encoding: "UTF-8".into(),
+            hearing_impaired: false,
+            forced: false,
+            fps: "23.976".into(),
+            downloads: Some(3240),
+            uploader: String::new(),
+            match_label: "high match",
+            matched_tags: vec!["1080p", "BluRay"],
+            download_url: "https://sub.wyzie.io/c/a".into(),
+            file_id: None,
+        },
+        SubtitleResult {
+            id: "wyzie-b".into(),
+            release: "Star.Wars.III.Revenge.of.the.Sith.2005.720p.WEBRip".into(),
+            language: "es".into(),
+            provider: SubProvider::Wyzie,
+            source_site: "oscar".into(),
+            format: "srt".into(),
+            encoding: "UTF-8".into(),
+            hearing_impaired: true,
+            forced: false,
+            fps: "25".into(),
+            downloads: Some(980),
+            uploader: String::new(),
+            match_label: "partial",
+            matched_tags: vec![],
+            download_url: "https://sub.wyzie.io/c/b".into(),
+            file_id: None,
+        },
+        SubtitleResult {
+            id: "wyzie-c".into(),
+            release: "Star.Wars.III.2005.DVDScr.XviD-OLD".into(),
+            language: "es".into(),
+            provider: SubProvider::Wyzie,
+            source_site: "delta".into(),
+            format: "srt".into(),
+            encoding: "CP1252".into(),
+            hearing_impaired: false,
+            forced: false,
+            fps: "25".into(),
+            downloads: Some(120),
+            uploader: String::new(),
+            match_label: "partial",
+            matched_tags: vec![],
+            download_url: "https://sub.wyzie.io/c/c".into(),
+            file_id: None,
+        },
+    ];
+
+    for (name, phase) in [
+        (
+            "subtitles",
+            Phase::Subtitles {
+                return_to: SubReturnTo::Playing,
+            },
+        ),
+        (
+            "subtitle-search",
+            Phase::SubtitleSearch {
+                return_to: SubReturnTo::Playing,
+            },
+        ),
+        (
+            "subtitle-wizard",
+            Phase::SubtitleWizard {
+                step: SubWizardStep::Provider,
+                return_to: SubReturnTo::Playing,
+            },
+        ),
+    ] {
+        for (width, height) in SIZES {
+            let mut f = fixture(phase.clone(), vec![lg_tv(), bedroom_tv()], false);
+            f.title = "Star.Wars.Episode.III.2005.1080p.BluRay.mkv".into();
+            f.source_text = movie.display().to_string();
+            f.recents.subtitles.provider = Some(SubProvider::Wyzie);
+            f.recents.subtitles.default_lang = "es".into();
+            f.recents.subtitles.api_key = Some("redacted-key".into());
+            f.recents.record_subtitle_status(
+                "Star.Wars.Episode.III.2005.1080p.BluRay.mkv",
+                "wyzie-a",
+                "Star.Wars.Episode.III.2005.1080p.BluRay.x264-GROUP",
+                SubtitleTryStatus::Applied,
+                0,
+            );
+            f.recents.record_subtitle_status(
+                "Star.Wars.Episode.III.2005.1080p.BluRay.mkv",
+                "wyzie-c",
+                "Star.Wars.III.2005.DVDScr.XviD-OLD",
+                SubtitleTryStatus::OutOfSync,
+                0,
+            );
+
+            let mut sub = SubUiState::new(&f.recents.subtitles);
+            sub.movie_path = Some(movie.clone());
+            sub.search_query
+                .set("Star Wars Episode III Revenge of the Sith 2005");
+            sub.tracks = vec![
+                SubtitleTrack::off(),
+                SubtitleTrack {
+                    label: "Spanish · Star.Wars.III.es.srt".into(),
+                    language: "es".into(),
+                    detail: "local sidecar".into(),
+                    source: TrackSource::Local {
+                        path: PathBuf::from("/home/brunux/Videos/Star.Wars.III.es.srt"),
+                        is_vtt: false,
+                    },
+                },
+            ];
+            sub.active_index = 1;
+            sub.active_label = "Spanish · Star.Wars.III.es.srt".into();
+            sub.active_raw = Some((false, sample_srt.to_vec()));
+            sub.rebuild_cues();
+            sub.results = results.clone();
+
+            let mut screen = StreamingScreen::from_fixture(f).with_sub_state(sub);
+            let mut app = App::new(Header::new("Hayato").subtitle("Streaming"))
+                .design(design())
+                .screen(&mut screen);
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            terminal.draw(|frame| app.render(frame)).unwrap();
+            snapshot(
+                &format!("streaming-{name}-{width}x{height}"),
+                &text(terminal.backend().buffer()),
+            );
+        }
     }
 }
 

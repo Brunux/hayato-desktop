@@ -121,3 +121,170 @@ fn help_is_allowed_everywhere_but_while_typing_a_source() {
     });
     assert!(choosing.allows_help_key());
 }
+
+#[test]
+fn ctrl_o_opens_pick_file_disables_help_and_esc_returns_to_source() {
+    let mut s = screen(SourceMode::File, "draft.mkv");
+    assert_eq!(
+        send(
+            &mut s,
+            KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL)
+        ),
+        Outcome::Consumed
+    );
+    assert_eq!(s.phase_name(), "pick-file");
+    assert!(!s.allows_help_key());
+    assert!(hint_keys(&s).iter().any(|k| k == "^H"));
+    // Typing filters; first Esc clears filter, second Esc returns to Source.
+    assert_eq!(send(&mut s, press(KeyCode::Char('m'))), Outcome::Consumed);
+    assert_eq!(send(&mut s, press(KeyCode::Esc)), Outcome::Consumed);
+    assert_eq!(s.phase_name(), "pick-file");
+    assert_eq!(send(&mut s, press(KeyCode::Esc)), Outcome::Consumed);
+    assert_eq!(s.phase_name(), "source-file");
+}
+
+#[test]
+fn esc_in_failed_returns_to_source_instead_of_closing() {
+    let mut s = StreamingScreen::from_fixture(Fixture {
+        phase: Phase::Failed {
+            retry: hayato_streaming::screen::RetryTarget::Cast,
+        },
+        devices: vec![tv()],
+        selected_tv: Some("uuid:mock".into()),
+        source_mode: SourceMode::File,
+        recents: StoredState::default(),
+        title: String::new(),
+        source_text: "demo.mkv".into(),
+        reason: String::new(),
+        mode_label: "",
+        url: String::new(),
+        transport: TransportSnapshot::default(),
+        error_text: "TV did not answer".into(),
+        input_text: "demo.mkv".into(),
+        progress: None,
+        pointer_mode: false,
+    });
+    assert!(hint_keys(&s).iter().any(|k| k == "?"));
+    assert_eq!(send(&mut s, press(KeyCode::Esc)), Outcome::Consumed);
+    assert_eq!(s.phase_name(), "source-file");
+}
+
+#[test]
+fn parse_tui_args_accepts_file_flag_and_rejects_cli_subcommands() {
+    assert_eq!(hayato_streaming::parse_tui_args(&[]), Some(None));
+    assert_eq!(
+        hayato_streaming::parse_tui_args(&["--file".into(), "/tmp/demo.mkv".into()]),
+        Some(Some("/tmp/demo.mkv".into()))
+    );
+    assert_eq!(
+        hayato_streaming::parse_tui_args(&["tui".into(), "--file".into(), "/tmp/a.mp4".into()]),
+        Some(Some("/tmp/a.mp4".into()))
+    );
+    assert_eq!(hayato_streaming::parse_tui_args(&["discover".into()]), None);
+}
+
+#[test]
+fn playing_s_opens_subtitles_and_sync_keys_update_offset() {
+    let mut recents = StoredState::default();
+    recents.subtitles.provider = Some(hayato_streaming::subtitles::SubProvider::Wyzie);
+    recents.subtitles.api_key = Some("test-key".into());
+    let mut s = StreamingScreen::from_fixture(Fixture {
+        phase: Phase::Playing,
+        devices: vec![tv()],
+        selected_tv: Some("uuid:mock".into()),
+        source_mode: SourceMode::File,
+        recents,
+        title: "Inception.2010.1080p.WEB-DL.mkv".into(),
+        source_text: "/home/brunux/Videos/Inception.2010.1080p.WEB-DL.mkv".into(),
+        reason: String::new(),
+        mode_label: "remux",
+        url: String::new(),
+        transport: TransportSnapshot::default(),
+        error_text: String::new(),
+        input_text: String::new(),
+        progress: None,
+        pointer_mode: false,
+    });
+    assert_eq!(send(&mut s, press(KeyCode::Char('s'))), Outcome::Consumed);
+    assert_eq!(s.phase_name(), "subtitles");
+    assert_eq!(send(&mut s, press(KeyCode::Char(']'))), Outcome::Consumed);
+    assert_eq!(send(&mut s, press(KeyCode::Char('['))), Outcome::Consumed);
+    assert_eq!(send(&mut s, press(KeyCode::Char('o'))), Outcome::Consumed);
+    assert_eq!(s.phase_name(), "subtitle-search");
+    assert!(hint_keys(&s).iter().any(|k| k == "b"));
+    assert_eq!(send(&mut s, press(KeyCode::Esc)), Outcome::Consumed);
+    assert_eq!(s.phase_name(), "subtitles");
+    // No live CastWorker in fixture, so return_from_subtitles falls back safely to Source.
+    assert_eq!(send(&mut s, press(KeyCode::Esc)), Outcome::Consumed);
+    assert_eq!(s.phase_name(), "source-file");
+}
+
+#[test]
+fn subtitle_search_hit_uses_stride_2_scroll_and_visible_results() {
+    use hayato_streaming::sub_ui::{SearchFilter, SubReturnTo, SubUiState};
+    use hayato_streaming::subtitles::{SubProvider, SubtitleResult};
+    use hayato_ui::{App, Header};
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    let mk = |id: &str, rel: &str, hi: bool| SubtitleResult {
+        id: id.into(),
+        release: rel.into(),
+        language: "es".into(),
+        provider: SubProvider::Wyzie,
+        source_site: "charlie".into(),
+        format: "srt".into(),
+        encoding: "UTF-8".into(),
+        hearing_impaired: hi,
+        forced: false,
+        fps: "23.976".into(),
+        downloads: Some(100),
+        uploader: String::new(),
+        match_label: "partial",
+        matched_tags: vec![],
+        download_url: format!("https://sub.wyzie.io/c/{id}"),
+        file_id: None,
+    };
+    let recents = StoredState::default();
+    let mut sub = SubUiState::new(&recents.subtitles);
+    sub.results = vec![
+        mk("r0", "First.HI", true),
+        mk("r1", "Second.Clean", false),
+        mk("r2", "Third.Clean", false),
+    ];
+    sub.search_filter = SearchFilter::NoHi;
+    sub.search_cursor = 1;
+    sub.search_scroll = 1; // scrolls past r1 so slot 0 points to visible index 1 (r2).
+
+    let mut s = StreamingScreen::from_fixture(Fixture {
+        phase: Phase::SubtitleSearch {
+            return_to: SubReturnTo::Playing,
+        },
+        devices: vec![tv()],
+        selected_tv: Some("uuid:mock".into()),
+        source_mode: SourceMode::File,
+        recents,
+        title: "movie.mkv".into(),
+        source_text: "/tmp/movie.mkv".into(),
+        reason: String::new(),
+        mode_label: "remux",
+        url: String::new(),
+        transport: TransportSnapshot::default(),
+        error_text: String::new(),
+        input_text: String::new(),
+        progress: None,
+        pointer_mode: false,
+    })
+    .with_sub_state(sub);
+
+    let mut app = App::new(Header::new("Hayato").subtitle("Streaming"))
+        .design(Design::solarized().with_reduced_motion(true))
+        .screen(&mut s);
+    let mut terminal = Terminal::new(TestBackend::new(152, 45)).unwrap();
+    terminal.draw(|frame| app.render(frame)).unwrap();
+
+    // First visible row inside the Search Online list card (left pane starts after TV rail).
+    let design = Design::solarized().with_reduced_motion(true);
+    let body = ratatui::layout::Rect::new(0, 2, 152, 42);
+    assert_eq!(s.hit(body, 60, 7, &design), Some(8001));
+}

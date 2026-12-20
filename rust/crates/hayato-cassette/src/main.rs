@@ -9,20 +9,16 @@ mod wizard;
 use std::io::{self, IsTerminal};
 use std::os::unix::io::AsRawFd;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use hayato_music_core::{NowPlayingFile, PlayState, load_config, runtime_dir};
+use hayato_ui::launch::spawn_foot;
+use hayato_ui::term::Session as TerminalSession;
 use hayato_ui::{App, Design, Header};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
-use ratatui::crossterm::event::{
-    DisableFocusChange, DisableMouseCapture, EnableFocusChange, EnableMouseCapture,
-};
+use ratatui::crossterm::event::{DisableFocusChange, EnableFocusChange};
 use ratatui::crossterm::execute;
-use ratatui::crossterm::terminal::{
-    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
-};
 
 use screen::{CassetteScreen, THEME_RELOAD_FLAG, clear_now_playing};
 
@@ -105,9 +101,12 @@ fn main() {
     let start_mini = start_setup.is_none() && args.iter().any(|a| a == "--mini");
     let play_file = parse_play_file(&args);
 
-    // If invoked without a TTY (e.g. from root menu or keybinding), spawn foot
-    if !io::stdout().is_terminal() && std::env::var_os("WAYLAND_DISPLAY").is_some() {
-        spawn_in_foot(start_mini, play_file.as_deref(), start_setup.as_ref());
+    // If invoked without a TTY (e.g. from root menu or keybinding), spawn foot.
+    // Honors the shared `HAYATO_UI` anti-nesting guard.
+    if hayato_ui::launch::should_spawn_foot(io::stdout().is_terminal()) {
+        if !spawn_in_foot(start_mini, play_file.as_deref(), start_setup.as_ref()) {
+            std::process::exit(3);
+        }
         return;
     }
 
@@ -201,40 +200,33 @@ fn unknown_flag(args: &[String]) -> Option<&str> {
     None
 }
 
+struct StderrRestore;
+
+impl Drop for StderrRestore {
+    fn drop(&mut self) {
+        restore_stderr_fd();
+    }
+}
+
 fn run_tui(
     play_file: Option<PathBuf>,
     start_mini: bool,
     start_setup: Option<Option<String>>,
 ) -> i32 {
-    if enable_raw_mode().is_err() {
-        return 3;
-    }
+    let session = match TerminalSession::enter() {
+        Ok(session) => session,
+        Err(err) => {
+            eprintln!("hayato-cassette: cannot use this terminal: {err}");
+            return 3;
+        }
+    };
     redirect_stderr_to_log();
-    let mut stdout = io::stdout();
-    let _ = execute!(
-        stdout,
-        EnterAlternateScreen,
-        EnableMouseCapture,
-        EnableFocusChange
-    );
-
-    let default_hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        let _ = disable_raw_mode();
-        let mut out = io::stdout();
-        let _ = execute!(
-            out,
-            DisableFocusChange,
-            DisableMouseCapture,
-            LeaveAlternateScreen
-        );
-        restore_stderr_fd();
-        default_hook(info);
-    }));
+    let _stderr_guard = StderrRestore;
+    let _ = execute!(io::stdout(), EnableFocusChange);
 
     let Ok(mut terminal) = Terminal::new(CrosstermBackend::new(io::stdout())) else {
-        let _ = disable_raw_mode();
-        restore_stderr_fd();
+        let _ = execute!(io::stdout(), DisableFocusChange);
+        drop(session);
         return 3;
     };
 
@@ -249,15 +241,8 @@ fn run_tui(
         .run(&mut terminal)
         .unwrap_or(3);
 
-    let _ = disable_raw_mode();
-    let mut out = io::stdout();
-    let _ = execute!(
-        out,
-        DisableFocusChange,
-        DisableMouseCapture,
-        LeaveAlternateScreen
-    );
-    restore_stderr_fd();
+    let _ = execute!(io::stdout(), DisableFocusChange);
+    drop(session);
     code
 }
 
@@ -279,42 +264,41 @@ fn toggle_window() {
             let _ = sway_ipc::show_from_scratchpad(mini);
         }
         sway_ipc::WindowState::Absent => {
-            spawn_in_foot(mini, None, None);
+            let _ = spawn_in_foot(mini, None, None);
         }
     }
 }
 
-fn spawn_in_foot(mini: bool, play_file: Option<&std::path::Path>, setup: Option<&Option<String>>) {
+fn spawn_in_foot(
+    mini: bool,
+    play_file: Option<&std::path::Path>,
+    setup: Option<&Option<String>>,
+) -> bool {
     let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("hayato-cassette"));
-    let mut cmd = Command::new("foot");
-    cmd.args([
-        "--app-id",
-        sway_ipc::APP_ID,
-        "--window-size-pixels",
-        if mini && setup.is_none() {
-            "560x300"
-        } else {
-            "1120x680"
-        },
-        "--",
-    ])
-    .arg(exe);
+    let size = if mini && setup.is_none() {
+        (560, 300)
+    } else {
+        (1120, 680)
+    };
+    let mut args = Vec::new();
     if mini && setup.is_none() {
-        cmd.arg("--mini");
+        args.push("--mini".to_string());
     }
     if let Some(p) = play_file {
-        cmd.arg("--play").arg(p);
+        args.push("--play".to_string());
+        args.push(p.to_string_lossy().into_owned());
     }
     if let Some(service) = setup {
-        cmd.arg("--setup");
+        args.push("--setup".to_string());
         if let Some(slug) = service {
-            cmd.arg(slug);
+            args.push(slug.clone());
         }
     }
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    let _ = cmd.spawn();
+    if let Err(err) = spawn_foot(sway_ipc::APP_ID, Some(size), &exe, &args) {
+        eprintln!("hayato-cassette: cannot open foot window: {err}");
+        return false;
+    }
+    true
 }
 
 /// Waybar `custom/cassette` JSON payload (`<1 ms`, zero D-Bus).

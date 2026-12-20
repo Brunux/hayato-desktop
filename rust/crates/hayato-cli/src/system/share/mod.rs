@@ -1,124 +1,26 @@
 //! Hayato Share (`hayato share` / `hayato-share`): OS-wide Share Sheet.
 //!
-//! Unified entrypoint for sharing files, folders, images, Lens captures,
-//! clipboard text, URLs, and notes across mobile (Phone QR + LocalSend v2) and
-//! local targets (Clipboard, Notes Inbox, Default App), with zero resident daemons.
+//! Re-exports the shared pure-Rust core from [`hayato_share`] (single source
+//! of truth with **Hayato Connect**) and keeps the TUI + Wayland CLI glue.
 
-pub mod localsend;
 pub mod screen;
-pub mod server;
+pub use hayato_share::{
+    SharePayload, SharePreset, ShareSource, directory_size_bytes, localsend, server,
+};
 
 use std::io::{IsTerminal, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use hayato_ui::Design;
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
-use serde::{Deserialize, Serialize};
 
 use self::screen::ShareScreen;
 use self::server::{default_downloads_dir, generate_token};
 
 const MAX_STDIN_BYTES: usize = 4 * 1024 * 1024;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ShareSource {
-    Files,
-    Lens,
-    Clipboard,
-    Notes,
-    Capture,
-    Qr,
-    Cli,
-    Stdin,
-}
-
-impl ShareSource {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Files => "Files",
-            Self::Lens => "Lens",
-            Self::Clipboard => "Clipboard",
-            Self::Notes => "Notes",
-            Self::Capture => "Capture",
-            Self::Qr => "QR",
-            Self::Cli => "CLI",
-            Self::Stdin => "Stdin",
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SharePayload {
-    File(PathBuf),
-    Files(Vec<PathBuf>),
-    Text {
-        content: String,
-        label: Option<String>,
-        source: ShareSource,
-    },
-    Url {
-        url: String,
-        title: Option<String>,
-        source: ShareSource,
-    },
-    Image {
-        path: PathBuf,
-        ephemeral: bool,
-        source: ShareSource,
-    },
-    Receive {
-        dest_dir: PathBuf,
-    },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SharePreset {
-    Sheet,
-    LanQr,
-    DirectQr,
-    Receive,
-}
-
-impl SharePayload {
-    pub fn from_path(path: PathBuf) -> Self {
-        let ext = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|s| s.to_ascii_lowercase())
-            .unwrap_or_default();
-        if path.is_file() && matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif") {
-            Self::Image {
-                path,
-                ephemeral: false,
-                source: ShareSource::Files,
-            }
-        } else {
-            Self::File(path)
-        }
-    }
-
-    pub fn from_text_or_url(raw: String, label: Option<String>, source: ShareSource) -> Self {
-        let trimmed = raw.trim();
-        if !trimmed.contains(char::is_whitespace)
-            && (trimmed.starts_with("http://") || trimmed.starts_with("https://"))
-        {
-            Self::Url {
-                url: trimmed.to_string(),
-                title: label,
-                source,
-            }
-        } else {
-            Self::Text {
-                content: raw,
-                label,
-                source,
-            }
-        }
-    }
-}
 
 fn runtime_dir() -> PathBuf {
     std::env::var("XDG_RUNTIME_DIR")
@@ -205,13 +107,20 @@ pub fn clipboard_payload() -> Option<SharePayload> {
                 std::process::id(),
                 &generate_token()[..8]
             ));
-            if std::fs::write(&tmp, &out.stdout).is_ok() {
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&tmp)
+                && f.write_all(&out.stdout).is_ok()
+            {
                 return Some(SharePayload::Image {
                     path: tmp,
                     ephemeral: true,
                     source: ShareSource::Clipboard,
                 });
             }
+            let _ = std::fs::remove_file(&tmp);
         }
     }
 
@@ -261,9 +170,16 @@ pub(crate) fn parse_cli(args: &[String]) -> Result<(SharePayload, SharePreset), 
                     .ok_or_else(|| "--manifest requires a file path".to_string())?;
                 let raw =
                     std::fs::read(path).map_err(|e| format!("cannot read share manifest: {e}"))?;
-                let _ = std::fs::remove_file(path);
                 let payload: SharePayload = serde_json::from_slice(&raw)
                     .map_err(|e| format!("invalid share manifest: {e}"))?;
+                // Only unlink manifests created inside our runtime dir after valid parse.
+                if let (Ok(canon_p), Ok(canon_rt)) = (
+                    std::fs::canonicalize(path),
+                    std::fs::canonicalize(runtime_dir()),
+                ) && canon_p.starts_with(&canon_rt)
+                {
+                    let _ = std::fs::remove_file(&canon_p);
+                }
                 return Ok((payload, SharePreset::Sheet));
             }
             "--receive" => {
@@ -369,42 +285,9 @@ pub fn menu(
     open_with_preset(payload, preset, terminal, design)
 }
 
-pub fn directory_size_bytes(path: &Path) -> u64 {
-    let Ok(meta) = std::fs::metadata(path) else {
-        return 0;
-    };
-    if meta.is_file() {
-        return meta.len();
-    }
-    let mut total = 0u64;
-    if let Ok(entries) = std::fs::read_dir(path) {
-        for entry in entries.flatten() {
-            total = total.saturating_add(directory_size_bytes(&entry.path()));
-        }
-    }
-    total
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn from_text_or_url_classifies_http_urls() {
-        let p = SharePayload::from_text_or_url(
-            "https://hayato.dev/docs".into(),
-            None,
-            ShareSource::Lens,
-        );
-        assert!(matches!(p, SharePayload::Url { .. }));
-
-        let t = SharePayload::from_text_or_url(
-            "hello world https://example.com".into(),
-            None,
-            ShareSource::Clipboard,
-        );
-        assert!(matches!(t, SharePayload::Text { .. }));
-    }
 
     #[test]
     fn parse_cli_handles_text_url_and_receive() {

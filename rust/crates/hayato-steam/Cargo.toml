@@ -1,0 +1,23 @@
+[package]
+name = "hayato-steam"
+version = "0.0.0"
+edition = "2024"
+description = "Hayato Steam Downloader: PICS depot lookup, QR sign-in, and CDN downloads"
+
+[[bin]]
+name = "hayato-steam"
+path = "src/main.rs"
+
+[dependencies]
+hayato-theme = { path = "../hayato-theme" }
+hayato-ui = { path = "../hayato-ui" }
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+unicode-width = "0.2"
+steamroom = "0.3.0"
+steamroom-client = "0.3.0"
+tokio = { version = "1", features = ["rt", "time", "sync", "macros", "net"] }
+
+[dev-dependencies]
+tempfile = "3.10"

@@ -29,60 +29,51 @@ fi
 command -v cargo >/dev/null 2>&1 || die "cargo is not installed (run scripts/00-deps.sh)"
 
 log "Building the session framework (hayato)"
-BIN="$DESKTOP_DIR/rust/target/release/hayato"
-NOTIFY_BIN="$DESKTOP_DIR/rust/target/release/hayato-notify"
-GAMES_BIN="$DESKTOP_DIR/rust/target/release/hayato-games"
-CASSETTE_BIN="$DESKTOP_DIR/rust/target/release/hayato-cassette"
-FILER_BIN="$DESKTOP_DIR/rust/target/release/hayato-filer"
-if [ "${SKIP_CARGO_BUILD:-no}" != "yes" ] || [ ! -x "$BIN" ] || [ ! -x "$NOTIFY_BIN" ] || [ ! -x "$GAMES_BIN" ] || [ ! -x "$CASSETTE_BIN" ] || [ ! -x "$FILER_BIN" ]; then
+# Single source of truth for shipped binaries (add each extracted crate here).
+# `hayato-notify` is a daemon checked by executable presence, not `--version`.
+BINS=(hayato hayato-notify hayato-games hayato-cassette hayato-filer hayato-streaming hayato-steam)
+VERSIONED_BINS=(hayato hayato-games hayato-cassette hayato-filer hayato-streaming hayato-steam)
+RELEASE_DIR="$DESKTOP_DIR/rust/target/release"
+BIN="$RELEASE_DIR/hayato"
+_need_build=no
+if [ "${SKIP_CARGO_BUILD:-no}" != "yes" ]; then
+	_need_build=yes
+else
+	for _b in "${BINS[@]}"; do
+		[ -x "$RELEASE_DIR/$_b" ] || _need_build=yes
+	done
+fi
+if [ "$_need_build" = "yes" ]; then
 	cargo build --release --locked --manifest-path "$DESKTOP_DIR/rust/Cargo.toml"
 fi
 
-[ -x "$BIN" ] || die "cargo finished but $BIN is missing"
-[ -x "$NOTIFY_BIN" ] || die "cargo finished but $NOTIFY_BIN is missing"
-[ -x "$GAMES_BIN" ] || die "cargo finished but $GAMES_BIN is missing"
-[ -x "$CASSETTE_BIN" ] || die "cargo finished but $CASSETTE_BIN is missing"
-[ -x "$FILER_BIN" ] || die "cargo finished but $FILER_BIN is missing"
+for _b in "${BINS[@]}"; do
+	[ -x "$RELEASE_DIR/$_b" ] || die "cargo finished but $RELEASE_DIR/$_b is missing"
+done
 # A binary that cannot report its version is not the one the image should
 # carry: the check is one process and it catches a broken include_str!.
 VERSION="$(tr -d ' \t\r\n' <"$DESKTOP_DIR/VERSION")"
-REPORTED="$("$BIN" --version)"
-[ "$REPORTED" = "$VERSION" ] ||
-	die "hayato reports '$REPORTED' but VERSION is '$VERSION'"
-GAMES_REPORTED="$("$GAMES_BIN" --version)"
-[ "$GAMES_REPORTED" = "$VERSION" ] ||
-	die "hayato-games reports '$GAMES_REPORTED' but VERSION is '$VERSION'"
-CASSETTE_REPORTED="$("$CASSETTE_BIN" --version)"
-[ "$CASSETTE_REPORTED" = "$VERSION" ] ||
-	die "hayato-cassette reports '$CASSETTE_REPORTED' but VERSION is '$VERSION'"
-FILER_REPORTED="$("$FILER_BIN" --version)"
-[ "$FILER_REPORTED" = "$VERSION" ] ||
-	die "hayato-filer reports '$FILER_REPORTED' but VERSION is '$VERSION'"
-# The installed name is a symlink the package and install-hayato.sh create
-# from this list (spec 028): a missing row would ship hayato streaming with no
-# `hayato-streaming` name on disk.
-"$BIN" --symlinks | grep -q '^hayato-streaming	' ||
-	die "hayato --symlinks does not list hayato-streaming (spec 028)"
+for _b in "${VERSIONED_BINS[@]}"; do
+	_reported="$("$RELEASE_DIR/$_b" --version)"
+	[ "$_reported" = "$VERSION" ] ||
+		die "$_b reports '$_reported' but VERSION is '$VERSION'"
+done
 
 mkdir -p "$HAYATO_STAGE"
-install -m 0755 "$BIN" "$HAYATO_STAGE/hayato"
-install -m 0755 "$NOTIFY_BIN" "$HAYATO_STAGE/hayato-notify"
-install -m 0755 "$GAMES_BIN" "$HAYATO_STAGE/hayato-games"
-install -m 0755 "$CASSETTE_BIN" "$HAYATO_STAGE/hayato-cassette"
-install -m 0755 "$FILER_BIN" "$HAYATO_STAGE/hayato-filer"
+_dep_bins=()
+for _b in "${BINS[@]}"; do
+	install -m 0755 "$RELEASE_DIR/$_b" "$HAYATO_STAGE/$_b"
+	_dep_bins+=("$RELEASE_DIR/$_b")
+	log "$_b -> $HAYATO_STAGE/$_b"
+done
 # The library page and the sample game are data, not a binary: they travel
 # beside the executable so install-hayato.sh can copy one directory.
 install -d "$HAYATO_STAGE/share/hayato/games"
 cp -a "$DESKTOP_DIR/rust/crates/hayato-games/data/." "$HAYATO_STAGE/share/hayato/games/"
-log "hayato $REPORTED -> $HAYATO_STAGE/hayato"
-log "hayato-notify -> $HAYATO_STAGE/hayato-notify"
-log "hayato-games $GAMES_REPORTED -> $HAYATO_STAGE/hayato-games"
-log "hayato-cassette $CASSETTE_REPORTED -> $HAYATO_STAGE/hayato-cassette"
-log "hayato-filer $FILER_REPORTED -> $HAYATO_STAGE/hayato-filer"
 log "games data -> $HAYATO_STAGE/share/hayato/games"
 
-# Package hayato, hayato-notify, hayato-games, the desktop system overlay, and
-# the user skeleton into a Debian package for in-place apt upgrades.
+# Package shipped binaries, the desktop system overlay, and the user skeleton
+# into a Debian package for in-place apt upgrades.
 PACKAGING_REVISION="1hayato1"
 PKG_VERSION="${VERSION}-${PACKAGING_REVISION}"
 DEB_ARCH="$(dpkg --print-architecture)"
@@ -92,11 +83,9 @@ install -d -m 0755 "$PKG/usr/bin" "$PKG/usr/share/hayato/games" \
 	"$PKG/usr/share/hayato/etc" "$PKG/usr/share/hayato/skel" \
 	"$PKG/usr/libexec/hayato/check"
 
-install -m 0755 "$BIN" "$PKG/usr/bin/hayato"
-install -m 0755 "$NOTIFY_BIN" "$PKG/usr/bin/hayato-notify"
-install -m 0755 "$GAMES_BIN" "$PKG/usr/bin/hayato-games"
-install -m 0755 "$CASSETTE_BIN" "$PKG/usr/bin/hayato-cassette"
-install -m 0755 "$FILER_BIN" "$PKG/usr/bin/hayato-filer"
+for _b in "${BINS[@]}"; do
+	install -m 0755 "$RELEASE_DIR/$_b" "$PKG/usr/bin/$_b"
+done
 ln -sfn hayato-cassette "$PKG/usr/bin/hayato-music"
 cp -a "$DESKTOP_DIR/rust/crates/hayato-games/data/." "$PKG/usr/share/hayato/games/"
 
@@ -141,7 +130,7 @@ if [ -d "$UI_FILES/home" ]; then
 	fi
 fi
 chmod -R go-w "$PKG"
-DEPS="$(deb_depends "$BIN" "$NOTIFY_BIN" "$GAMES_BIN" "$CASSETTE_BIN" "$FILER_BIN")"
+DEPS="$(deb_depends "${_dep_bins[@]}")"
 INSTALLED_SIZE="$(du -sk --exclude=DEBIAN "$PKG" | cut -f1)"
 mkdir -p "$PKG/DEBIAN"
 # /etc/sway/config is a plain file of this package, and Debian's sway ships one

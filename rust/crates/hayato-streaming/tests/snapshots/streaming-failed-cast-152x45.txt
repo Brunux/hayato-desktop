@@ -1,17 +1,15 @@
-Hayato · Streaming                                                                                                                               Failed
+Hayato · Streaming                                                                                                                          Cast failed
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ╭ TVs · 2 found ────────────────────────────╮ ╭ Failed ────────────────────────────────────────────────────────────────────────────────────────────────╮
-│     UP7700PSB  192.168.100.13 · webOS    │ │  Cast rejected by the TV (UPnP 714: Illegal MIME type)                                                │
-│     SM9000PUA  192.168.100.24 · webOS    │ │                                                                                                        │
-│                                           │ │ Source  ▶ /home/brunux/Videos/demo.mkv                                                                 │
-│                                           │ │ Clean   TV stop sent · HTTP server closed · no ffmpeg running                                          │
+│ ▍  UP7700PSB                    ● target │ │  Cast rejected by the TV (UPnP 714: Illegal MIME type)                                                │
+│      192.168.100.13 · webOS               │ │                                                                                                        │
+│    SM9000PUA                             │ │ Source   /home/brunux/Videos/demo.mkv                                                                  │
+│      192.168.100.24 · webOS               │ │ Clean   TV stop sent · HTTP server closed · no ffmpeg running                                          │
+│                                           │ │ Suggested  TV rejected the container/MIME type — try remux or transcode to MPEG-TS.                    │
 │                                           │ │                                                                                                        │
-│                                           │ │ ▸ ↻ Retry                   Enter retries the same TV and source                                       │
-│                                           │ │   ↩ Change source           s                                                                          │
-│                                           │ │   ⏺ Choose another TV       t                                                                          │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
+│                                           │ │ ▸ ↻ Retry                   retry the same TV and source                                               │
+│                                           │ │   ↩ Change source           pick another file or URL                                                   │
+│                                           │ │   ⏺ Choose another TV       return to the TV list                                                      │
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
@@ -37,9 +35,11 @@ Hayato · Streaming                                                             
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
+│ ╭ Session ──────────────────────────────╮ │ │                                                                                                        │
+│ │ Mode     remux                        │ │ │                                                                                                        │
+│ │ Endpoint 192.168.100.14:49152         │ │ │                                                                                                        │
+│ │ Security token hidden                 │ │ │                                                                                                        │
+│ │ Subs     Off                          │ │ │                                                                                                        │
+│ ╰───────────────────────────────────────╯ │ │                                                                                                        │
 ╰───────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────╯
- [Enter]  retry   [s]  source   [t]  tv   [Esc]  close
+ [Enter]  retry   [s]  source   [t]  tv   [?]  keys   [Esc]  back

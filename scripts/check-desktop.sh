@@ -1975,10 +1975,62 @@ if [ -n "$DESKTOP_REPO" ] && [ -f "$DESKTOP_REPO/rust/Cargo.toml" ]; then
 		fail "streaming Phase snapshots are missing (found $_stream_snaps, expect compact 80x24 and wide 152x45)"
 	fi
 fi
-if have hayato-streaming; then
-	ok "hayato-streaming is installed"
+if [ -e /usr/local/bin/hayato-streaming ]; then
+	fail "/usr/local/bin/hayato-streaming shadows /usr/bin/hayato-streaming (remove the stale local build)"
 else
-	fail "hayato-streaming is missing: hayato streaming and the All tools row do nothing"
+	ok "no stale /usr/local/bin/hayato-streaming shadow"
+fi
+if _stream_bin=$(command -v hayato-streaming 2>/dev/null) && [ -f "$_stream_bin" ] && [ ! -L "$_stream_bin" ] && [ -x "$_stream_bin" ]; then
+	ok "hayato-streaming is installed as a standalone binary"
+	if "$_stream_bin" --self-test >/dev/null 2>&1; then
+		ok "hayato-streaming --self-test passed"
+	else
+		fail "hayato-streaming --self-test failed"
+	fi
+	if _h_ver=$(hayato --version 2>/dev/null) && _s_ver=$("$_stream_bin" --version 2>/dev/null) && [ "$_h_ver" = "$_s_ver" ]; then
+		ok "hayato-streaming version matches hayato ($_s_ver)"
+	else
+		fail "hayato-streaming version mismatch (hayato='${_h_ver:-?}', hayato-streaming='${_s_ver:-?}')"
+	fi
+else
+	fail "hayato-streaming is missing or still a symlink: install the real binary"
+fi
+if hayato --symlinks 2>/dev/null | grep -q '^hayato-streaming	'; then
+	fail "hayato --symlinks still lists hayato-streaming (postinst would overwrite binary with symlink)"
+else
+	ok "hayato --symlinks excludes standalone hayato-streaming"
+fi
+if hayato streaming --help 2>/dev/null | grep -q 'hayato-streaming'; then
+	ok "hayato streaming --help delegates to hayato-streaming"
+else
+	fail "hayato streaming --help failed to delegate to hayato-streaming"
+fi
+
+# Standalone Steam downloader (hayato-steam, Phase 1 extraction).
+if [ -e /usr/local/bin/hayato-steam ]; then
+	fail "/usr/local/bin/hayato-steam shadows /usr/bin/hayato-steam (remove the stale local build)"
+else
+	ok "no stale /usr/local/bin/hayato-steam shadow"
+fi
+if _steam_bin=$(command -v hayato-steam 2>/dev/null) && [ -f "$_steam_bin" ] && [ ! -L "$_steam_bin" ] && [ -x "$_steam_bin" ]; then
+	ok "hayato-steam is installed as a standalone binary"
+	if "$_steam_bin" --self-test >/dev/null 2>&1; then
+		ok "hayato-steam --self-test passed"
+	else
+		fail "hayato-steam --self-test failed"
+	fi
+	if _h_ver=$(hayato --version 2>/dev/null) && _st_ver=$("$_steam_bin" --version 2>/dev/null) && [ "$_h_ver" = "$_st_ver" ]; then
+		ok "hayato-steam version matches hayato ($_st_ver)"
+	else
+		fail "hayato-steam version mismatch (hayato='${_h_ver:-?}', hayato-steam='${_st_ver:-?}')"
+	fi
+	if hayato --symlinks 2>/dev/null | grep -q '^hayato-steam	'; then
+		fail "hayato --symlinks lists hayato-steam (postinst would overwrite binary with symlink)"
+	else
+		ok "hayato --symlinks excludes standalone hayato-steam"
+	fi
+else
+	warn "hayato-steam is not yet installed as a standalone binary"
 fi
 if hayato --help 2>/dev/null | grep -q 'streaming'; then
 	ok "hayato --help lists streaming"
