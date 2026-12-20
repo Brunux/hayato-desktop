@@ -1947,11 +1947,54 @@ else
 fi
 if [ -d /usr/share/doc/hayato ]; then
 	_doc_count=$(find /usr/share/doc/hayato -maxdepth 1 -name '[0-9][0-9]-*.md' | wc -l)
-	if [ "$_doc_count" -ge 12 ]; then
-		ok "manual ships all 12 numbered chapters (01-12)"
+	if [ "$_doc_count" -ge 13 ]; then
+		ok "manual ships all 13 numbered chapters (01-13)"
 	else
-		fail "expected 12 numbered manual chapters in /usr/share/doc/hayato, found $_doc_count (R32)"
+		fail "expected 13 numbered manual chapters in /usr/share/doc/hayato, found $_doc_count (R32)"
 	fi
+fi
+# Streaming (spec 028): DLNA/UPnP casting lives in its own crate, is listed
+# as a command and an All tools row, and ships the manual chapter.
+if [ -n "$DESKTOP_REPO" ] && [ -f "$DESKTOP_REPO/rust/Cargo.toml" ]; then
+	if grep -q 'crates/hayato-streaming' "$DESKTOP_REPO/rust/Cargo.toml" &&
+		[ -f "$DESKTOP_REPO/rust/crates/hayato-streaming/Cargo.toml" ]; then
+		ok "crate hayato-streaming is a workspace member"
+	else
+		fail "hayato-streaming crate is missing from the workspace (spec 028)"
+	fi
+	if grep -q 'path: "streaming"' "$DESKTOP_REPO/rust/crates/hayato-cli/src/command.rs" &&
+		grep -q '"streaming"' "$DESKTOP_REPO/rust/crates/hayato-cli/src/menu/table.rs"; then
+		ok "streaming command and All tools row are in the table"
+	else
+		fail "streaming command or All tools row is missing from hayato-cli"
+	fi
+	_stream_snaps=$(find "$DESKTOP_REPO/rust/crates/hayato-streaming/tests/snapshots" -name 'streaming-*.txt' 2>/dev/null | wc -l)
+	if [ "$_stream_snaps" -ge 4 ]; then
+		ok "streaming screen snapshots exist at compact and wide grids ($_stream_snaps)"
+	else
+		fail "streaming Phase snapshots are missing (found $_stream_snaps, expect compact 80x24 and wide 152x45)"
+	fi
+fi
+if have hayato-streaming; then
+	ok "hayato-streaming is installed"
+else
+	fail "hayato-streaming is missing: hayato streaming and the All tools row do nothing"
+fi
+if hayato --help 2>/dev/null | grep -q 'streaming'; then
+	ok "hayato --help lists streaming"
+else
+	fail "hayato --help does not list streaming"
+fi
+if hayato menu --rows --all 2>/dev/null | grep -q '^streaming	'; then
+	ok "All tools lists Streaming"
+else
+	fail "All tools row for streaming is missing"
+fi
+if [ -r /usr/share/doc/hayato/13-streaming.md ] ||
+	{ [ -n "$DESKTOP_REPO" ] && [ -r "$DESKTOP_REPO/uis/sway/files/usr/share/doc/hayato/13-streaming.md" ]; }; then
+	ok "13-streaming.md ships use and undo"
+else
+	fail "13-streaming.md is missing"
 fi
 if [ -r "$HOME/.config/waybar/config.jsonc" ] &&
 	grep -qs '"on-click-right": "hayato menu all"' "$HOME/.config/waybar/config.jsonc" &&

@@ -1,0 +1,402 @@
+//! A tiny blocking HTTP/1.1 client for LAN device descriptions and SOAP calls.
+//!
+//! The TV's control endpoints are plain HTTP on the local network, so this
+//! crate deliberately avoids pulling a full async HTTP stack into the build.
+//! The parser is small, bounded, and covered by unit tests with fixture bytes.
+
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+use std::time::Duration;
+
+pub type Result<T> = std::result::Result<T, String>;
+
+const MAX_HEAD: usize = 64 * 1024;
+const MAX_BODY: usize = 4 * 1024 * 1024;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Response {
+    pub status: u16,
+    pub headers: BTreeMap<String, String>,
+    pub body: Vec<u8>,
+}
+
+impl Response {
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .get(&name.to_ascii_lowercase())
+            .map(String::as_str)
+    }
+
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParsedUrl {
+    pub host: String,
+    pub port: u16,
+    pub path: String,
+}
+
+/// Parse an `http://host[:port]/path` URL. Only plain HTTP is used on the LAN.
+pub fn parse_url(raw: &str) -> Result<ParsedUrl> {
+    let rest = raw
+        .strip_prefix("http://")
+        .or_else(|| raw.strip_prefix("HTTP://"))
+        .ok_or_else(|| format!("unsupported URL (expected http://): {raw}"))?;
+    if rest.is_empty() {
+        return Err("empty URL".to_string());
+    }
+    let (authority, path) = match rest.find(['/', '?', '#']) {
+        Some(at) => (&rest[..at], &rest[at..]),
+        None => (rest, "/"),
+    };
+    if authority.is_empty() {
+        return Err(format!("URL has no host: {raw}"));
+    }
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((h, p)) if !h.contains(']') || h.starts_with('[') => match p.parse::<u16>() {
+            Ok(port) if !h.is_empty() => (h.to_string(), port),
+            _ => return Err(format!("bad port in URL: {raw}")),
+        },
+        _ => (authority.to_string(), 80),
+    };
+    if host.is_empty() {
+        return Err(format!("URL has no host: {raw}"));
+    }
+    let path = if let Some((before, _)) = path.split_once('#') {
+        if before.is_empty() { "/" } else { before }
+    } else if path.is_empty() {
+        "/"
+    } else {
+        path
+    };
+    let path = if path.starts_with('?') {
+        format!("/{path}")
+    } else {
+        path.to_string()
+    };
+    Ok(ParsedUrl { host, port, path })
+}
+
+/// Resolve a relative URL reference (a device's `controlURL`) against the
+/// description URL that advertised it.
+pub fn resolve_url(base: &str, reference: &str) -> Result<String> {
+    let reference = reference.trim();
+    if reference.starts_with("http://") || reference.starts_with("HTTP://") {
+        return Ok(reference.to_string());
+    }
+    let base = parse_url(base)?;
+    let authority = if base.port == 80 {
+        base.host.clone()
+    } else {
+        format!("{}:{}", base.host, base.port)
+    };
+    if reference.starts_with('/') {
+        Ok(format!("http://{authority}{reference}"))
+    } else {
+        let dir = base.path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+        let joined = format!("{dir}/{reference}");
+        Ok(format!("http://{authority}{joined}"))
+    }
+}
+
+fn parse_head(head: &[u8]) -> Result<(u16, BTreeMap<String, String>)> {
+    let text = std::str::from_utf8(head).map_err(|_| "HTTP header is not UTF-8".to_string())?;
+    let mut lines = text.split("\r\n");
+    let status_line = lines
+        .next()
+        .ok_or_else(|| "HTTP response has no status line".to_string())?;
+    let mut parts = status_line.split_whitespace();
+    let version = parts.next().unwrap_or("");
+    if !version.starts_with("HTTP/") {
+        return Err(format!("not an HTTP response: {status_line}"));
+    }
+    let status = parts
+        .next()
+        .ok_or_else(|| "HTTP status line has no code".to_string())?
+        .parse::<u16>()
+        .map_err(|_| format!("bad HTTP status code in: {status_line}"))?;
+    let mut headers = BTreeMap::new();
+    for line in lines {
+        if line.is_empty() {
+            continue;
+        }
+        if let Some((name, value)) = line.split_once(':') {
+            headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_string());
+        }
+    }
+    Ok((status, headers))
+}
+
+fn decode_chunked<R: BufRead>(reader: &mut R) -> Result<Vec<u8>> {
+    let mut body = Vec::new();
+    loop {
+        let mut line = String::new();
+        let read = reader
+            .read_line(&mut line)
+            .map_err(|e| format!("read chunk header: {e}"))?;
+        if read == 0 {
+            return Err("chunked body ended before the final chunk".to_string());
+        }
+        let size_text = line
+            .trim_end_matches(['\r', '\n'])
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim();
+        let size = usize::from_str_radix(size_text, 16)
+            .map_err(|_| format!("bad chunk size: {size_text:?}"))?;
+        if size == 0 {
+            loop {
+                let mut trailer = String::new();
+                let read = reader
+                    .read_line(&mut trailer)
+                    .map_err(|e| format!("read chunk trailer: {e}"))?;
+                if read == 0 || trailer == "\r\n" || trailer == "\n" {
+                    break;
+                }
+            }
+            break;
+        }
+        if body.len().saturating_add(size) > MAX_BODY {
+            return Err("chunked response body is too large".to_string());
+        }
+        let start = body.len();
+        body.resize(start + size, 0);
+        reader
+            .read_exact(&mut body[start..])
+            .map_err(|e| format!("read chunk data: {e}"))?;
+        let mut crlf = [0u8; 2];
+        reader
+            .read_exact(&mut crlf)
+            .map_err(|e| format!("read chunk terminator: {e}"))?;
+    }
+    Ok(body)
+}
+
+/// Send one HTTP request and read the complete response.
+pub fn request(
+    method: &str,
+    url: &str,
+    headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+    timeout: Duration,
+) -> Result<Response> {
+    let parsed = parse_url(url)?;
+    let address = format!("{}:{}", parsed.host, parsed.port);
+    let mut stream = TcpStream::connect_timeout(
+        &std::net::ToSocketAddrs::to_socket_addrs(&address)
+            .map_err(|e| format!("resolve {address}: {e}"))?
+            .next()
+            .ok_or_else(|| format!("{address} resolved to no address"))?,
+        timeout,
+    )
+    .map_err(|e| format!("connect {address}: {e}"))?;
+    let _ = stream.set_read_timeout(Some(timeout));
+    let _ = stream.set_write_timeout(Some(timeout));
+
+    let host_header = if parsed.port == 80 {
+        parsed.host.clone()
+    } else {
+        format!("{}:{}", parsed.host, parsed.port)
+    };
+    let mut head = format!(
+        "{method} {} HTTP/1.1\r\nHost: {host_header}\r\nConnection: close\r\n",
+        parsed.path
+    );
+    let mut has_content_length = false;
+    for &(name, value) in headers {
+        if name.eq_ignore_ascii_case("host") || name.eq_ignore_ascii_case("connection") {
+            continue;
+        }
+        if name.eq_ignore_ascii_case("content-length") {
+            has_content_length = true;
+        }
+        head.push_str(name);
+        head.push_str(": ");
+        head.push_str(value);
+        head.push_str("\r\n");
+    }
+    if body.is_some() && !has_content_length {
+        head.push_str(&format!(
+            "Content-Length: {}\r\n",
+            body.map_or(0, <[u8]>::len)
+        ));
+    }
+    head.push_str("\r\n");
+    stream
+        .write_all(head.as_bytes())
+        .map_err(|e| format!("send request: {e}"))?;
+    if let Some(body) = body {
+        stream
+            .write_all(body)
+            .map_err(|e| format!("send request body: {e}"))?;
+    }
+    let _ = stream.flush();
+
+    let mut reader = BufReader::new(stream);
+    let mut raw_head = Vec::new();
+    loop {
+        let mut line = Vec::new();
+        let read = reader
+            .read_until(b'\n', &mut line)
+            .map_err(|e| format!("read response head: {e}"))?;
+        if read == 0 {
+            return Err("connection closed before HTTP response head".to_string());
+        }
+        raw_head.extend_from_slice(&line);
+        if raw_head.len() > MAX_HEAD {
+            return Err("HTTP response head is too large".to_string());
+        }
+        if raw_head.ends_with(b"\r\n\r\n") {
+            break;
+        }
+        if raw_head.ends_with(b"\n\n") {
+            break;
+        }
+    }
+    let head_bytes = raw_head
+        .strip_suffix(b"\r\n\r\n")
+        .or_else(|| raw_head.strip_suffix(b"\n\n"))
+        .unwrap_or(&raw_head);
+    let (status, headers) = parse_head(head_bytes)?;
+    let mut body = Vec::new();
+    if !(100..200).contains(&status) && status != 204 && status != 304 {
+        if headers
+            .get("transfer-encoding")
+            .is_some_and(|v| v.to_ascii_lowercase().contains("chunked"))
+        {
+            body = decode_chunked(&mut reader)?;
+        } else if let Some(length) = headers.get("content-length") {
+            let length = length
+                .parse::<usize>()
+                .map_err(|_| "bad Content-Length in response".to_string())?;
+            if length > MAX_BODY {
+                return Err("HTTP response body is too large".to_string());
+            }
+            body.resize(length, 0);
+            reader
+                .read_exact(&mut body)
+                .map_err(|e| format!("read response body: {e}"))?;
+        } else {
+            reader
+                .take(MAX_BODY as u64 + 1)
+                .read_to_end(&mut body)
+                .map_err(|e| format!("read response body: {e}"))?;
+            if body.len() > MAX_BODY {
+                return Err("HTTP response body is too large".to_string());
+            }
+        }
+    }
+    Ok(Response {
+        status,
+        headers,
+        body,
+    })
+}
+
+pub fn get(url: &str, timeout: Duration) -> Result<Response> {
+    request(
+        "GET",
+        url,
+        &[("User-Agent", "Hayato-Streaming/0.1 UPnP/1.0")],
+        None,
+        timeout,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_http_urls_with_default_and_explicit_ports() {
+        assert_eq!(
+            parse_url("http://192.168.100.13:1503").unwrap(),
+            ParsedUrl {
+                host: "192.168.100.13".into(),
+                port: 1503,
+                path: "/".into(),
+            }
+        );
+        assert_eq!(
+            parse_url("http://tv.local/desc.xml?x=1").unwrap(),
+            ParsedUrl {
+                host: "tv.local".into(),
+                port: 80,
+                path: "/desc.xml?x=1".into(),
+            }
+        );
+        assert!(parse_url("https://example.org").is_err());
+        assert!(parse_url("http:///nohost").is_err());
+    }
+
+    #[test]
+    fn resolves_relative_control_urls_against_the_description() {
+        assert_eq!(
+            resolve_url(
+                "http://192.168.100.13:1503/rootDesc.xml",
+                "/AVTransport/uuid/control.xml"
+            )
+            .unwrap(),
+            "http://192.168.100.13:1503/AVTransport/uuid/control.xml"
+        );
+        assert_eq!(
+            resolve_url("http://192.168.100.13:1503/a/b.xml", "c.xml").unwrap(),
+            "http://192.168.100.13:1503/a/c.xml"
+        );
+        assert_eq!(
+            resolve_url("http://host/base/", "http://other/x").unwrap(),
+            "http://other/x"
+        );
+    }
+
+    #[test]
+    fn parses_fixture_response_heads_and_chunked_bodies() {
+        let (status, headers) =
+            parse_head(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Type: text/xml\r\n")
+                .unwrap();
+        assert_eq!(status, 200);
+        assert_eq!(headers.get("content-length").unwrap(), "5");
+        assert_eq!(headers.get("content-type").unwrap(), "text/xml");
+
+        let raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n";
+        let mut reader = BufReader::new(&raw[..]);
+        let mut raw_head = Vec::new();
+        loop {
+            let mut line = Vec::new();
+            reader.read_until(b'\n', &mut line).unwrap();
+            raw_head.extend_from_slice(&line);
+            if raw_head.ends_with(b"\r\n\r\n") {
+                break;
+            }
+        }
+        assert_eq!(decode_chunked(&mut reader).unwrap(), b"hello world");
+    }
+
+    #[test]
+    fn sends_a_real_request_to_a_local_listener() {
+        use std::net::TcpListener;
+        use std::thread;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0u8; 1024];
+            let n = stream.read(&mut request).unwrap();
+            let text = String::from_utf8_lossy(&request[..n]).to_string();
+            assert!(text.starts_with("GET /hello HTTP/1.1\r\n"));
+            assert!(text.contains("Host: 127.0.0.1:"));
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                .unwrap();
+        });
+        let response = get(&format!("http://{addr}/hello"), Duration::from_secs(2)).unwrap();
+        assert_eq!(response.status, 200);
+        assert_eq!(response.body, b"ok");
+        server.join().unwrap();
+    }
+}

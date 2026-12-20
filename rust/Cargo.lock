@@ -2008,6 +2008,7 @@ dependencies = [
  "evdev",
  "hayato-games-core",
  "hayato-mcp",
+ "hayato-streaming",
  "hayato-theme",
  "hayato-ui",
  "image",
@@ -2112,6 +2113,20 @@ dependencies = [
  "wayland-protocols",
  "wayland-protocols-wlr",
  "zbus",
+]
+
+[[package]]
+name = "hayato-streaming"
+version = "0.0.0"
+dependencies = [
+ "hayato-theme",
+ "hayato-ui",
+ "libc",
+ "ratatui",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "unicode-width 0.2.2",
 ]
 
 [[package]]

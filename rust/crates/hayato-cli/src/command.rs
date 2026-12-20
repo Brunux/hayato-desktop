@@ -523,6 +523,16 @@ pub const COMMANDS: &[CommandSpec] = &[
         installed: &["hayato-connect"],
     },
     CommandSpec {
+        // Streaming: cast a local file or a URL to an LG webOS TV over
+        // DLNA/UPnP (spec 028). The TV is the transport authority; the crate's
+        // ephemeral LAN server exists only while a cast is being served.
+        path: "streaming",
+        summary: "cast a file or URL to a TV (DLNA/UPnP)",
+        shape: Shape::Studio,
+        symlinks: &["hayato-streaming"],
+        installed: &["hayato-streaming"],
+    },
+    CommandSpec {
         // Remind: title → note → when flow (spec 011).
         path: "menu remind",
         summary: "write it now, be told later, cancel from the list (spec 011)",

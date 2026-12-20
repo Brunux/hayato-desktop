@@ -1,0 +1,24 @@
+Hayato · Streaming                                                      Playing
+────────────────────────────────────────────────────────────────────────────────
+╭ Now playing ─────────────────────────────────────────────────────────────────╮
+│ TV   UP7700PSB · 192.168.100.13                                             │
+│                                                                              │
+│ demo.mkv                                                                     │
+│ Source  ▶ /home/brunux/Videos/demo.mkv · remux                               │
+│         remux to MPEG-TS: h264 / aac fits, container .mkv does not           │
+│                                                                              │
+│  Playing                                                                    │
+│ 0:12  live                                                                   │
+│                                                                              │
+│ Volume  61%       TV: http://192.168.100.14:49152/s/demo.mkv?token=01234567… │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ [Space]  pause   [←→]  ±10s   [+-]  vol   [m]  mute   [x]  stop   [Esc]  close

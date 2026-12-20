@@ -549,6 +549,17 @@ pub const PALETTE_EXTRA: &[MenuItem] = &[
         },
     ),
     item(
+        "streaming",
+        tools::name(ToolId::Streaming),
+        "cast a file or URL to a TV (DLNA/UPnP)",
+        Glyph::Display,
+        Play,
+        Action::Run {
+            program: Program::System("hayato"),
+            args: &[Arg::Lit("streaming")],
+        },
+    ),
+    item(
         "colour",
         "Colour",
         "pick a pixel hex & inspect palette",

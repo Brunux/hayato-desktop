@@ -26,3 +26,9 @@ No background listener stays running when Share is closed. Switching away from
 **Send**, **Receive**, or an idle **Phone** tab stops its local server and
 discovery scanner immediately; if a phone transfer or pairing approval is in
 progress, **Phone** stays live until it completes or the window closes.
+
+## Casting to a TV
+
+Casting a movie or URL to a DLNA/UPnP TV (`hayato streaming`) is a separate
+window with the same rule: the ephemeral LAN server lives only while a cast is
+open and is torn down when the window closes. See `13-streaming.md`.

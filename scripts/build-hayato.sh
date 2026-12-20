@@ -58,6 +58,11 @@ CASSETTE_REPORTED="$("$CASSETTE_BIN" --version)"
 FILER_REPORTED="$("$FILER_BIN" --version)"
 [ "$FILER_REPORTED" = "$VERSION" ] ||
 	die "hayato-filer reports '$FILER_REPORTED' but VERSION is '$VERSION'"
+# The installed name is a symlink the package and install-hayato.sh create
+# from this list (spec 028): a missing row would ship hayato streaming with no
+# `hayato-streaming` name on disk.
+"$BIN" --symlinks | grep -q '^hayato-streaming	' ||
+	die "hayato --symlinks does not list hayato-streaming (spec 028)"
 
 mkdir -p "$HAYATO_STAGE"
 install -m 0755 "$BIN" "$HAYATO_STAGE/hayato"

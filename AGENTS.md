@@ -724,9 +724,9 @@ Verified by workspace tests (`cargo test`) **and** `scripts/check-desktop.sh`:
     Waybar's `custom/sysmon` left-click opens **Activity** (`hayato menu kill`),
     which offers **Open btop** (`Ctrl+B` / `ActionStrip`) inside the Hayato
     surface (`tests/keys_contract.rs`, `05-system.md`, `03-shortcuts.md`).
-44. **Manual ships numbered chapters `01`–`12` with top-level headings**:
-    `LearnScreen` (`Help · Manual`) discovers all 12 numbered chapters in
-    `/usr/share/doc/hayato/` (`01`–`12`), and `tests/names.rs` +
+44. **Manual ships numbered chapters `01`–`13` with top-level headings**:
+    `LearnScreen` (`Help · Manual`) discovers all 13 numbered chapters in
+    `/usr/share/doc/hayato/` (`01`–`13`), and `tests/names.rs` +
     `check-desktop.sh` + `scripts/check-agents.sh` enforce the chapter count
     and heading presence.
 45. **The gamepad reaches Enter/Tab/Esc/?/tabs on every screen (`F21`/`F22`/`F23`)**:
@@ -946,7 +946,7 @@ Add a probe when a new state is introduced.
 ## Feature Witnesses
 Every user-facing change ships with:
 1. Automated test(s) in `rust/crates/*/tests/` and/or a probe in `scripts/check-desktop.sh`.
-2. User documentation in `uis/sway/files/usr/share/doc/hayato/` (`01`–`12`).
+2. User documentation in `uis/sway/files/usr/share/doc/hayato/` (`01`–`13`).
 3. A note in this file when adding or altering an architectural contract.
 
 ## Tests
@@ -956,6 +956,7 @@ Every user-facing change ships with:
 - The procedural wallpaper scripts are imported by `scripts/tests/test_*.py`; keep generation behind
   `main()` so importing them does not write files or run `ffmpeg`. Run them with
   `python3 -m unittest discover -s scripts/tests -p 'test_*.py'`.
+- **DLNA Streaming (`hayato streaming`, `hayato-streaming`)**: DLNA/UPnP casting lives in its own crate (`rust/crates/hayato-streaming`), is daemonless, and the TV is the transport authority. Discovery uses SSDP (`MediaRenderer` descriptions), controls use AVTransport/RenderingControl SOAP, and local playback is served by an ephemeral token-gated LAN HTTP server (`/dev/urandom` token, 8-connection cap, header deadline) with an `ffmpeg` remux/transcode fallback piped to MPEG-TS. The single idempotent teardown (window close, `x`, `t`, `Esc`, `Ctrl+C`, SIGTERM, `play` end) sends AVTransport `Stop`, closes the listener, kills/reaps `ffmpeg`, and leaves no daemon; `phase.rs`/`screen.rs` drive one `Phase` enum (`08-spec` UI/UX gate) and `cli.rs` mirrors the same engine headlessly (`specs/028-streaming.md`, `tests/snapshots/streaming-*`, `13-streaming.md`).
 - **Waybar `custom/sysmon` & static `H_` (`hayato sysmon --bar`)**: Stateless one-shot telemetry renders on `custom/sysmon` (`\uf4bc`, `dim` at rest, `accent` on hover, `.warn`/`.critical` colours at `>= 90%`/`95%` pressure) beside `clock` in `modules-center` (`[LMB]` `btop`, `[RMB]` `ncdu ~`), keeping `$XDG_RUNTIME_DIR/hayato/sysmon.stat` deltas non-blocking; `custom/brand` (`H`, reading colour) and `custom/brand-dot` (`_`, accent) stay static with the `HAYATO // DECK` quick-reference tooltip (`[LMB]` menu, `[RMB]` terminal).
 - **Waybar `custom/cassette` progress hairline (`hayato-cassette --bar`)**: Single pill showing `\u{f001}` (`♫ <track>`, `accent`) when playing and `\u{00b7}` (`· <track>`, `dim`) when paused, emitting quantized 5% `p0..p100` classes styled as a `2 px` bottom `linear-gradient` hairline (`accent` playing, `dim` paused) with `[LMB]` open, `[RMB]` play/pause, `[SCR]` next/prev.
 - **Live Welcome (`hayato menu welcome --live`) & Setup Assistant (`hayato menu setup`)**: `hayato-welcome` launches `LiveWelcomeScreen` (`system/live_welcome.rs`: `5×8` pixel `Hayato_` + Golden Eagle `tachyonfx` intro, live `t`/`T` 17-theme morph via `Screen::design()`, zero-alloc CPU/RAM HUD, 1-key Mission Dock) on live media and `SetupScreen` (`system/setup/mod.rs`: async post-delegate probing, `default_password_set()` risk check + Cancel-first `ConfirmFinish` guard, `Ctrl+PageDown` gamepad `F23` step cycling, `Software`/`Help` hub delegation, and no Debian Qt5 `retroarch` in `bundles.rs`) on installed systems.

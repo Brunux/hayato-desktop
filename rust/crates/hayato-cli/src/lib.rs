@@ -304,6 +304,12 @@ fn query(resolved: &Resolved) -> Option<i32> {
             }
             Some(EXIT_OK)
         }
+        // Streaming's headless subcommands (`discover`, `devices`, `status`,
+        // `play`, transport controls) print to this terminal; only the bare
+        // window and explicit `tui` go through the host so `foot` opens for them.
+        ("streaming", ["tui", ..]) | ("streaming", ["--tui", ..]) => None,
+        ("streaming", []) => None,
+        ("streaming", _) => Some(hayato_streaming::run_cli(&resolved.args)),
         ("capture", _) | ("menu capture", _) if args.contains(&"--rows") => {
             let tab = system::capture_hub::parse_tab_arg(&resolved.args);
             let mut out = io::stdout();
@@ -787,6 +793,8 @@ fn execute(
                 system::drop::menu(&resolved.args, terminal, design)
             }
         }
+        "streaming" => hayato_streaming::run_tui(terminal, design, &resolved.args)
+            .map_err(|error| Failure::new("the streaming window stopped", error)),
         "share" => system::share_hub::menu(&resolved.args, terminal, design),
         "connect" => {
             if resolved.args.is_empty() {

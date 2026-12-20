@@ -1,0 +1,24 @@
+Hayato · Streaming                                        Casting · Transcoding
+────────────────────────────────────────────────────────────────────────────────
+╭ Casting ─────────────────────────────────────────────────────────────────────╮
+│ TV   UP7700PSB · 192.168.100.13                                             │
+│                                                                              │
+│ Source  ▶ /home/brunux/Videos/demo.mkv                                       │
+│ Plan    Transcode to MPEG-TS · H.264 + AAC                                   │
+│                                                                              │
+│ ⠋ Transcoding (ffmpeg) · live MPEG-TS, indeterminate…                        │
+│                                                                              │
+│ Step  Transcoding (ffmpeg) · TV starts when the stream opens                 │
+│                                                                              │
+│ x cancel   Esc cancel & close                                                │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ [x]  cancel   [Esc]  cancel & close

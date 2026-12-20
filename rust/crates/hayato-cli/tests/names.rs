@@ -149,7 +149,7 @@ fn screen_headers_match_tools_registry() {
 }
 
 #[test]
-fn manual_chapters_01_through_12_exist_and_have_headings() {
+fn manual_chapters_01_through_13_exist_and_have_headings() {
     let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let doc_dir = manifest_dir
         .join("../../../uis/sway/files/usr/share/doc/hayato")
@@ -166,10 +166,10 @@ fn manual_chapters_01_through_12_exist_and_have_headings() {
 
     assert_eq!(
         chapters.len(),
-        12,
-        "expected 12 manual chapters (01..12), found: {chapters:?}"
+        13,
+        "expected 13 manual chapters (01..13), found: {chapters:?}"
     );
-    for idx in 1..=12usize {
+    for idx in 1..=13usize {
         let prefix = format!("{idx:02}-");
         let file = chapters
             .iter()

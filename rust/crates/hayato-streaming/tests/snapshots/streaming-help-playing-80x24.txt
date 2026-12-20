@@ -1,0 +1,24 @@
+Hayato · Streaming                                                      Playing
+────────────────────────────────────────────────────────────────────────────────
+╭ Keys in this window ─────────────────────────────────────────────────────────╮
+│ This screen                                                                  │
+│ Space        pause                                                           │
+│ ←→           ±10s                                                            │
+│ +-           vol                                                             │
+│ m            mute                                                            │
+│ x            stop                                                            │
+│ t            tv                                                              │
+│ Esc          close                                                           │
+│                                                                              │
+│ Everywhere                                                                   │
+│ Esc          back / close                                                    │
+│ ^C           hard cancel                                                     │
+│ ^Y           copy                                                            │
+│ ^S           share / save                                                    │
+│ ^R           refresh                                                         │
+│ Tab          row actions                                                     │
+│ ^1..N        hub tab                                                         │
+│                                                                              │
+│ All keys: Alt+/ (Help · Keys)                                                │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ [?]  close   [Esc]  back

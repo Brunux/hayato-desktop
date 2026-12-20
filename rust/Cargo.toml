@@ -9,6 +9,7 @@ members = [
     "crates/hayato-mcp",
     "crates/hayato-music-core",
     "crates/hayato-notify",
+    "crates/hayato-streaming",
     "crates/hayato-theme",
     "crates/hayato-ui",
     "crates/spike-sixel",

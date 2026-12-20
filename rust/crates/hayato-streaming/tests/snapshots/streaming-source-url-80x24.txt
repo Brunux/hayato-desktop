@@ -1,0 +1,24 @@
+Hayato · Streaming                                                 Source · URL
+────────────────────────────────────────────────────────────────────────────────
+╭ Source ──────────────────────────────────────────────────────────────────────╮
+│ TV   UP7700PSB · 192.168.100.13                                             │
+│                                                                              │
+│ Mode     File   [ URL ] Tab switches · click a chip                          │
+│                                                                              │
+│ URL   ▍https://example.org/clip.mp4                                          │
+│        http(s) only · handed straight to the TV                              │
+│                                                                              │
+│ ▸ [ ] Play through this laptop (proxy)   p                                   │
+│   relay the URL through the local server (ffmpeg MPEG-TS, Range pass-through │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ [Enter]  cast   [Tab]  file   [p]  proxy   [Esc]  clear/back

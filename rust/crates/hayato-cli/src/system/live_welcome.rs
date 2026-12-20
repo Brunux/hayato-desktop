@@ -147,7 +147,7 @@ const DOCK_ENTRIES: [DockEntry; 5] = [
         action: LiveAction::HelpManual,
         glyph: Glyph::Book,
         label: "Quick tour, keys & manual",
-        detail: "Browse all 12 manual chapters, studios & live keybindings",
+        detail: "Browse all 13 manual chapters, studios & live keybindings",
         hotkey: "[h]",
     },
 ];

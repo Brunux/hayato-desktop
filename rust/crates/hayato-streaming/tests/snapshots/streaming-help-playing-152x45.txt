@@ -1,0 +1,45 @@
+Hayato · Streaming                                                                                                                              Playing
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ Keys in this window ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ This screen                                       Everywhere                                        Session                                          │
+│ Space        pause                                Esc          back / close                         Alt+Space    Hayato Menu                         │
+│ ←→           ±10s                                 ^C           hard cancel                          Alt+/        Help · Keys                         │
+│ +-           vol                                  ^Y           copy                                 Alt+Shift+/  Help · Manual                       │
+│ m            mute                                 ^S           share / save                         Alt+O        Settings                            │
+│ x            stop                                 ^R           refresh                              Alt+Esc      Power                               │
+│ t            tv                                   Tab          row actions                                                                           │
+│ Esc          close                                ^1..N        hub tab                                                                               │
+│                                                   ?            keys in this window                                                                   │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│                                                                                                                                                      │
+│ All keys: Alt+/ (Help · Keys)                                                                                                                        │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ [?]  close   [Esc]  back

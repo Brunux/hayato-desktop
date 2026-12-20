@@ -79,8 +79,8 @@ question to the list, from the list to the menu) before it closes anything.
 **root menu search** (`Alt+Space`, then type) index everything in one place
 across five tiers:
 
-1. **Tools**: every Hayato tool (`ROOT`, `PALETTE_EXTRA`, plus `Browser`, `Find`, `Translate`, `Controller`, `Quake console`, and `Welcome / Tour`).
-2. **Deep links**: hub tabs (`Capture › Record`, `Files › Contents`, `Share › Phone`, `Software › Installed`, `Agents › Coding`, ...) and all **Settings** rows (`Settings › Network`, `Settings › Display & Sound`, ...; `Enter` opens Settings straight on that row). Results are deduplicated by canonical destination across tiers so each tool appears once, and legacy names (`studio`, `lens`, `grep`, `pkg`, `drop`, `connect`, `kill`, `palette`, ...) match through aliases and keywords.
+1. **Tools**: every Hayato tool (`ROOT`, `PALETTE_EXTRA`, plus `Browser`, `Find`, `Translate`, `Controller`, `Quake console`, and `Welcome / Tour`) — including the **Streaming** row in *Play* that opens the Studio window for casting a local movie or URL to a DLNA/UPnP TV (`13-streaming.md`).
+2. **Deep links**: hub tabs (`Capture › Record`, `Files › Contents`, `Share › Phone`, `Software › Installed`, `Agents › Coding`, ...) and all **Settings** rows (`Settings › Network`, `Settings › Display & Sound`, ...; `Enter` opens Settings straight on that row). Results are deduplicated by canonical destination across tiers so each tool appears once, and legacy names (`studio`, `lens`, `grep`, `pkg`, `drop`, `connect`, `kill`, `palette`, ...) and casting keywords (`cast`, `dlna`, `tv`, `television`, ...) match through aliases and keywords.
 3. **Applications**: `.desktop` launchers scanned asynchronously when the menu opens (`Alt+Space` finds `firefox`, `tmux`, `lazygit`, ... without a daemon).
 4. **Themes**: every built-in `Theme: <name>` preset.
 5. **Ask fallback**: once you type 3 or more characters, `Ask <agent>: "<query>"` sits at the bottom (and becomes the only row when nothing else matches).

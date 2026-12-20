@@ -25,7 +25,7 @@ Hayato · Welcome                                                               
 │  │       Running off SD/USB? Set password, Wi-Fi, theme & firewall            │  │  Alt+Return Terminal (foot) · Alt+Q close                      │  │
 │  │                                                                            │  │  Alt+/      Searchable keys · Alt+I scan                       │  │
 │  │      Quick tour, keys & manual                                      [h]   │  │                                                                │  │
-│  │       Browse all 12 manual chapters, studios & live keybindings            │  │                                                                │  │
+│  │       Browse all 13 manual chapters, studios & live keybindings            │  │                                                                │  │
 │  │                                                                            │  │                                                                │  │
 │  │                                                                            │  │                                                                │  │
 │  │                                                                            │  │                                                                │  │

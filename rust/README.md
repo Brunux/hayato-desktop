@@ -3,9 +3,10 @@
 The Rust side of Hayato: the workspace that `docs/plan-ui.md` grows into the session UI
 framework (`hayato-ui`, `hayato-theme`, `hayato` multi-call binary, `hayato mcp`).
 
-It holds the workspace's 11 crates (`hayato-cli`, `hayato-ui`, `hayato-theme`,
+It holds the workspace's 12 crates (`hayato-cli`, `hayato-ui`, `hayato-theme`,
 `hayato-mcp`, `hayato-notify`, `hayato-filer`, `hayato-games-core`,
-`hayato-games`, `hayato-music-core`, `hayato-cassette`, and `spike-sixel`).
+`hayato-games`, `hayato-music-core`, `hayato-cassette`, `hayato-streaming`,
+and `spike-sixel`).
 The framework is built by `scripts/build-hayato.sh` and installed by
 `scripts/install-hayato.sh`; `hayato` reports the repository's `VERSION`
 (compiled in), which is what `check-system.sh` compares with the image record.
@@ -28,6 +29,15 @@ spec 002 (`specs/002-design-system.md`) grows the design system here.
 The colour roles a surface asks for (`Palette`, `Rgb`), Tokyo Night today.
 Spec 004 turns it into the engine that owns `theme.toml` and the generated
 palette files.
+
+## `crates/hayato-streaming` - DLNA/UPnP TV casting
+
+`hayato streaming` / `hayato-streaming` (spec 028): the Studio screen, SSDP
+discovery of MediaRenderers, AVTransport/RenderingControl SOAP controls, an
+ephemeral token-gated LAN HTTP server with byte ranges, and an `ffmpeg`
+remux/transcode fallback with `-progress` parsing. The TV is the transport
+authority and the single teardown path stops the TV, closes the listener and
+reaps `ffmpeg` (no daemon).
 
 ## `crates/spike-sixel`
 

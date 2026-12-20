@@ -181,6 +181,21 @@ fn help_lists_every_command_the_table_carries() {
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.contains("menu"), "the list names the menu");
     assert!(text.contains("menu files"), "the sub-surface is listed");
+    assert!(
+        text.contains("streaming"),
+        "the streaming surface is listed (spec 028)"
+    );
+}
+
+#[test]
+fn streaming_help_stays_headless_and_names_its_subcommands() {
+    let out = run(&["streaming", "--help"]);
+    assert!(out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("hayato-streaming"), "{text}");
+    for subcommand in ["discover", "status", "play", "seek", "mute"] {
+        assert!(text.contains(subcommand), "missing {subcommand}: {text}");
+    }
 }
 
 #[test]

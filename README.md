@@ -35,7 +35,7 @@ pixel art. See [`brand/README.md`](brand/README.md) and [`AGENTS.md`](AGENTS.md)
   - `hayato-mcp` — Model Context Protocol server exposing session tools
   - `spike-sixel` — Sixel image rendering spike/tool
 - `packages/` — Curated manifests (`software/catalog.json`, `tools.list`, `games.list`)
-- `uis/sway/` — SwayFX configs (`etc/sway/`), Waybar panels, software `~/.local/bin` installers, Plymouth theme, icons, and the 12-chapter user manual (`files/usr/share/doc/hayato/01`–`12`)
+- `uis/sway/` — SwayFX configs (`etc/sway/`), Waybar panels, software `~/.local/bin` installers, Plymouth theme, icons, and the 13-chapter user manual (`files/usr/share/doc/hayato/01`–`13`)
 - `compositors/swayfx/` & `tools/` — Pinned SwayFX, SceneFX, Workstyle, OpenCode, RetroArch, FBNeo, and Mupen64Plus-Next build versions and hashes
 - `brand/` — Master artwork and generated brand assets
 - `scripts/` — Build & `.deb` packaging (`build-hayato.sh`, `stage-desktop.sh`), asset generators (`make-glyphs.sh`, `make-icons.sh`, `make-brand.sh`, `make-theme.sh`, `make-plymouth.py`, `make-screensaver.py`), Python tests (`scripts/tests/`), and runtime health witness (`check-desktop.sh`)

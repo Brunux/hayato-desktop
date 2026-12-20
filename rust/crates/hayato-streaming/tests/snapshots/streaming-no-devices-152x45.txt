@@ -1,0 +1,45 @@
+Hayato · Streaming                                                                                                                          No TV found
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ TVs · 0 found ────────────────────────────╮ ╭ No TV found ───────────────────────────────────────────────────────────────────────────────────────────╮
+│  No TVs answered on the local network (S │ │  No MediaRenderers answered on the local network (SSDP, 3 s).                                         │
+│ SDP, 3 s).                                │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│ Check the TV is on the same Wi-Fi and all │ │ Check that the TV is on the same Wi-Fi and allows mobile connections (LG webOS: Connection → TV On Wit │
+│ ows mobile connections (LG webOS: TV On W │ │ h Mobile / Mobile Connection Management).                                                              │
+│ ith Mobile).                              │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│ ↻ Scan again        Enter                 │ │ ▸ ↻ Scan again   (Enter or Ctrl+R)                                                                     │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+│                                           │ │                                                                                                        │
+╰───────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ [Enter]  rescan   [^R]  rescan   [Esc]  close

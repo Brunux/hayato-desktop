@@ -1,0 +1,24 @@
+Hayato · Streaming                                                       Failed
+────────────────────────────────────────────────────────────────────────────────
+╭ Failed ──────────────────────────────────────────────────────────────────────╮
+│ TV   UP7700PSB · 192.168.100.13                                             │
+│                                                                              │
+│  Cast rejected by the TV (UPnP 714: Illegal MIME type)                      │
+│                                                                              │
+│ Source  ▶ /home/brunux/Videos/demo.mkv                                       │
+│ Clean   TV stop sent · HTTP server closed · no ffmpeg running                │
+│                                                                              │
+│ ▸ ↻ Retry                   Enter retries the same TV and source             │
+│   ↩ Change source           s                                                │
+│   ⏺ Choose another TV       t                                                │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ [Enter]  retry   [s]  source   [t]  tv   [Esc]  close

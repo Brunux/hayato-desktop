@@ -150,9 +150,16 @@ fn any(words: &str, verbs: &[&str]) -> bool {
 }
 
 fn cli_sources() -> Vec<(PathBuf, String)> {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    sources(&src)
-        .into_iter()
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut dirs = vec![manifest.join("src")];
+    if let Some(crates) = manifest.parent() {
+        let streaming = crates.join("hayato-streaming/src");
+        if streaming.is_dir() {
+            dirs.push(streaming);
+        }
+    }
+    dirs.iter()
+        .flat_map(|dir| sources(dir))
         .map(|path| {
             let text = fs::read_to_string(&path).unwrap();
             (path, text)
@@ -254,7 +261,12 @@ fn a_card_title_is_the_context_not_a_banner() {
         .to_path_buf();
     let mut broken = Vec::new();
     let mut checked = 0;
-    for name in ["hayato-cli", "hayato-cassette", "hayato-ui"] {
+    for name in [
+        "hayato-cli",
+        "hayato-cassette",
+        "hayato-ui",
+        "hayato-streaming",
+    ] {
         for file in sources(&crates.join(name).join("src")) {
             let text = fs::read_to_string(&file).unwrap();
             for (at, _) in text.match_indices("draw_card(") {

@@ -1,0 +1,21 @@
+[package]
+name = "hayato-streaming"
+version = "0.0.0"
+edition = "2024"
+description = "Hayato Streaming: cast local movies and URLs to LG webOS TVs over DLNA/UPnP"
+
+[[bin]]
+name = "hayato-streaming"
+path = "src/main.rs"
+
+[dependencies]
+hayato-theme = { path = "../hayato-theme" }
+hayato-ui = { path = "../hayato-ui" }
+unicode-width = "0.2"
+libc = "0.2"
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[dev-dependencies]
+tempfile = "3.10"
