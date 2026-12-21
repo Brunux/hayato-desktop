@@ -3,7 +3,7 @@
 ## Scope
 Wayland desktop environment (`uis/sway/`), multi-call Rust UI/CLI suite (`rust/`), SwayFX/Workstyle
 packaging (`compositors/`, `tools/`), brand artwork (`brand/`), CLI packages (`packages/tools.list`),
-and session verification (`scripts/check-desktop.sh` -> `/usr/libexec/hayato/check/30-desktop.sh`).
+and session verification (`scripts/check-desktop.sh` + `scripts/checks/*.sh` -> `/usr/libexec/hayato/check/30-desktop.sh` + `desktop.d/`).
 
 Hardware board definitions, kernels, keymaps, and ChromeOS quirks belong in `hayato-devices`.
 Rootfs assembly, bootloaders, image creation, and eMMC installers belong in `hayato-core`.

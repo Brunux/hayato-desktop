@@ -40,7 +40,6 @@ ratatui-image = { version = "11.1.0", default-features = false, features = ["cro
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "5.0"
 evdev = "0.13"
-openssl = "0.10"
 
 [dev-dependencies]
 tempfile = "3.10"

@@ -2030,7 +2030,6 @@ dependencies = [
  "hayato-ui",
  "image",
  "libc",
- "openssl",
  "ratatui",
  "ratatui-image",
  "serde",

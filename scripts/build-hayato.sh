@@ -97,6 +97,13 @@ done < <("$BIN" --symlinks)
 if [ -f "$DESKTOP_DIR/scripts/check-desktop.sh" ]; then
 	install -m 0755 "$DESKTOP_DIR/scripts/check-desktop.sh" "$PKG/usr/libexec/hayato/check/30-desktop.sh"
 fi
+if [ -d "$DESKTOP_DIR/scripts/checks" ]; then
+	install -d -m 0755 "$PKG/usr/libexec/hayato/check/desktop.d"
+	for _chk in "$DESKTOP_DIR/scripts/checks"/*.sh; do
+		[ -f "$_chk" ] || continue
+		install -m 0644 "$_chk" "$PKG/usr/libexec/hayato/check/desktop.d/${_chk##*/}"
+	done
+fi
 
 UI_FILES="$DESKTOP_DIR/uis/${UI:-sway}/files"
 if [ -d "$UI_FILES/usr" ]; then
