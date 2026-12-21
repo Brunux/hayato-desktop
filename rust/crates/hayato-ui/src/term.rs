@@ -25,6 +25,27 @@ pub const RESTORE: &str = "\x1b[<u\x1b[?1004l\x1b[?1006l\x1b[?1003l\x1b[?1002l\x
 static SAVED_TERMIOS: OnceLock<libc::termios> = OnceLock::new();
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static TTY_FD: AtomicI32 = AtomicI32::new(-1);
+static GRACEFUL_SHUTDOWN: AtomicBool = AtomicBool::new(false);
+static SIGNAL_RECEIVED: AtomicI32 = AtomicI32::new(0);
+static SIGNAL_COUNT: AtomicI32 = AtomicI32::new(0);
+
+/// Opt into cooperative shutdown on `SIGINT`/`SIGTERM`/`SIGHUP`: signals are
+/// recorded without `SA_RESTART` so the event loop wakes immediately and runs
+/// `Drop` handlers (allowing `SIGHUP` followed by `SIGTERM` from window close).
+/// A third signal force-restores termios and calls `_exit` as a last resort.
+pub fn enable_graceful_shutdown() {
+    SIGNAL_RECEIVED.store(0, Ordering::SeqCst);
+    SIGNAL_COUNT.store(0, Ordering::SeqCst);
+    GRACEFUL_SHUTDOWN.store(true, Ordering::SeqCst);
+}
+
+/// Signal number recorded after [`enable_graceful_shutdown`], if any.
+pub fn shutdown_signal() -> Option<i32> {
+    match SIGNAL_RECEIVED.load(Ordering::Relaxed) {
+        0 => None,
+        sig => Some(sig),
+    }
+}
 
 /// Whether a Hayato window currently owns this terminal.
 pub fn active() -> bool {
@@ -87,13 +108,26 @@ fn install_hooks() {
 
         for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
             unsafe {
-                libc::signal(signal, on_signal as *const () as libc::sighandler_t);
+                let mut sa: libc::sigaction = std::mem::zeroed();
+                sa.sa_sigaction = on_signal as *const () as usize;
+                sa.sa_flags = 0; // No SA_RESTART so poll()/read() unwind immediately.
+                libc::sigemptyset(&mut sa.sa_mask);
+                libc::sigaction(signal, &sa, std::ptr::null_mut());
             }
         }
     });
 }
 
 extern "C" fn on_signal(signal: libc::c_int) {
+    if GRACEFUL_SHUTDOWN.load(Ordering::Relaxed) {
+        let count = SIGNAL_COUNT.fetch_add(1, Ordering::SeqCst) + 1;
+        let _ = SIGNAL_RECEIVED.compare_exchange(0, signal, Ordering::SeqCst, Ordering::SeqCst);
+        // Allow both SIGHUP and a follow-up SIGTERM when the compositor closes
+        // the terminal (Alt+Q) so `Drop` always stops the TV and child helpers.
+        if count <= 2 {
+            return;
+        }
+    }
     if let Some(saved) = SAVED_TERMIOS.get() {
         let fd = TTY_FD.load(Ordering::Relaxed);
         if fd >= 0 {

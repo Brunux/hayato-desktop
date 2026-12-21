@@ -1,10 +1,10 @@
 # `desktop/rust/` — Hayato Rust Workspace
 
-Cargo workspace (`resolver = "2"`) housing all **17 crates** behind the Hayato OS `0.8.0` desktop session, standalone apps, domain libraries, MCP server, and rendering spike.
+Cargo workspace (`resolver = "2"`) housing all **18 crates** behind the Hayato OS `0.8.0` desktop session, standalone apps, domain libraries, MCP server, and rendering spike.
 
-`scripts/build-hayato.sh` builds the workspace in release mode, checks each versioned binary against `VERSION`, installs the 7 shipped binaries into `/usr/bin/`, creates the `hayato-music` symlink and `hayato --symlinks` multi-call links, and packs the `hayato_*.deb` package.
+`scripts/build-hayato.sh` builds the workspace in release mode, checks each versioned binary against `VERSION`, installs the 8 shipped binaries into `/usr/bin/`, creates the `hayato-music` symlink and `hayato --symlinks` multi-call links, and packs the `hayato_*.deb` package.
 
-## Workspace Crates (17)
+## Workspace Crates (18)
 
 | Crate | Kind | Role |
 |---|---|---|
@@ -23,6 +23,7 @@ Cargo workspace (`resolver = "2"`) housing all **17 crates** behind the Hayato O
 | `hayato-steam` | bin | Standalone Steam downloader: PICS depot lookup, QR sign-in, and CDN downloads (`hayato-steam`) |
 | `hayato-streaming` | bin + lib | DLNA/UPnP TV casting Studio: SSDP discovery, SOAP controls, byte-range LAN HTTP server, and `ffmpeg` fallback (`hayato-streaming`) |
 | `hayato-theme` | lib | 17 built-in palettes, 15 templated desktop surfaces, contrast checks, wallpaper management, atomic writes, and XDG paths |
+| `hayato-torrent` | bin | Standalone sequential torrent/magnet streaming helper powered by `librqbit` v9 (pure Rust, zero seeding, token-gated `127.0.0.1:0` HTTP `Range` stream) |
 | `hayato-ui` | lib | Shared Ratatui shell, design tokens, widgets, Nerd Font glyph table, privilege gate, terminal restore, and launcher helpers |
 | `spike-sixel` | bin | Validation spike proving `foot` + `ratatui-image` sixel rendering (not shipped) |
 
@@ -38,6 +39,7 @@ Cargo workspace (`resolver = "2"`) housing all **17 crates** behind the Hayato O
 | `hayato-cassette` | `--version` matches `VERSION` | Also symlinked at `/usr/bin/hayato-music` |
 | `hayato-filer` | `--version` matches `VERSION` | Native GTK4 file manager bound to `Alt+Shift+F` |
 | `hayato-streaming` | `--version` matches `VERSION` | DLNA/UPnP casting Studio CLI & TUI |
+| `hayato-torrent` | `--version` matches `VERSION` | Sequential torrent/magnet streaming helper (`librqbit` v9) used by `hayato-streaming` |
 | `hayato-steam` | `--version` matches `VERSION` | Standalone Steam downloader extracted from `hayato-cli` |
 
 ## Core Framework Crates

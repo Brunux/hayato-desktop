@@ -609,11 +609,24 @@ impl<'a> App<'a> {
         // dimensions actually change, avoiding the old 45ms map-time race/flicker.
         let mut applied_size = self.screen.as_ref().and_then(|s| s.desired_size());
         loop {
-            self.log_phase();
-            if take_full_redraw() {
-                terminal.clear()?;
+            if let Some(sig) = crate::term::shutdown_signal() {
+                return Ok(128 + sig);
             }
-            terminal.draw(|frame| self.render(frame))?;
+            self.log_phase();
+            if take_full_redraw()
+                && let Err(err) = terminal.clear()
+            {
+                if let Some(sig) = crate::term::shutdown_signal() {
+                    return Ok(128 + sig);
+                }
+                return Err(err);
+            }
+            if let Err(err) = terminal.draw(|frame| self.render(frame)) {
+                if let Some(sig) = crate::term::shutdown_signal() {
+                    return Ok(128 + sig);
+                }
+                return Err(err);
+            }
             let current_size = self.screen.as_ref().and_then(|s| s.desired_size());
             if let Some((w, h)) = current_size
                 && applied_size != Some((w, h))
@@ -637,33 +650,56 @@ impl<'a> App<'a> {
                 };
                 base.min(screen_tick)
             };
-            let outcome = if event::poll(timeout)? {
-                last_event = Instant::now();
-                let ev = event::read()?;
-                let needs_full_clear = matches!(ev, Event::FocusGained | Event::Resize(_, _))
-                    || matches!(
-                        &ev,
-                        Event::Key(k)
-                            if k.kind == KeyEventKind::Press
-                                && k.modifiers == KeyModifiers::CONTROL
-                                && matches!(k.code, KeyCode::Char('l' | 'L'))
-                    );
-                let out = self.handle(ev);
-                if needs_full_clear && !matches!(out, Outcome::Done(_)) {
-                    let _ = terminal.clear();
+            let outcome = match event::poll(timeout) {
+                Ok(true) => {
+                    if let Some(sig) = crate::term::shutdown_signal() {
+                        return Ok(128 + sig);
+                    }
+                    last_event = Instant::now();
+                    let ev = match event::read() {
+                        Ok(ev) => ev,
+                        Err(err) => {
+                            if let Some(sig) = crate::term::shutdown_signal() {
+                                return Ok(128 + sig);
+                            }
+                            return Err(err);
+                        }
+                    };
+                    let needs_full_clear = matches!(ev, Event::FocusGained | Event::Resize(_, _))
+                        || matches!(
+                            &ev,
+                            Event::Key(k)
+                                if k.kind == KeyEventKind::Press
+                                    && k.modifiers == KeyModifiers::CONTROL
+                                    && matches!(k.code, KeyCode::Char('l' | 'L'))
+                        );
+                    let out = self.handle(ev);
+                    if needs_full_clear && !matches!(out, Outcome::Done(_)) {
+                        let _ = terminal.clear();
+                    }
+                    out
                 }
-                out
-            } else {
-                if let Some(limit) = limit
-                    && last_event.elapsed() >= limit
-                    && !self.motion.running()
-                {
-                    return Ok(exit::FAILED);
+                Ok(false) => {
+                    if let Some(sig) = crate::term::shutdown_signal() {
+                        return Ok(128 + sig);
+                    }
+                    if let Some(limit) = limit
+                        && last_event.elapsed() >= limit
+                        && !self.motion.running()
+                    {
+                        return Ok(exit::FAILED);
+                    }
+                    if let Some(screen) = self.screen.as_mut() {
+                        screen.tick()
+                    } else {
+                        Outcome::Continue
+                    }
                 }
-                if let Some(screen) = self.screen.as_mut() {
-                    screen.tick()
-                } else {
-                    Outcome::Continue
+                Err(err) => {
+                    if let Some(sig) = crate::term::shutdown_signal() {
+                        return Ok(128 + sig);
+                    }
+                    return Err(err);
                 }
             };
             if let Outcome::Done(code) = outcome {

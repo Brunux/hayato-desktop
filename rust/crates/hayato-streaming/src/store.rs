@@ -172,16 +172,28 @@ impl StoredState {
     }
 
     pub fn load_from(path: &Path) -> Self {
-        fs::read_to_string(path)
-            .ok()
-            .and_then(|text| serde_json::from_str::<StoredState>(&text).ok())
-            .map(|mut state| {
+        let Ok(text) = fs::read_to_string(path) else {
+            return Self::default();
+        };
+        match serde_json::from_str::<StoredState>(&text) {
+            Ok(mut state) => {
                 state.tvs.truncate(MAX_TVS);
                 state.recents.truncate(MAX_RECENTS);
                 state.subtitle_history.truncate(MAX_SUBTITLE_HISTORY);
                 state
-            })
-            .unwrap_or_default()
+            }
+            Err(_) => {
+                let mut bad = path.to_path_buf();
+                let ext = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| format!("{e}.bad"))
+                    .unwrap_or_else(|| "bad".into());
+                bad.set_extension(ext);
+                let _ = fs::rename(path, bad);
+                Self::default()
+            }
+        }
     }
 
     pub fn save(&self) {
@@ -232,6 +244,21 @@ impl StoredState {
                 missing: false,
             },
         );
+        self.recents.truncate(MAX_RECENTS);
+    }
+
+    /// Remove a recent history entry by path (never touches the file on disk).
+    /// Returns `(original_index, entry)` so the UI can offer single-step undo.
+    pub fn remove_recent(&mut self, path: &str) -> Option<(usize, RecentFile)> {
+        let pos = self.recents.iter().position(|r| r.path == path)?;
+        Some((pos, self.recents.remove(pos)))
+    }
+
+    /// Restore a previously removed recent entry near its original index.
+    pub fn restore_recent(&mut self, index: usize, entry: RecentFile) {
+        self.recents.retain(|r| r.path != entry.path);
+        let at = index.min(self.recents.len());
+        self.recents.insert(at, entry);
         self.recents.truncate(MAX_RECENTS);
     }
 
@@ -430,6 +457,13 @@ mod tests {
                 .count(),
             1
         );
+        let removed = state.remove_recent("/tmp/m5.mp4").unwrap();
+        assert_eq!(removed.0, 0);
+        assert_eq!(state.recents.len(), MAX_RECENTS - 1);
+        assert!(state.remove_recent("/tmp/nonexistent.mp4").is_none());
+        state.restore_recent(removed.0, removed.1);
+        assert_eq!(state.recents.len(), MAX_RECENTS);
+        assert!(state.recents[0].path.ends_with("m5.mp4"));
     }
 
     #[test]
@@ -519,14 +553,16 @@ mod tests {
         );
 
         // Overwriting an existing 0644 file must still yield 0600 on disk,
-        // and corrupt JSON must safely fall back to defaults without panicking.
+        // and corrupt JSON must be preserved as `.bad` and fall back to defaults.
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("streaming.json");
         fs::write(&path, "{broken json").unwrap();
         assert!(StoredState::load_from(&path).tvs.is_empty());
+        assert!(dir.path().join("streaming.json.bad").is_file());
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
+            fs::write(&path, "{}").unwrap();
             fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
             state.save_to(&path).unwrap();
             let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;

@@ -87,6 +87,8 @@ fn main() {
             std::process::exit(3);
         }
     };
+    // Let SIGHUP/SIGTERM/SIGINT unwind so `Drop` stops the TV and ffmpeg cleanly.
+    hayato_ui::term::enable_graceful_shutdown();
     let mut terminal = match Terminal::new(CrosstermBackend::new(io::stdout())) {
         Ok(terminal) => terminal,
         Err(error) => {

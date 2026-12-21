@@ -283,9 +283,11 @@ fi
 # papers ask org.freedesktop.portal.Inhibit instead, which this image has no
 # backend for, so the compositor holds the inhibitor on their behalf.  Without
 # those lines the screen locks in the middle of a video, with no error anywhere.
-# The bar's coffee cup is the manual override (waybar's own idle_inhibitor
-# module); a missing module leaves the "keep awake" toggle unreachable, which is
-# a warning rather than a failure because the automatic rules still work.
+# The bar's coffee cup is the manual override (custom/awake -> hayato-awake),
+# which also holds a systemd-logind handle-lid-switch inhibitor so closing the
+# lid locks and turns off the display instead of suspending; a missing module
+# leaves the "keep awake" toggle unreachable, which is a warning rather than a
+# failure because the automatic rules still work.
 _inhib_cfg=/etc/sway/config.d/32-idle-inhibit.conf
 _inhib=""
 if [ -r "$_inhib_cfg" ]; then
@@ -303,15 +305,24 @@ if [ -z "$_inhib" ]; then
 else
 	fail "idle inhibition incomplete:$_inhib (the lock interrupts a film)"
 fi
-if ! grep -qs '"idle_inhibitor"' "$HOME/.config/waybar/config.jsonc"; then
-	warn "the bar has no idle_inhibitor module: there is no way to keep the screen awake by hand"
-elif ! grep -qs 'idle_inhibitor\.activated' "$HOME/.config/waybar/style.css" ||
-	! grep -qs 'idle_inhibitor\.deactivated' "$HOME/.config/waybar/style.css"; then
-	warn "style.css has no #idle_inhibitor.activated/.deactivated rule: the keep-awake cup does not show whether it is on"
+if ! grep -qs '"custom/awake"' "$HOME/.config/waybar/config.jsonc"; then
+	warn "the bar has no custom/awake module: there is no way to keep the session awake by hand"
+elif ! grep -qs 'custom-awake\.activated' "$HOME/.config/waybar/style.css" ||
+	! grep -qs 'custom-awake\.deactivated' "$HOME/.config/waybar/style.css"; then
+	warn "style.css has no #custom-awake.activated/.deactivated rule: the keep-awake cup does not show whether it is on"
+elif [ ! -x "$HOME/.config/bin/hayato-awake" ]; then
+	warn "hayato-awake is missing or not executable: the keep-awake cup cannot toggle lid/idle inhibition"
 elif ! grep -qs '^\.modules-left' "$HOME/.config/waybar/style.css" || ! grep -qs '^\.modules-right' "$HOME/.config/waybar/style.css"; then
 	warn "style.css lacks .modules-left/.modules-right 4px end spacing (run \`hayato theme set\`)"
 else
-	ok "the bar carries a keep-awake toggle (idle_inhibitor) and 4px end spacing"
+	ok "the bar carries a keep-awake toggle (custom/awake) and 4px end spacing"
+fi
+if grep -qs '^LidSwitchIgnoreInhibited=no' /etc/systemd/logind.conf.d/60-hayato-lid.conf &&
+	grep -qs 'bindswitch --locked lid:on.*hayato-awake lid-close' /etc/sway/config.d/29-lid.conf &&
+	grep -qs 'bindswitch --locked lid:off.*hayato-awake lid-open' /etc/sway/config.d/29-lid.conf; then
+	ok "keep-awake lid handling wired (logind honors inhibitor; lid locks & powers off display)"
+else
+	warn "keep-awake lid handling incomplete (60-hayato-lid.conf / 29-lid.conf)"
 fi
 
 # The brand is the mark, not a pill: `z` in the reading colour and the `_`

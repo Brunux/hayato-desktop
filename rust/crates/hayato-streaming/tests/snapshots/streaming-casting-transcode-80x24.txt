@@ -1,10 +1,10 @@
 Hayato · Streaming                                                  Transcoding
 ────────────────────────────────────────────────────────────────────────────────
 ╭ Casting ─────────────────────────────────────────────────────────────────────╮
-│ TV   UP7700PSB · 192.168.100.13                                             │
+│ TV      UP7700PSB · 192.168.100.13                                          │
 │                                                                              │
 │ Source   /home/brunux/Videos/demo.mkv                                        │
-│ Plan    Transcode to MPEG-TS · H.264 + AAC                                   │
+│ Plan     Transcode to MPEG-TS · H.264 + AAC                                  │
 │                                                                              │
 │ Pipeline                                                                     │
 │  ✓  Probe media       ffprobe codecs & container                             │

@@ -3,6 +3,7 @@
 #
 #   hayato-idle start     start (or reload) the chain from ~/.config/hayato/idle.conf
 #   hayato-idle restart   stop the old chain, then start
+#   hayato-idle reload    alias for restart (used by hayato-awake)
 #   hayato-idle stop      stop the chain
 #   hayato-idle status    machine-readable timeouts: screen_off= lock= dpms=
 #
@@ -50,6 +51,11 @@ stop_chain() {
 	done
 }
 
+awake_on() {
+	[ -x "$HOME/.config/bin/hayato-awake" ] &&
+		"$HOME/.config/bin/hayato-awake" is-on >/dev/null 2>&1
+}
+
 start_chain() {
 	read_config
 	screen_off=$(number_or "$screen_off" 150)
@@ -57,13 +63,15 @@ start_chain() {
 	dpms=$(number_or "$dpms" 360)
 
 	set -- -w
-	[ "$screen_off" -gt 0 ] &&
-		set -- "$@" timeout "$screen_off" "$HOME/.config/bin/hayato-screensaver"
-	[ "$lock" -gt 0 ] &&
-		set -- "$@" timeout "$lock" "$HOME/.config/bin/sway-lock"
-	[ "$dpms" -gt 0 ] &&
-		set -- "$@" timeout "$dpms" 'swaymsg "output * power off"'
-	set -- "$@" resume 'swaymsg "output * power on"'
+	if ! awake_on; then
+		[ "$screen_off" -gt 0 ] &&
+			set -- "$@" timeout "$screen_off" "$HOME/.config/bin/hayato-screensaver"
+		[ "$lock" -gt 0 ] &&
+			set -- "$@" timeout "$lock" "$HOME/.config/bin/sway-lock"
+		[ "$dpms" -gt 0 ] &&
+			set -- "$@" timeout "$dpms" 'swaymsg "output * power off"'
+		set -- "$@" resume 'swaymsg "output * power on"'
+	fi
 	set -- "$@" before-sleep "$HOME/.config/bin/sway-lock --wait"
 	set -- "$@" after-resume \
 		"pkill -f '[o]rg.hayato.screensaver'; swaymsg 'output * power on'; $HOME/.config/bin/night-light resume; [ -x /usr/local/bin/hayato-dp-resume ] && /usr/local/bin/hayato-dp-resume || true"
@@ -72,7 +80,7 @@ start_chain() {
 }
 
 case ${1:-} in
-start | restart)
+start | restart | reload)
 	stop_chain
 	start_chain
 	;;
@@ -85,7 +93,7 @@ status)
 		"$(number_or "$dpms" 360)"
 	;;
 *)
-	echo "usage: hayato-idle start|restart|stop|status" >&2
+	echo "usage: hayato-idle start|restart|reload|stop|status" >&2
 	exit 2
 	;;
 esac

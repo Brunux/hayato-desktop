@@ -107,32 +107,110 @@ pub fn command_available(name: &str) -> bool {
 /// the caller can fall back to extension-based direct play.
 pub fn probe(path: &Path) -> Result<Option<Probe>> {
     let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let output = match Command::new("ffprobe")
-        .args([
-            "-v",
-            "error",
-            "-print_format",
-            "json",
-            "-show_streams",
-            "-show_format",
-        ])
-        .arg(&path)
-        .stdin(Stdio::null())
-        .output()
-    {
-        Ok(output) => output,
+    run_ffprobe(&[], path.as_os_str(), &path.display().to_string(), &|| {
+        false
+    })
+}
+
+/// Probe an HTTP(S) URL (such as the loopback `hayato-torrent` stream) with a
+/// bounded 6 s read timeout, restricted protocol whitelist, and cancel polling.
+pub fn probe_url(url: &str) -> Result<Option<Probe>> {
+    probe_url_while(url, &|| false)
+}
+
+pub fn probe_url_while(url: &str, cancelled: &dyn Fn() -> bool) -> Result<Option<Probe>> {
+    run_ffprobe(
+        &[
+            "-protocol_whitelist",
+            "http,https,tcp,tls,crypto",
+            "-rw_timeout",
+            "15000000",
+        ],
+        std::ffi::OsStr::new(url),
+        url,
+        cancelled,
+    )
+}
+
+fn run_ffprobe(
+    extra_args: &[&str],
+    input: &std::ffi::OsStr,
+    label: &str,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Option<Probe>> {
+    let mut cmd = Command::new("ffprobe");
+    cmd.args([
+        "-v",
+        "error",
+        "-print_format",
+        "json",
+        "-show_streams",
+        "-show_format",
+    ])
+    .args(extra_args)
+    .arg(input)
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped());
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(err) => return Err(format!("run ffprobe: {err}")),
     };
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
+    let out_reader = child.stdout.take().map(|mut out| {
+        std::thread::spawn(move || {
+            use std::io::Read as _;
+            let mut buf = Vec::new();
+            let _ = out.read_to_end(&mut buf);
+            buf
+        })
+    });
+    let err_reader = child.stderr.take().map(|mut err| {
+        std::thread::spawn(move || {
+            use std::io::Read as _;
+            let mut buf = Vec::new();
+            let _ = err.read_to_end(&mut buf);
+            buf
+        })
+    });
+    let status = loop {
+        if cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            if let Some(h) = out_reader {
+                let _ = h.join();
+            }
+            if let Some(h) = err_reader {
+                let _ = h.join();
+            }
+            return Err("cancelled while probing".into());
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
+            Err(err) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                if let Some(h) = out_reader {
+                    let _ = h.join();
+                }
+                if let Some(h) = err_reader {
+                    let _ = h.join();
+                }
+                return Err(format!("wait ffprobe: {err}"));
+            }
+        }
+    };
+    let stdout = out_reader.and_then(|h| h.join().ok()).unwrap_or_default();
+    let stderr = err_reader.and_then(|h| h.join().ok()).unwrap_or_default();
+    if !status.success() {
+        let stderr = String::from_utf8_lossy(&stderr);
         return Err(format!(
-            "ffprobe could not read {}: {}",
-            path.display(),
+            "ffprobe could not read {label}: {}",
             stderr.trim().lines().last().unwrap_or("unknown error")
         ));
     }
-    let text = String::from_utf8_lossy(&output.stdout);
+    let text = String::from_utf8_lossy(&stdout);
     parse_ffprobe_json(&text).map(Some)
 }
 
@@ -293,6 +371,13 @@ pub fn is_supported_video(codec: &str) -> bool {
     )
 }
 
+/// Video codecs that can be safely stream-copied (`-c:v copy`) into MPEG-TS
+/// for DLNA TVs (LG webOS rejects `mpeg4`/XviD and `vp8`/`vp9`/`av1` in TS,
+/// and ffmpeg errors on packed B-frames without PTS/DTS).
+pub fn is_mpegts_copy_video(codec: &str) -> bool {
+    matches!(codec, "h264" | "hevc" | "mpeg2video")
+}
+
 pub fn is_supported_audio(codec: &str) -> bool {
     matches!(
         codec,
@@ -300,9 +385,34 @@ pub fn is_supported_audio(codec: &str) -> bool {
     )
 }
 
+pub fn is_direct_container_name(container: &str) -> bool {
+    if container.is_empty() {
+        return true;
+    }
+    container.split(',').any(|fmt| {
+        matches!(
+            fmt.trim().to_ascii_lowercase().as_str(),
+            "mov" | "mp4" | "m4a" | "matroska" | "webm" | "mpegts"
+        )
+    })
+}
+
+pub fn safe_input_arg(path: &Path) -> String {
+    if let Ok(canon) = std::fs::canonicalize(path) {
+        return canon.display().to_string();
+    }
+    let s = path.display().to_string();
+    if path.is_relative() && (s.starts_with('-') || s.contains(':')) {
+        format!("./{s}")
+    } else {
+        s
+    }
+}
+
 /// Choose how to send a local file: direct when the container and every codec
 /// are in the LG DMR's common playback set, remux when only the container is
-/// unsupported, and transcode when a codec is unsupported.
+/// unsupported (or only audio needs AAC transcode), and transcode when video
+/// is unsupported or cannot be stream-copied into MPEG-TS.
 pub fn decide(name: &str, probe: Option<&Probe>, choice: ModeChoice) -> PlayDecision {
     let ext = extension_lower(name);
     let direct_mime = mime_for_name(name);
@@ -334,8 +444,16 @@ pub fn decide(name: &str, probe: Option<&Probe>, choice: ModeChoice) -> PlayDeci
     };
 
     let video_ok = probe.video_codec.as_deref().is_none_or(is_supported_video);
+    let first_audio_ok = probe
+        .audio_codecs
+        .first()
+        .is_none_or(|a| is_supported_audio(a));
     let audio_ok = probe.audio_codecs.iter().all(|a| is_supported_audio(a));
-    let container_ok = is_direct_container(&ext);
+    let container_ok = is_direct_container(&ext) && is_direct_container_name(&probe.container);
+    let mpegts_copy_ok = probe
+        .video_codec
+        .as_deref()
+        .is_none_or(is_mpegts_copy_video);
     let codec_summary = format!(
         "{} / {}",
         probe.video_codec.as_deref().unwrap_or("no video"),
@@ -354,29 +472,36 @@ pub fn decide(name: &str, probe: Option<&Probe>, choice: ModeChoice) -> PlayDeci
                 if ext.is_empty() { "file" } else { &ext }
             ),
         }
-    } else if video_ok && audio_ok {
+    } else if video_ok && mpegts_copy_ok {
+        let reason = if !first_audio_ok || !audio_ok {
+            format!("remux to MPEG-TS (audio→AAC): {codec_summary}")
+        } else if !is_direct_container_name(&probe.container) {
+            format!(
+                "remux to MPEG-TS: container {} is not direct",
+                probe.container
+            )
+        } else {
+            format!("remux to MPEG-TS: {codec_summary} fits, container .{ext} does not")
+        };
         PlayDecision {
             mode: PlayMode::Remux,
             mime: "video/mp2t".into(),
-            reason: format!("remux to MPEG-TS: {codec_summary} fits, container .{ext} does not"),
+            reason,
+        }
+    } else if video_ok {
+        let vc = probe.video_codec.as_deref().unwrap_or("unknown");
+        PlayDecision {
+            mode: PlayMode::Transcode,
+            mime: "video/mp2t".into(),
+            reason: format!(
+                "transcode to H.264/AAC: {vc} cannot be remuxed into MPEG-TS from .{ext}"
+            ),
         }
     } else {
-        let bad = if !video_ok {
-            format!(
-                "video {}",
-                probe.video_codec.as_deref().unwrap_or("unknown")
-            )
-        } else {
-            format!(
-                "audio {}",
-                probe
-                    .audio_codecs
-                    .iter()
-                    .find(|a| !is_supported_audio(a))
-                    .map(String::as_str)
-                    .unwrap_or("unknown")
-            )
-        };
+        let bad = format!(
+            "video {}",
+            probe.video_codec.as_deref().unwrap_or("unknown")
+        );
         PlayDecision {
             mode: PlayMode::Transcode,
             mime: "video/mp2t".into(),
@@ -388,20 +513,48 @@ pub fn decide(name: &str, probe: Option<&Probe>, choice: ModeChoice) -> PlayDeci
 /// ffmpeg arguments for a streamed MPEG-TS fallback. The output always goes to
 /// stdout; the caller connects it to the HTTP response.
 pub fn ffmpeg_args(path: &Path, mode: &PlayMode) -> Vec<String> {
+    ffmpeg_args_inner(safe_input_arg(path), None, mode)
+}
+
+pub fn ffmpeg_args_for_url(url: &str, mode: &PlayMode) -> Vec<String> {
+    ffmpeg_args_inner(
+        url.to_string(),
+        Some(&[
+            "-protocol_whitelist",
+            "http,https,tcp,tls,crypto",
+            "-rw_timeout",
+            "15000000",
+        ]),
+        mode,
+    )
+}
+
+fn ffmpeg_args_inner(
+    input: String,
+    extra_input_args: Option<&[&str]>,
+    mode: &PlayMode,
+) -> Vec<String> {
     let mut args = vec![
         "-hide_banner".to_string(),
         "-loglevel".to_string(),
         "error".to_string(),
         "-nostdin".to_string(),
+        "-fflags".to_string(),
+        "+genpts".to_string(),
         "-progress".to_string(),
         "pipe:2".to_string(),
+    ];
+    if let Some(extra) = extra_input_args {
+        args.extend(extra.iter().map(|s| (*s).to_string()));
+    }
+    args.extend([
         "-i".to_string(),
-        path.display().to_string(),
+        input,
         "-map".to_string(),
         "0:v:0?".to_string(),
         "-map".to_string(),
         "0:a:0?".to_string(),
-    ];
+    ]);
     match mode {
         PlayMode::Remux => {
             args.extend([
@@ -411,6 +564,8 @@ pub fn ffmpeg_args(path: &Path, mode: &PlayMode) -> Vec<String> {
                 "aac".into(),
                 "-b:a".into(),
                 "192k".into(),
+                "-ac".into(),
+                "2".into(),
             ]);
         }
         PlayMode::Transcode => {
@@ -419,6 +574,10 @@ pub fn ffmpeg_args(path: &Path, mode: &PlayMode) -> Vec<String> {
                 "libx264".into(),
                 "-preset".into(),
                 "veryfast".into(),
+                "-profile:v".into(),
+                "high".into(),
+                "-level".into(),
+                "4.1".into(),
                 "-crf".into(),
                 "21".into(),
                 "-maxrate".into(),
@@ -427,6 +586,10 @@ pub fn ffmpeg_args(path: &Path, mode: &PlayMode) -> Vec<String> {
                 "24M".into(),
                 "-pix_fmt".into(),
                 "yuv420p".into(),
+                "-g".into(),
+                "50".into(),
+                "-sc_threshold".into(),
+                "0".into(),
                 "-c:a".into(),
                 "aac".into(),
                 "-b:a".into(),
@@ -437,7 +600,13 @@ pub fn ffmpeg_args(path: &Path, mode: &PlayMode) -> Vec<String> {
         }
         PlayMode::Direct => {}
     }
-    args.extend(["-f".into(), "mpegts".into(), "pipe:1".into()]);
+    args.extend([
+        "-mpegts_flags".into(),
+        "+resend_headers".into(),
+        "-f".into(),
+        "mpegts".into(),
+        "pipe:1".into(),
+    ]);
     args
 }
 
@@ -491,6 +660,14 @@ mod tests {
         let decision = decide("movie.avi", Some(&probe), ModeChoice::Auto);
         assert_eq!(decision.mode, PlayMode::Remux);
         assert_eq!(decision.mime, "video/mp2t");
+
+        // XviD/MPEG-4 Part 2 in AVI must transcode instead of remuxing into MPEG-TS.
+        let xvid = r#"{"streams":[{"codec_type":"video","codec_name":"mpeg4"},{"codec_type":"audio","codec_name":"mp3"}],"format":{"format_name":"avi"}}"#;
+        let xvid_probe = parse_ffprobe_json(xvid).unwrap();
+        let xvid_decision = decide("SaMple.avi", Some(&xvid_probe), ModeChoice::Auto);
+        assert_eq!(xvid_decision.mode, PlayMode::Transcode);
+        assert_eq!(xvid_decision.mime, "video/mp2t");
+        assert!(xvid_decision.reason.contains("mpeg4"));
     }
 
     #[test]
@@ -509,6 +686,44 @@ mod tests {
         let decision = decide("movie.mkv", Some(&probe), ModeChoice::Auto);
         assert_eq!(decision.mode, PlayMode::Transcode);
         assert!(decision.reason.contains("theora"));
+
+        // Non-copy codecs in non-direct containers transcode to H.264/AAC.
+        for codec in ["vp8", "vp9", "av1", "mpeg4"] {
+            let text = format!(
+                r#"{{"streams":[{{"codec_type":"video","codec_name":"{codec}"}},{{"codec_type":"audio","codec_name":"mp3"}}],"format":{{"format_name":"avi"}}}}"#
+            );
+            let probe = parse_ffprobe_json(&text).unwrap();
+            assert_eq!(
+                decide("movie.avi", Some(&probe), ModeChoice::Auto).mode,
+                PlayMode::Transcode,
+                "{codec}"
+            );
+        }
+
+        // Audio-only unsupported with H.264 video remuxes (copies video, encodes AAC).
+        let text = r#"{"streams":[{"codec_type":"video","codec_name":"h264"},{"codec_type":"audio","codec_name":"pcm_s16le"}],"format":{"format_name":"matroska,webm"}}"#;
+        let probe = parse_ffprobe_json(text).unwrap();
+        assert_eq!(
+            decide("movie.mkv", Some(&probe), ModeChoice::Auto).mode,
+            PlayMode::Remux
+        );
+
+        // Renamed AVI wearing .mkv extension uses probe.container.
+        let text = r#"{"streams":[{"codec_type":"video","codec_name":"h264"},{"codec_type":"audio","codec_name":"aac"}],"format":{"format_name":"avi"}}"#;
+        let probe = parse_ffprobe_json(text).unwrap();
+        assert_eq!(
+            decide("fake.mkv", Some(&probe), ModeChoice::Auto).mode,
+            PlayMode::Remux
+        );
+
+        assert_eq!(
+            safe_input_arg(Path::new("-leading-dash.mkv")),
+            "./-leading-dash.mkv"
+        );
+        assert_eq!(
+            safe_input_arg(Path::new("Mission:Impossible.mkv")),
+            "./Mission:Impossible.mkv"
+        );
     }
 
     #[test]
@@ -521,7 +736,26 @@ mod tests {
         assert!(transcode.windows(2).any(|w| w == ["-c:v", "libx264"]));
         assert!(transcode.windows(2).any(|w| w == ["-crf", "21"]));
         assert!(transcode.windows(2).any(|w| w == ["-maxrate", "12M"]));
+        assert!(transcode.windows(2).any(|w| w == ["-fflags", "+genpts"]));
+        assert!(transcode.windows(2).any(|w| w == ["-profile:v", "high"]));
+        assert!(
+            transcode
+                .windows(2)
+                .any(|w| w == ["-mpegts_flags", "+resend_headers"])
+        );
         assert!(transcode.contains(&"mpegts".to_string()));
+        let url_remux = ffmpeg_args_for_url("http://127.0.0.1:9999/s/tok/a.mkv", &PlayMode::Remux);
+        assert!(
+            url_remux
+                .windows(2)
+                .any(|w| w == ["-rw_timeout", "15000000"])
+        );
+        assert!(url_remux.windows(2).any(|w| w == ["-c:v", "copy"]));
+        assert!(url_remux.windows(2).any(|w| w == ["-c:a", "aac"]));
+        assert!(url_remux.windows(2).any(|w| w == ["-ac", "2"]));
+        let url_tx = ffmpeg_args_for_url("http://127.0.0.1:9999/s/tok/a.avi", &PlayMode::Transcode);
+        assert!(url_tx.windows(2).any(|w| w == ["-c:v", "libx264"]));
+        assert!(url_tx.windows(2).any(|w| w == ["-c:a", "aac"]));
     }
 
     #[test]

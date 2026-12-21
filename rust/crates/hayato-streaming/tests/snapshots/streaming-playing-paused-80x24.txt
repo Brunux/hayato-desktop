@@ -1,24 +1,24 @@
 Hayato · Streaming                                        Paused · 0:12/1:02:03
 ────────────────────────────────────────────────────────────────────────────────
 ╭ Now playing ─────────────────────────────────────────────────────────────────╮
-│ TV   UP7700PSB · 192.168.100.13                                             │
-│                                                                              │
+│ TV      UP7700PSB · 192.168.100.13                                          │
 │ DE  demo                                                             Paused │
 │     remux                                                                    │
-│                                                                              │
 │ 0:12  ●─────────────────────────────────────────────────  1:02:03 (-1:01:51) │
+│ Volume   −  61%  ██████░░░░  +   [-+] ±5%   [m] mute                         │
 │                                                                              │
-│ Volume    61%  ██████░░░░                                                    │
-│                                                                              │
-│ Subs     Off                                                      [s] change │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│  Space play/pause   ← −10s   → +10s   s subs   m mute   t tv   x stop        │
+│  Space play/pause   ← −10s   → +10s   t tv   x stop                          │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- [Space]  play/pause   [←→]  ±10s   [s]  subs   [x]  stop   …      [Esc]  close
+╭ Subtitles · Off ─────────────────────────────────────────────────────────────╮
+│ Active   Off                           o search   w setup   d off   s full   │
+│ Cue      No active cue text                                                  │
+│     Off  disable captions                                                   │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│ Timing   Offset +0.0s · FPS: Normal                                          │
+│  { -2s   [ -0.5s   0 reset   ] +0.5s   } +2s   f fps                         │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ [Space]  play   [←→]  ±10s   [-+]  vol   [x]  stop   [Esc]  close

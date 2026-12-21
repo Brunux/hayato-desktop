@@ -19,6 +19,6 @@ Hayato · Streaming                                     Online Subs · Wyzie Sub
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│ Saves beside movie as <title>.<lang>.srt · [b] flags out-of-sync             │
+│ Saves as <title>.<lang>.srt · [b] flags bad sync                             │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- [Enter]  apply   [b]  bad sync   [f]  filter   [s]  sort   …       [Esc]  back
+ [Enter]  apply   [b]  bad   [f]  filter   [Tab]  query   [Esc]  back

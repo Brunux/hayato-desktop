@@ -172,7 +172,7 @@ Every pill on the top bar follows one rule: **left-click** opens the tool or tab
 | `network` | Wi-Fi panel | Toggle Wi-Fi radio | — |
 | `pulseaudio` | Sound panel | Toggle mute | Volume ±5% |
 | `backlight` | Displays (`hayato-display`) | Toggle night light | Backlight ±5% |
-| `idle_inhibitor` | Toggle keep-awake | Settings › Power & Idle | — |
+| `custom/awake` | Toggle keep-awake (lid locks & dims, no suspend) | Settings › Power & Idle | — |
 | `battery` | Power panel | Settings › Power & Idle | — |
 | `custom/updates` | Software · Updates | Refresh update count | — |
 

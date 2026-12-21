@@ -1,15 +1,15 @@
 Hayato · Streaming                                                                                   Subs · Spanish · Star.Wars.III.es.srt · sync +0.0s
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ TVs · 2 found ────────────────────────────╮ ╭ Tracks · Star.Wars.Episode.III.2005.1080p.BluRay.m… ╮ ╭ Sync & Online ─────────────────────────────────╮
-│ ▍  UP7700PSB                   ● playing │ │ Local sidecars first, then embedded tracks.         │ │ Active Track                                   │
+╭ Outputs · 2 TVs ──────────────────────────╮ ╭ Tracks · Star.Wars.Episode.III.2005.1080p.BluRay.m… ╮ ╭ Sync & Online ─────────────────────────────────╮
+│ ▍   UP7700PSB                  ● playing │ │ Local sidecars first, then embedded tracks.         │ │ Active Track                                   │
 │      192.168.100.13 · webOS               │ │                                                     │ │   Spanish · Star.Wars.III.es.srt               │
-│    SM9000PUA                             │ │ ▍   Off  disable captions                          │ │   “This is where the fun begins.”              │
+│     SM9000PUA                            │ │ ▍   Off  disable captions                          │ │   “This is where the fun begins.”              │
 │      192.168.100.24 · webOS               │ │     Spanish · Star.Wars.III.es.srt  local sidecar… │ │                                                │
-│                                           │ │                                                     │ │ Timing Offset & Drift                          │
-│                                           │ │                                                     │ │   Offset: +0.0s    FPS: Normal                 │
-│                                           │ │                                                     │ │  { -2s   [ -0.5s   0 reset   ] +0.5s   } +2s   │
+│ ─── Local ─────────────────────────────── │ │                                                     │ │ Timing Offset & Drift                          │
+│     This device                          │ │                                                     │ │   Offset: +0.0s    FPS: Normal                 │
+│      mpv · local display                  │ │                                                     │ │  { -2s   [ -0.5s   0 reset   ] +0.5s   } +2s   │
 │                                           │ │                                                     │ │                                                │
-│                                           │ │                                                     │ │ Applying a track or offset while playing re-p… │
+│                                           │ │                                                     │ │ Changes re-push live at 0:12/1:02:03.          │
 │                                           │ │                                                     │ │                                                │
 │                                           │ │                                                     │ │ Online Search                                  │
 │                                           │ │                                                     │ │   Service: Wyzie Subs · lang: es · ready       │
@@ -42,4 +42,4 @@ Hayato · Streaming                                                             
 │ │ Subs     Spanish · Star.Wars.III.es.… │ │ │                                                     │ │                                                │
 │ ╰───────────────────────────────────────╯ │ │                                                     │ │  Enter apply   o search   w setup   d off      │
 ╰───────────────────────────────────────────╯ ╰─────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
- [Enter]  apply   [[]]  ±0.5s   [o]  search   [w]  setup   [d]  off   [Esc]  back
+ [Enter]  apply   [o]  search   [w]  setup   [d]  off   [Esc]  back

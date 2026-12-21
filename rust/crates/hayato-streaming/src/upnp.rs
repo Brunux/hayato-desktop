@@ -285,7 +285,7 @@ pub fn stop(device: &Device) -> http::Result<()> {
     Ok(())
 }
 
-/// Teardown's bounded Stop: at most `timeout` (500 ms) and errors ignored.
+/// Teardown's bounded Stop: at most `timeout` (1500 ms) and errors ignored.
 pub fn stop_quick(device: &Device) -> http::Result<()> {
     if device.av_transport.is_empty() {
         return Ok(());
@@ -295,7 +295,7 @@ pub fn stop_quick(device: &Device) -> http::Result<()> {
         AV_TRANSPORT,
         "Stop",
         &[("InstanceID", "0")],
-        Duration::from_millis(500),
+        Duration::from_millis(1500),
     )?;
     Ok(())
 }
@@ -421,7 +421,9 @@ pub fn parse_time(text: &str) -> Option<u64> {
     let h = parts[0].parse::<u64>().ok()?;
     let m = parts[1].parse::<u64>().ok()?;
     let s = parts[2].split('.').next()?.parse::<u64>().ok()?;
-    Some(h * 3600 + m * 60 + s)
+    h.checked_mul(3600)?
+        .checked_add(m.checked_mul(60)?)?
+        .checked_add(s)
 }
 
 #[cfg(test)]

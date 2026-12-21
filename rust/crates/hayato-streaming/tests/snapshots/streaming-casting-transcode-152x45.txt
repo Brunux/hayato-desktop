@@ -1,13 +1,13 @@
 Hayato · Streaming                                                                                                                          Transcoding
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ TVs · 2 found ────────────────────────────╮ ╭ Casting ───────────────────────────────────────────────────────────────────────────────────────────────╮
-│ ▍  UP7700PSB                   ● casting │ │ Source   /home/brunux/Videos/demo.mkv                                                                  │
-│      192.168.100.13 · webOS               │ │ Plan    Transcode to MPEG-TS · H.264 + AAC                                                             │
-│    SM9000PUA                             │ │                                                                                                        │
+╭ Outputs · 2 TVs ──────────────────────────╮ ╭ Casting ───────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ▍   UP7700PSB                  ● casting │ │ Source   /home/brunux/Videos/demo.mkv                                                                  │
+│      192.168.100.13 · webOS               │ │ Plan     Transcode to MPEG-TS · H.264 + AAC                                                            │
+│     SM9000PUA                            │ │                                                                                                        │
 │      192.168.100.24 · webOS               │ │ Pipeline                                                                                               │
-│                                           │ │  ✓  Probe media       ffprobe codecs & container                                                       │
-│                                           │ │  ●  Prepare stream    direct serve or ffmpeg MPEG-TS                                                   │
-│                                           │ │  ○  Handshake TV      accept connection prompt if shown (120s)                                         │
+│ ─── Local ─────────────────────────────── │ │  ✓  Probe media       ffprobe codecs & container                                                       │
+│     This device                          │ │  ●  Prepare stream    direct serve or ffmpeg MPEG-TS                                                   │
+│      mpv · local display                  │ │  ○  Handshake TV      accept connection prompt if shown (120s)                                         │
 │                                           │ │  ○  Start playback    syncs subtitles at 0:00                                                          │
 │                                           │ │                                                                                                        │
 │                                           │ │ ⠋ Transcoding (ffmpeg) · live MPEG-TS, indeterminate…                                                  │

@@ -103,7 +103,11 @@ pub fn download(
                 .file_id
                 .as_deref()
                 .ok_or_else(|| "OpenSubtitles result is missing file_id".to_string())?;
-            let payload = format!(r#"{{"file_id":{file_id}}}"#);
+            let id_num: serde_json::Value = match file_id.parse::<u64>() {
+                Ok(n) => serde_json::Value::from(n),
+                Err(_) => serde_json::Value::from(file_id),
+            };
+            let payload = serde_json::json!({ "file_id": id_num }).to_string();
             let headers = vec![
                 format!("Api-Key: {}", api_key.trim()),
                 format!("User-Agent: {}", user_agent()),
@@ -487,12 +491,67 @@ fn sort_results(results: &mut [SubtitleResult]) {
     });
 }
 
+fn redact_query_secrets(text: &str) -> String {
+    let mut cur = text.to_string();
+    for marker in ["api_key=", "key="] {
+        let mut rebuilt = String::with_capacity(cur.len());
+        let mut slice = cur.as_str();
+        while let Some(pos) = slice.find(marker) {
+            let val_start = pos + marker.len();
+            rebuilt.push_str(&slice[..val_start]);
+            rebuilt.push_str("***");
+            let after = &slice[val_start..];
+            let end = after
+                .find(['&', ' ', '\t', '\n', '\r', '"', '\''])
+                .unwrap_or(after.len());
+            slice = &after[end..];
+        }
+        rebuilt.push_str(slice);
+        cur = rebuilt;
+    }
+    cur
+}
+
+fn is_disallowed_download_host(url: &str) -> bool {
+    let Some(after_scheme) = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+    else {
+        return true;
+    };
+    let authority = after_scheme.split(['/', '?', '#']).next().unwrap_or("");
+    let host_port = authority.rsplit('@').next().unwrap_or(authority);
+    let host = if let Some(rest) = host_port.strip_prefix('[') {
+        rest.split(']').next().unwrap_or("")
+    } else {
+        host_port.split(':').next().unwrap_or("")
+    };
+    let low = host.to_ascii_lowercase();
+    if low == "localhost" || low.ends_with(".localhost") {
+        return true;
+    }
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        return match ip {
+            std::net::IpAddr::V4(v4) => {
+                v4.is_loopback() || v4.is_private() || v4.is_link_local() || v4.is_unspecified()
+            }
+            std::net::IpAddr::V6(v6) => {
+                v6.is_loopback() || v6.is_unspecified() || v6.is_unique_local()
+            }
+        };
+    }
+    false
+}
+
 fn validate_http_url(url: &str) -> Result<(), String> {
     if !url.starts_with("https://") && !url.starts_with("http://") {
         return Err("refusing non-HTTP subtitle URL".into());
     }
     if url.contains(['\r', '\n']) {
         return Err("refusing subtitle URL containing control characters".into());
+    }
+    if is_disallowed_download_host(url) {
+        return Err("refusing loopback or private subtitle URL".into());
     }
     Ok(())
 }
@@ -521,10 +580,18 @@ fn curl_post_json(url: &str, headers: &[String], json_body: &str) -> Result<Stri
 }
 
 fn run_curl(config: &str) -> Result<Vec<u8>, String> {
+    use std::io::Read;
     let mut child = Command::new("curl")
         .args([
+            "-q",
             "-sS",
             "-L",
+            "--proto",
+            "=http,https",
+            "--proto-redir",
+            "=http,https",
+            "--max-redirs",
+            "5",
             "--max-time",
             "12",
             "--max-filesize",
@@ -545,19 +612,36 @@ fn run_curl(config: &str) -> Result<Vec<u8>, String> {
         let _ = stdin.write_all(config.as_bytes());
     }
 
-    let output = child
-        .wait_with_output()
-        .map_err(|e| format!("wait for curl: {e}"))?;
+    let mut raw = Vec::new();
+    let mut too_large = false;
+    if let Some(stdout) = child.stdout.take() {
+        let limit = (MAX_RESPONSE_BYTES as u64) + 1;
+        let _ = stdout.take(limit).read_to_end(&mut raw);
+        if raw.len() > MAX_RESPONSE_BYTES {
+            too_large = true;
+            let _ = child.kill();
+        }
+    }
+    let mut err_buf = Vec::new();
+    if let Some(stderr) = child.stderr.take() {
+        let _ = stderr.take(4096).read_to_end(&mut err_buf);
+    }
+    let status = child.wait().map_err(|e| format!("wait for curl: {e}"))?;
 
-    if !output.status.success() {
-        let err = String::from_utf8_lossy(&output.stderr);
+    if too_large {
+        return Err("subtitle response exceeded 8 MiB limit".into());
+    }
+    if !status.success() {
+        let err = String::from_utf8_lossy(&err_buf);
         if err.contains("Could not resolve") || err.contains("Failed to connect") {
             return Err("Offline · using local tracks only".into());
         }
-        return Err(format!("request failed: {}", err.trim()));
+        return Err(format!(
+            "request failed: {}",
+            redact_query_secrets(err.trim())
+        ));
     }
 
-    let raw = output.stdout;
     if raw.len() > MAX_RESPONSE_BYTES {
         return Err("subtitle response exceeded 8 MiB limit".into());
     }
@@ -678,6 +762,16 @@ mod tests {
         assert!(validate_http_url("https://sub.wyzie.io/search").is_ok());
         assert!(validate_http_url("file:///etc/passwd").is_err());
         assert!(validate_http_url("https://x\noutput = /tmp/pwn").is_err());
+        assert!(validate_http_url("http://127.0.0.1/sub.srt").is_err());
+        assert!(validate_http_url("https://localhost/sub.srt").is_err());
+        assert!(validate_http_url("http://192.168.1.10/sub.srt").is_err());
+        assert!(validate_http_url("http://[::1]/sub.srt").is_err());
+        assert_eq!(
+            redact_query_secrets(
+                "curl failed for https://api.subdl.com/x?api_key=SECRET123&film=a&key=XYZ"
+            ),
+            "curl failed for https://api.subdl.com/x?api_key=***&film=a&key=***"
+        );
         assert_eq!(url_encode("a b&c"), "a%20b%26c");
     }
 }

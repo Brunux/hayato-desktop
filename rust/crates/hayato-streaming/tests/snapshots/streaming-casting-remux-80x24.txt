@@ -1,10 +1,10 @@
 Hayato · Streaming                                               47% · remuxing
 ────────────────────────────────────────────────────────────────────────────────
 ╭ Casting ─────────────────────────────────────────────────────────────────────╮
-│ TV   UP7700PSB · 192.168.100.13                                             │
+│ TV      UP7700PSB · 192.168.100.13                                          │
 │                                                                              │
 │ Source   /home/brunux/Videos/demo.mkv                                        │
-│ Plan    Remux to MPEG-TS · video copy                                        │
+│ Plan     Remux to MPEG-TS · video copy                                       │
 │                                                                              │
 │ Pipeline                                                                     │
 │  ✓  Probe media       ffprobe codecs & container                             │

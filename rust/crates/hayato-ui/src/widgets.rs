@@ -3097,6 +3097,7 @@ pub struct ActionStrip {
     cursor: usize,
     active: Option<usize>,
     focused: bool,
+    show_tab_hint: bool,
 }
 
 impl ActionStrip {
@@ -3106,7 +3107,15 @@ impl ActionStrip {
             cursor: 0,
             active: None,
             focused: false,
+            show_tab_hint: true,
         }
+    }
+
+    /// Hide the trailing `[Tab] actions` hint on strips whose parent screen
+    /// owns `Tab` for another purpose (e.g. toggling mode or card focus).
+    pub fn with_tab_hint(mut self, show: bool) -> Self {
+        self.show_tab_hint = show;
+        self
     }
 
     pub fn with_active(mut self, active: Option<usize>) -> Self {
@@ -3334,21 +3343,23 @@ impl ActionStrip {
             }
             x += w + 1;
         }
-        let hint = if self.focused {
-            "[\u{2190}/\u{2192}] move  [Enter] run  [Esc] list"
-        } else {
-            "[Tab] actions"
-        };
-        let hint_w = UnicodeWidthStr::width(hint) as u16;
-        if x + hint_w < area.right() {
-            put(
-                buf,
-                area.right() - hint_w,
-                y,
-                hint,
-                hint_w,
-                design.style(TextStyle::Dim),
-            );
+        if self.show_tab_hint {
+            let hint = if self.focused {
+                "[\u{2190}/\u{2192}] move  [Enter] run  [Esc] list"
+            } else {
+                "[Tab] actions"
+            };
+            let hint_w = UnicodeWidthStr::width(hint) as u16;
+            if x + hint_w < area.right() {
+                put(
+                    buf,
+                    area.right() - hint_w,
+                    y,
+                    hint,
+                    hint_w,
+                    design.style(TextStyle::Dim),
+                );
+            }
         }
     }
 }
@@ -4412,6 +4423,9 @@ mod tests {
         assert_eq!(wrap_words("a\n\nb", 10), vec!["a", "", "b"]);
         assert_eq!(wrap_words("abcdefghij", 4), vec!["abcd", "efgh", "ij"]);
         // Fullwidth characters are 2 display columns wide each.
-        assert_eq!(wrap_words("\u{ff21}\u{ff22}\u{ff23}\u{ff24}", 4), vec!["\u{ff21}\u{ff22}", "\u{ff23}\u{ff24}"]);
+        assert_eq!(
+            wrap_words("\u{ff21}\u{ff22}\u{ff23}\u{ff24}", 4),
+            vec!["\u{ff21}\u{ff22}", "\u{ff23}\u{ff24}"]
+        );
     }
 }

@@ -1,0 +1,224 @@
+#!/bin/sh
+# Keep-awake toggle (Waybar coffee cup) with lid-close lock & display off.
+#
+#   hayato-awake status     print Waybar JSON for custom/awake
+#   hayato-awake is-on      exit 0 when keep-awake is active, 1 otherwise
+#   hayato-awake on         block idle timers and lid-close suspend
+#   hayato-awake off        restore idle timers and lid-close suspend
+#   hayato-awake toggle     switch keep-awake on/off
+#   hayato-awake lid-close  when awake is on: lock screen and power off display
+#   hayato-awake lid-open   power display back on and restore night light
+#
+# Lid suspend is controlled via systemd-inhibit (--what=handle-lid-switch) so
+# killing or exiting the session releases the lock automatically. This requires
+# LidSwitchIgnoreInhibited=no in /etc/systemd/logind.conf.d/60-hayato-lid.conf.
+
+set -eu
+
+state_dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hayato"
+pid_file="$state_dir/awake.pid"
+lid_file="$state_dir/lid-closed"
+idle_conf="${XDG_CONFIG_HOME:-$HOME/.config}/hayato/idle.conf"
+idle_helper="$HOME/.config/bin/hayato-idle"
+lock_helper="$HOME/.config/bin/sway-lock"
+night_helper="$HOME/.config/bin/night-light"
+
+signal_bar() {
+	pkill -RTMIN+8 waybar >/dev/null 2>&1 || true
+}
+
+read_pid() {
+	[ -r "$pid_file" ] || return 1
+	_pid=$(cat "$pid_file" 2>/dev/null || true)
+	case $_pid in
+	'' | *[!0-9]*) return 1 ;;
+	esac
+	printf '%s' "$_pid"
+}
+
+pid_is_ours() {
+	_pid=$1
+	[ -r "/proc/$_pid/cmdline" ] || return 1
+	# cmdline is NUL-separated; normalize to spaces before matching.
+	_cmd=$(tr '\000' ' ' <"/proc/$_pid/cmdline" 2>/dev/null || true)
+	case $_cmd in
+	*systemd-inhibit*hayato-awake*) return 0 ;;
+	*) return 1 ;;
+	esac
+}
+
+is_on() {
+	_pid=$(read_pid) || return 1
+	if pid_is_ours "$_pid"; then
+		return 0
+	fi
+	rm -f "$pid_file"
+	return 1
+}
+
+reload_idle() {
+	[ -x "$idle_helper" ] || return 0
+	"$idle_helper" reload >/dev/null 2>&1 || true
+}
+
+turn_on() {
+	if is_on; then
+		reload_idle
+		signal_bar
+		exit 0
+	fi
+	umask 077
+	mkdir -p "$state_dir"
+	setsid systemd-inhibit \
+		--what=handle-lid-switch \
+		--mode=block \
+		--who=hayato-awake \
+		--why="Keep-awake mode active" \
+		sleep infinity >/dev/null 2>&1 </dev/null &
+	_pid=$!
+	printf '%s\n' "$_pid" >"$pid_file"
+	# Confirm systemd-inhibit stayed alive and acquired the lock.
+	_i=0
+	while [ "$_i" -lt 10 ]; do
+		if pid_is_ours "$_pid"; then
+			break
+		fi
+		if ! kill -0 "$_pid" 2>/dev/null; then
+			rm -f "$pid_file"
+			echo "hayato-awake: failed to start systemd-inhibit" >&2
+			exit 1
+		fi
+		_i=$((_i + 1))
+		sleep 0.05
+	done
+	reload_idle
+	signal_bar
+}
+
+turn_off() {
+	if _pid=$(read_pid); then
+		if pid_is_ours "$_pid"; then
+			# Inhibitor runs as its own session leader (setsid), so signaling
+			# the process group cleanly stops both systemd-inhibit and sleep.
+			kill -TERM -- "-$_pid" >/dev/null 2>&1 || kill -TERM "$_pid" >/dev/null 2>&1 || true
+			_i=0
+			while pid_is_ours "$_pid"; do
+				_i=$((_i + 1))
+				[ "$_i" -ge 20 ] && break
+				sleep 0.05
+			done
+		fi
+	fi
+	rm -f "$pid_file"
+	reload_idle
+	signal_bar
+}
+
+number_or() {
+	case ${1:-} in
+	'' | *[!0-9]*) printf '%s' "$2" ;;
+	*) printf '%s' "$1" ;;
+	esac
+}
+
+human_time() {
+	_s=$1
+	if [ "$_s" -eq 0 ]; then
+		printf 'never'
+	elif [ "$_s" -lt 60 ]; then
+		printf '%ss' "$_s"
+	else
+		_m=$((_s / 60))
+		_r=$((_s % 60))
+		if [ "$_r" -eq 0 ]; then
+			printf '%sm' "$_m"
+		else
+			printf '%sm%ss' "$_m" "$_r"
+		fi
+	fi
+}
+
+preset_label() {
+	case "$1:$2:$3" in
+	60:120:180) printf 'QUICK' ;;
+	150:300:360) printf 'BALANCED' ;;
+	300:600:900) printf 'RELAXED' ;;
+	600:1200:1800) printf 'LONG' ;;
+	0:0:0) printf 'NEVER' ;;
+	*) printf 'CUSTOM' ;;
+	esac
+}
+
+print_status() {
+	_icon="<span font_desc='JetBrains Mono 13'>\uf0f4</span>"
+	if is_on; then
+		_tip="<span alpha='50%'>╭─</span> <b>IDLE // INHIBITED</b>\\n<span alpha='45%'>│</span> ● AWAKE · no idle lock · lid locks &amp; dims (no suspend)\\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] allow sleep · [RMB] idle &amp; lock</span>"
+		printf '{"text":"%s","class":"activated","tooltip":"%s"}\n' "$_icon" "$_tip"
+		return 0
+	fi
+	_screen_off=150
+	_lock=300
+	_dpms=360
+	if [ -r "$idle_conf" ]; then
+		while IFS='=' read -r _k _v; do
+			case $_k in
+			screen_off) _screen_off=$_v ;;
+			lock) _lock=$_v ;;
+			dpms) _dpms=$_v ;;
+			esac
+		done <"$idle_conf"
+	fi
+	_screen_off=$(number_or "$_screen_off" 150)
+	_lock=$(number_or "$_lock" 300)
+	_dpms=$(number_or "$_dpms" 360)
+	_preset=$(preset_label "$_screen_off" "$_lock" "$_dpms")
+	if [ "$_screen_off" -eq 0 ] && [ "$_lock" -eq 0 ] && [ "$_dpms" -eq 0 ]; then
+		_detail="screen stays on · no idle lock"
+	else
+		_detail="screen $(human_time "$_screen_off") · lock $(human_time "$_lock") · panel $(human_time "$_dpms")"
+	fi
+	_tip="<span alpha='50%'>╭─</span> <b>IDLE // ${_preset}</b>\\n<span alpha='45%'>│</span> ○ ${_preset} · ${_detail}\\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] keep awake · [RMB] idle &amp; lock</span>"
+	printf '{"text":"%s","class":"deactivated","tooltip":"%s"}\n' "$_icon" "$_tip"
+}
+
+lid_close() {
+	is_on || exit 0
+	umask 077
+	mkdir -p "$state_dir"
+	: >"$lid_file"
+	# Lock first so opening the lid never reveals the unlocked desktop.
+	if [ -x "$lock_helper" ]; then
+		"$lock_helper" --wait >/dev/null 2>&1 || true
+	fi
+	# If the lid was reopened during the lock handshake, leave the panel on.
+	[ -f "$lid_file" ] || exit 0
+	swaymsg "output * power off" >/dev/null 2>&1 || true
+}
+
+lid_open() {
+	rm -f "$lid_file"
+	swaymsg "output * power on" >/dev/null 2>&1 || true
+	if [ -x "$night_helper" ]; then
+		"$night_helper" resume >/dev/null 2>&1 || true
+	fi
+}
+
+case ${1:-status} in
+status) print_status ;;
+is-on) is_on ;;
+on) turn_on ;;
+off) turn_off ;;
+toggle)
+	if is_on; then
+		turn_off
+	else
+		turn_on
+	fi
+	;;
+lid-close) lid_close ;;
+lid-open) lid_open ;;
+*)
+	echo "usage: hayato-awake status|is-on|on|off|toggle|lid-close|lid-open" >&2
+	exit 2
+	;;
+esac

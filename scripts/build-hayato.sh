@@ -31,8 +31,8 @@ command -v cargo >/dev/null 2>&1 || die "cargo is not installed (run scripts/00-
 log "Building the session framework (hayato)"
 # Single source of truth for shipped binaries (add each extracted crate here).
 # `hayato-notify` is a daemon checked by executable presence, not `--version`.
-BINS=(hayato hayato-notify hayato-games hayato-cassette hayato-filer hayato-streaming hayato-steam)
-VERSIONED_BINS=(hayato hayato-games hayato-cassette hayato-filer hayato-streaming hayato-steam)
+BINS=(hayato hayato-notify hayato-games hayato-cassette hayato-filer hayato-streaming hayato-steam hayato-torrent)
+VERSIONED_BINS=(hayato hayato-games hayato-cassette hayato-filer hayato-streaming hayato-steam hayato-torrent)
 RELEASE_DIR="$DESKTOP_DIR/rust/target/release"
 BIN="$RELEASE_DIR/hayato"
 _need_build=no

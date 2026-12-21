@@ -1,24 +1,24 @@
 Hayato · Streaming                                            2 TVs · UP7700PSB
 ────────────────────────────────────────────────────────────────────────────────
 ╭ Source ──────────────────────────────────────────────────────────────────────╮
-│ TV   UP7700PSB · 192.168.100.13                                             │
-│                                                                              │
-│ Mode    File    URL                                            [Tab] actions │
-│                                                                              │
+│ TV      UP7700PSB · 192.168.100.13                                          │
+│ Mode   File    URL                                                           │
 │ Path  ▍/home/brunux/Videos/demo.mkv                                          │
-│        type, paste or ^O browse · Enter casts · Esc back                     │
+│        type, paste or ^O browse · Enter casts · ↓ recents                    │
+│ DE  demo · Auto probe on cast                                                │
 │                                                                              │
-│ ╭ Detected media ──────────────────────────────────────────────────────────╮ │
-│ │ DE  demo                                                                 │ │
-│ │     Auto probe on cast (direct / remux / transcode)                      │ │
-│ │     Subtitles: scanned on cast (local first, online search with o)       │ │
-│ ╰──────────────────────────────────────────────────────────────────────────╯ │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭ Recent videos · 3 ───────────────────────────────────────────────────────────╮
+│ History only · Del removes entry (file kept on disk)                         │
+│     1  Inception (2010)  Videos · missing                               [×] │
+│     2  Dune Part Two (2024)  Downloads · missing                        [×] │
+│     3  concert  Videos · missing                                        [×] │
 │                                                                              │
-│ Recent videos                                                                │
-│     1  Inception (2010)  Videos · missing                                   │
-│     2  Dune Part Two (2024)  Downloads · missing                            │
-│     3  concert  Videos · missing                                            │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- [Enter]  cast   [^O]  browse   [Tab]  URL   [1-5]  recent   [Esc]  back
+ [Enter]  cast   [^O]  browse   [↓]  recents   [Tab]  URL   [Esc]  back

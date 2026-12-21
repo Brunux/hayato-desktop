@@ -1,13 +1,13 @@
 Hayato · Streaming                                                                                                                  Setup · Step 1 of 4
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ TVs · 2 found ────────────────────────────╮ ╭ Subtitle Service Setup ────────────────────────────────────────────────────────────────────────────────╮
-│ ▍  UP7700PSB                   ● playing │ │ ● Service ── ○ Language ── ○ API Key ── ○ Test                                                         │
+╭ Outputs · 2 TVs ──────────────────────────╮ ╭ Subtitle Service Setup ────────────────────────────────────────────────────────────────────────────────╮
+│ ▍   UP7700PSB                  ● playing │ │ ● Service ── ○ Language ── ○ API Key ── ○ Test                                                         │
 │      192.168.100.13 · webOS               │ │                                                                                                        │
-│    SM9000PUA                             │ │ Choose an online provider (local files always work without setup):                                     │
+│     SM9000PUA                            │ │ Choose an online provider (local files always work without setup):                                     │
 │      192.168.100.24 · webOS               │ │                                                                                                        │
-│                                           │ │     SubDL  Free API key · ZIP archives · fast release match                                           │
-│                                           │ │ ▍   Wyzie Subs  Free API key · auto IMDb lookup · broad catalog                                       │
-│                                           │ │     OpenSubtitles.com  API key + optional login · 64 KB hash matching                                 │
+│ ─── Local ─────────────────────────────── │ │     SubDL  Free API key · ZIP archives · fast release match                                           │
+│     This device                          │ │ ▍   Wyzie Subs  Free API key · auto IMDb lookup · broad catalog                                       │
+│      mpv · local display                  │ │     OpenSubtitles.com  API key + optional login · 64 KB hash matching                                 │
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │

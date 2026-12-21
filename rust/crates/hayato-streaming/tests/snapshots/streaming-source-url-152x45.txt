@@ -1,23 +1,23 @@
 Hayato · Streaming                                                                                                                    2 TVs · UP7700PSB
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ TVs · 2 found ────────────────────────────╮ ╭ Source ────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ ▍  UP7700PSB                    ● target │ │ Mode    File    URL                                                                      [Tab] actions │
+╭ Outputs · 2 TVs ──────────────────────────╮ ╭ Source ────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ▍   UP7700PSB                   ● target │ │ Mode   File    URL                                                                                     │
 │      192.168.100.13 · webOS               │ │                                                                                                        │
-│    SM9000PUA                             │ │ URL   ▍https://example.org/clip.mp4                                                                    │
+│     SM9000PUA                            │ │ URL   ▍https://example.org/clip.mp4                                                                    │
 │      192.168.100.24 · webOS               │ │        http(s) only · handed straight to the TV                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │ ▸ [ ] Play through this laptop (proxy)                                                                 │
-│                                           │ │   relay the URL through the local server (ffmpeg MPEG-TS, Range pass-through)                          │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
+│ ─── Local ─────────────────────────────── │ │                                                                                                        │
+│     This device                          │ │ ▸ [ ] Play through this laptop (proxy)                                                                 │
+│      mpv · local display                  │ │   relay the URL via local ffmpeg MPEG-TS (seek restarts)                                               │
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
+│                                           │ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+│                                           │ ╭ Recent videos · 3 ─────────────────────────────────────────────────────────────────────────────────────╮
+│                                           │ │ History only · Del removes entry (file kept on disk)                                                   │
+│                                           │ │     1  Inception (2010)  Videos · missing                                                         [×] │
+│                                           │ │     2  Dune Part Two (2024)  Downloads · missing                                                  [×] │
+│                                           │ │     3  concert  Videos · missing                                                                  [×] │
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
@@ -42,4 +42,4 @@ Hayato · Streaming                                                             
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
 ╰───────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────╯
- [Enter]  cast   [Tab]  file   [p]  proxy   [Esc]  back
+ [Enter]  cast   [Tab]  file   [^P]  proxy   [↓]  recents   [Esc]  back

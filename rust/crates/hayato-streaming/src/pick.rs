@@ -279,7 +279,9 @@ fn format_dir(dir: &Path) -> String {
 
 fn file_glyph(name: &str) -> Glyph {
     let lower = name.to_ascii_lowercase();
-    if [
+    if lower.ends_with(".torrent") {
+        Glyph::Download
+    } else if [
         ".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v", ".ts", ".m2ts", ".mts",
     ]
     .iter()

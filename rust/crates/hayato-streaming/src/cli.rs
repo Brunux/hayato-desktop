@@ -9,9 +9,11 @@ use serde_json::{Value, json};
 
 use crate::http;
 use crate::media::{self, ModeChoice};
-use crate::session::{self, CastSession, TransportSnapshot, format_position};
+use crate::rqbit_client::{self, RqbitSession};
+use crate::session::{self, CastSession, OutputTarget, TransportSnapshot, format_position};
 use crate::ssdp::{self, Device};
 use crate::store::{SavedSourceMode, StoredState};
+use crate::torrent::{self, Aria2Session, TorrentInput, TorrentSession};
 
 static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
 
@@ -24,7 +26,7 @@ usage: hayato-streaming [tui] [--file PATH]
        hayato-streaming discover [--timeout SECS] [--json]
        hayato-streaming devices [--json]
        hayato-streaming status [--tv NAME|IP] [--json]
-       hayato-streaming play <path|url> [--tv NAME|IP] [--mode auto|direct|remux|transcode] [--proxy]
+       hayato-streaming play <path|url|magnet|.torrent> [--tv NAME|IP|local] [--mode auto|direct|remux|transcode] [--proxy]
        hayato-streaming pause|resume|stop [--tv NAME|IP]
        hayato-streaming seek <±N|h:mm:ss> [--tv NAME|IP]
        hayato-streaming volume <0-100|+N|-N> [--tv NAME|IP]
@@ -43,8 +45,14 @@ struct Flags {
 fn parse_flags(args: &[String]) -> Result<Flags, String> {
     let mut flags = Flags::default();
     let mut iter = args.iter().peekable();
+    let mut after_double_dash = false;
     while let Some(arg) = iter.next() {
+        if after_double_dash {
+            flags.positional.push(arg.to_string());
+            continue;
+        }
         match arg.as_str() {
+            "--" => after_double_dash = true,
             "--tv" => {
                 let value = iter
                     .next()
@@ -305,8 +313,15 @@ fn cmd_status(flags: &Flags) -> Result<(), String> {
 
 fn cmd_play(flags: &Flags) -> Result<(), String> {
     let Some(input) = flags.positional.first() else {
-        return Err("play needs a file path or URL".into());
+        return Err("play needs a file path, URL, .torrent, or magnet link".into());
     };
+    let is_local = flags
+        .tv
+        .as_deref()
+        .is_some_and(OutputTarget::is_local_alias);
+    if is_local {
+        return cmd_play_local(input);
+    }
     let device = resolve_device(flags.tv.as_deref())?;
     let is_url = input.starts_with("http://")
         || input.starts_with("https://")
@@ -350,7 +365,6 @@ fn cmd_play(flags: &Flags) -> Result<(), String> {
             state.source_mode = SavedSourceMode::File;
             state.remember_recent(Path::new(input));
         }
-        state.last_mode = info.decision.mode.label().to_string();
         state.save();
     }
     println!(
@@ -385,6 +399,74 @@ fn cmd_play(flags: &Flags) -> Result<(), String> {
     }
     session.stop();
     println!("Stopped.");
+    Ok(())
+}
+
+fn cmd_play_local(input: &str) -> Result<(), String> {
+    let is_url = input.starts_with("http://")
+        || input.starts_with("https://")
+        || input.starts_with("HTTP://")
+        || input.starts_with("HTTPS://");
+    let is_magnet = torrent::is_magnet_uri(input);
+    let is_torrent = torrent::is_torrent_path(Path::new(input));
+    STOP_REQUESTED.store(false, Ordering::Relaxed);
+    unsafe {
+        libc::signal(libc::SIGINT, on_signal as *const () as libc::sighandler_t);
+        libc::signal(libc::SIGTERM, on_signal as *const () as libc::sighandler_t);
+    }
+    let cancelled = || STOP_REQUESTED.load(Ordering::Relaxed);
+    let mut session = if is_magnet || is_torrent {
+        let t_input = if is_magnet {
+            TorrentInput::Magnet(input.to_string())
+        } else {
+            TorrentInput::File(Path::new(input).to_path_buf())
+        };
+        let (ready, tsession) = if rqbit_client::rqbit_available() {
+            let mut rq = RqbitSession::start(&t_input)?;
+            let meta = rq.wait_metadata(&cancelled, |_, _| {})?;
+            let chosen = meta.videos.iter().position(|v| !v.is_sample).unwrap_or(0);
+            let entry = &meta.videos[chosen];
+            let ready = rq.select_and_ready(entry, &meta.infohash, false, &cancelled)?;
+            (ready, TorrentSession::Rqbit(rq))
+        } else {
+            let mut aria2 = Aria2Session::start()?;
+            let gid = aria2.add_input(&t_input)?;
+            let (resolved_gid, meta) =
+                aria2.wait_metadata(&t_input, &gid, &cancelled, |_, _| {})?;
+            let chosen = meta.videos.iter().position(|v| !v.is_sample).unwrap_or(0);
+            let entry = &meta.videos[chosen];
+            let ready = aria2.start_and_buffer(
+                &resolved_gid,
+                entry,
+                &meta.infohash,
+                false,
+                &cancelled,
+                |_| {},
+            )?;
+            (ready, TorrentSession::Aria2(aria2))
+        };
+        CastSession::start_mpv_torrent_ready_while(ready, tsession, |_| {}, |_| {}, &cancelled)?
+    } else if is_url {
+        let url = media::validate_url(input)?;
+        CastSession::start_mpv_url_while(&url, |_| {}, &cancelled)?
+    } else {
+        CastSession::start_mpv_local_while(Path::new(input), |_| {}, &cancelled)?
+    };
+    let info = session.info().clone();
+    println!("Playing {} on This device (mpv)", info.title);
+    while !STOP_REQUESTED.load(Ordering::Relaxed) {
+        let _ = session.refresh();
+        if session.is_closed() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    let err = session.local_error();
+    session.stop();
+    if let Some(msg) = err {
+        return Err(msg);
+    }
+    println!("Closed.");
     Ok(())
 }
 

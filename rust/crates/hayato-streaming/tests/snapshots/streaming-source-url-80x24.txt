@@ -1,18 +1,18 @@
 Hayato · Streaming                                            2 TVs · UP7700PSB
 ────────────────────────────────────────────────────────────────────────────────
 ╭ Source ──────────────────────────────────────────────────────────────────────╮
-│ TV   UP7700PSB · 192.168.100.13                                             │
-│                                                                              │
-│ Mode    File    URL                                            [Tab] actions │
-│                                                                              │
+│ TV      UP7700PSB · 192.168.100.13                                          │
+│ Mode   File    URL                                                           │
 │ URL   ▍https://example.org/clip.mp4                                          │
 │        http(s) only · handed straight to the TV                              │
-│                                                                              │
 │ ▸ [ ] Play through this laptop (proxy)                                       │
-│   relay the URL through the local server (ffmpeg MPEG-TS, Range pass-through │
-│                                                                              │
-│                                                                              │
-│                                                                              │
+│   relay the URL via local ffmpeg MPEG-TS (seek restarts)                     │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭ Recent videos · 3 ───────────────────────────────────────────────────────────╮
+│ History only · Del removes entry (file kept on disk)                         │
+│     1  Inception (2010)  Videos · missing                               [×] │
+│     2  Dune Part Two (2024)  Downloads · missing                        [×] │
+│     3  concert  Videos · missing                                        [×] │
 │                                                                              │
 │                                                                              │
 │                                                                              │
@@ -21,4 +21,4 @@ Hayato · Streaming                                            2 TVs · UP7700PS
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- [Enter]  cast   [Tab]  file   [p]  proxy   [Esc]  back
+ [Enter]  cast   [Tab]  file   [^P]  proxy   [↓]  recents   [Esc]  back

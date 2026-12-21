@@ -1,13 +1,13 @@
 Hayato · Streaming                                                                                                                    2 TVs · UP7700PSB
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ TVs · 2 found ────────────────────────────╮ ╭ Choose a TV ───────────────────────────────────────────────────────────────────────────────────────────╮
-│ ▍  UP7700PSB                    ● target │ │ [LG] webOS TV UP7700PSB  (192.168.100.13)                                                              │
+╭ Outputs · 2 TVs ──────────────────────────╮ ╭ Choose a TV ───────────────────────────────────────────────────────────────────────────────────────────╮
+│ ▍   UP7700PSB                   ● target │ │ [LG] webOS TV UP7700PSB  (192.168.100.13)                                                              │
 │      192.168.100.13 · webOS               │ │ LG webOS · DLNA AVTransport · RenderingControl                                                         │
-│    SM9000PUA                             │ │ Subtitles: local sidecars first, plus CaptionInfoEx header.                                            │
+│     SM9000PUA                            │ │ Subtitles: local sidecars first, plus CaptionInfoEx header.                                            │
 │      192.168.100.24 · webOS               │ │                                                                                                        │
-│                                           │ │ 2 TV(s) found on the local network.                                                                    │
-│                                           │ │                                                                                                        │
-│                                           │ │ Pick a TV with ↑↓ and press Enter. Ctrl+R rescans the network.                                         │
+│ ─── Local ─────────────────────────────── │ │ 2 TV(s) found on the local network.                                                                    │
+│     This device                          │ │                                                                                                        │
+│      mpv · local display                  │ │ Pick a TV with ↑↓ and press Enter. Ctrl+R rescans the network.                                         │
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │

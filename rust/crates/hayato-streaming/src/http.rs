@@ -42,27 +42,27 @@ struct GuardedReader<'a, R> {
 impl<R: Read> Read for GuardedReader<'_, R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         loop {
+            if let Some(cancelled) = self.cancelled
+                && cancelled()
+            {
+                return Err(io::Error::other("cancelled while waiting for the TV"));
+            }
+            if Instant::now() >= self.deadline {
+                let message = if self.cancelled.is_some() {
+                    "the TV did not answer in time (accept the connection prompt on the TV)"
+                        .to_string()
+                } else {
+                    format!(
+                        "the TV did not answer in time (waited {:.1} s)",
+                        self.timeout.as_secs_f64()
+                    )
+                };
+                return Err(io::Error::new(ErrorKind::TimedOut, message));
+            }
             match self.inner.read(buf) {
                 Ok(n) => return Ok(n),
                 Err(err) if err.kind() == ErrorKind::Interrupted => continue,
                 Err(err) if matches!(err.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
-                    if let Some(cancelled) = self.cancelled
-                        && cancelled()
-                    {
-                        return Err(io::Error::other("cancelled while waiting for the TV"));
-                    }
-                    if Instant::now() >= self.deadline {
-                        let message = if self.cancelled.is_some() {
-                            "the TV did not answer in time (accept the connection prompt on the TV)"
-                                .to_string()
-                        } else {
-                            format!(
-                                "the TV did not answer in time (waited {:.1} s)",
-                                self.timeout.as_secs_f64()
-                            )
-                        };
-                        return Err(io::Error::new(ErrorKind::TimedOut, message));
-                    }
                     continue;
                 }
                 Err(err) => return Err(err),
@@ -113,12 +113,31 @@ pub fn parse_url(raw: &str) -> Result<ParsedUrl> {
     if authority.is_empty() {
         return Err(format!("URL has no host: {raw}"));
     }
-    let (host, port) = match authority.rsplit_once(':') {
-        Some((h, p)) if !h.contains(']') || h.starts_with('[') => match p.parse::<u16>() {
-            Ok(port) if !h.is_empty() => (h.to_string(), port),
-            _ => return Err(format!("bad port in URL: {raw}")),
-        },
-        _ => (authority.to_string(), 80),
+    let (host, port) = if let Some(after_open) = authority.strip_prefix('[') {
+        let (addr, rest) = after_open
+            .split_once(']')
+            .ok_or_else(|| format!("unclosed IPv6 host in URL: {raw}"))?;
+        let host = format!("[{addr}]");
+        if rest.is_empty() {
+            (host, 80)
+        } else if let Some(port_str) = rest.strip_prefix(':') {
+            let port = port_str
+                .parse::<u16>()
+                .map_err(|_| format!("bad port in URL: {raw}"))?;
+            (host, port)
+        } else {
+            return Err(format!("bad IPv6 authority in URL: {raw}"));
+        }
+    } else {
+        match authority.rsplit_once(':') {
+            Some((h, p)) if !h.is_empty() => {
+                let port = p
+                    .parse::<u16>()
+                    .map_err(|_| format!("bad port in URL: {raw}"))?;
+                (h.to_string(), port)
+            }
+            _ => (authority.to_string(), 80),
+        }
     };
     if host.is_empty() {
         return Err(format!("URL has no host: {raw}"));
@@ -135,6 +154,11 @@ pub fn parse_url(raw: &str) -> Result<ParsedUrl> {
     } else {
         path.to_string()
     };
+    if path.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err(format!(
+            "URL path contains whitespace or control chars: {raw}"
+        ));
+    }
     Ok(ParsedUrl { host, port, path })
 }
 
@@ -188,16 +212,30 @@ fn parse_head(head: &[u8]) -> Result<(u16, BTreeMap<String, String>)> {
     Ok((status, headers))
 }
 
+fn read_line_bounded<R: BufRead>(reader: &mut R, limit: usize) -> io::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    let read = reader.take(limit as u64 + 1).read_until(b'\n', &mut out)?;
+    if read == 0 {
+        return Ok(Vec::new());
+    }
+    if out.len() > limit {
+        return Err(io::Error::new(
+            ErrorKind::InvalidData,
+            "HTTP line exceeds limit",
+        ));
+    }
+    Ok(out)
+}
+
 fn decode_chunked<R: BufRead>(reader: &mut R) -> Result<Vec<u8>> {
     let mut body = Vec::new();
     loop {
-        let mut line = String::new();
-        let read = reader
-            .read_line(&mut line)
-            .map_err(|e| format!("read chunk header: {e}"))?;
-        if read == 0 {
+        let raw_line =
+            read_line_bounded(reader, MAX_HEAD).map_err(|e| format!("read chunk header: {e}"))?;
+        if raw_line.is_empty() {
             return Err("chunked body ended before the final chunk".to_string());
         }
+        let line = String::from_utf8_lossy(&raw_line);
         let size_text = line
             .trim_end_matches(['\r', '\n'])
             .split(';')
@@ -208,11 +246,9 @@ fn decode_chunked<R: BufRead>(reader: &mut R) -> Result<Vec<u8>> {
             .map_err(|_| format!("bad chunk size: {size_text:?}"))?;
         if size == 0 {
             loop {
-                let mut trailer = String::new();
-                let read = reader
-                    .read_line(&mut trailer)
+                let trailer = read_line_bounded(reader, MAX_HEAD)
                     .map_err(|e| format!("read chunk trailer: {e}"))?;
-                if read == 0 || trailer == "\r\n" || trailer == "\n" {
+                if trailer.is_empty() || trailer == b"\r\n" || trailer == b"\n" {
                     break;
                 }
             }
@@ -314,6 +350,11 @@ fn request_inner(
         if name.eq_ignore_ascii_case("host") || name.eq_ignore_ascii_case("connection") {
             continue;
         }
+        if name.chars().any(|c| c.is_control() || c.is_whitespace())
+            || value.chars().any(|c| c == '\r' || c == '\n')
+        {
+            return Err("HTTP header contains invalid control characters".into());
+        }
         if name.eq_ignore_ascii_case("content-length") {
             has_content_length = true;
         }
@@ -348,11 +389,13 @@ fn request_inner(
     let mut reader = BufReader::new(reader);
     let mut raw_head = Vec::new();
     loop {
-        let mut line = Vec::new();
-        let read = reader
-            .read_until(b'\n', &mut line)
+        let remaining_head = MAX_HEAD.saturating_sub(raw_head.len());
+        if remaining_head == 0 {
+            return Err("HTTP response head is too large".to_string());
+        }
+        let line = read_line_bounded(&mut reader, remaining_head)
             .map_err(|e| format!("read response head: {e}"))?;
-        if read == 0 {
+        if line.is_empty() {
             return Err("connection closed before HTTP response head".to_string());
         }
         raw_head.extend_from_slice(&line);
@@ -438,6 +481,23 @@ mod tests {
                 path: "/desc.xml?x=1".into(),
             }
         );
+        assert_eq!(
+            parse_url("http://[::1]/desc.xml").unwrap(),
+            ParsedUrl {
+                host: "[::1]".into(),
+                port: 80,
+                path: "/desc.xml".into(),
+            }
+        );
+        assert_eq!(
+            parse_url("http://[::1]:1503/desc.xml").unwrap(),
+            ParsedUrl {
+                host: "[::1]".into(),
+                port: 1503,
+                path: "/desc.xml".into(),
+            }
+        );
+        assert!(parse_url("http://192.168.100.13/a\r\nX: y").is_err());
         assert!(parse_url("https://example.org").is_err());
         assert!(parse_url("http:///nohost").is_err());
     }

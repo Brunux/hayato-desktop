@@ -1,6 +1,6 @@
 Hayato · Streaming                                                        0 TVs
 ────────────────────────────────────────────────────────────────────────────────
-╭ TVs · 0 found ───────────────────────────────────────────────────────────────╮
+╭ Outputs · 0 TVs ─────────────────────────────────────────────────────────────╮
 │  No TVs answered on the local network (SSDP, 3 s).                          │
 │                                                                              │
 │ Check the TV is on the same Wi-Fi and allows mobile connections (LG webOS: T │
@@ -8,9 +8,9 @@ Hayato · Streaming                                                        0 TVs
 │                                                                              │
 │ ▸ ↻ Scan again                                                               │
 │                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
+│ ─── Local ────────────────────────────────────────────────────────────────── │
+│     This device                                                             │
+│      mpv · local display                                                     │
 │                                                                              │
 │                                                                              │
 │                                                                              │

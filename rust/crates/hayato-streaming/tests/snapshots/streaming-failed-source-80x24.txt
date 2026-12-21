@@ -1,12 +1,13 @@
 Hayato · Streaming                                                  Cast failed
 ────────────────────────────────────────────────────────────────────────────────
 ╭ Failed ──────────────────────────────────────────────────────────────────────╮
-│ TV   UP7700PSB · 192.168.100.13                                             │
+│ TV      UP7700PSB · 192.168.100.13                                          │
 │                                                                              │
 │  ffprobe not found — install ffmpeg                                         │
 │                                                                              │
-│ Source   /home/brunux/Videos/demo.mkv                                        │
-│ Clean   TV stop sent · HTTP server closed · no ffmpeg running                │
+│ Source     /home/brunux/Videos/demo.mkv                                      │
+│ Clean      TV stop sent · HTTP server closed · no ffmpeg running             │
+│ Plan       remux to MPEG-TS: h264 / aac fits, container .mkv does not        │
 │                                                                              │
 │ ▸ ↻ Retry                   retry the same TV and source                     │
 │   ↩ Change source           pick another file or URL                         │
@@ -19,6 +20,5 @@ Hayato · Streaming                                                  Cast failed
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- [Enter]  retry   [s]  source   [t]  tv   [?]  keys   [Esc]  back
+ [Enter]  retry   [s]  source   [t]  output   [?]  keys   [Esc]  back

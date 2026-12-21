@@ -230,7 +230,19 @@ pub fn is_video_path(path: &Path) -> bool {
     };
     matches!(
         ext.to_ascii_lowercase().as_str(),
-        "mkv" | "mp4" | "mov" | "avi" | "webm" | "m4v" | "ts" | "m2ts" | "mts" | "wmv" | "flv"
+        "mkv"
+            | "mp4"
+            | "mov"
+            | "avi"
+            | "webm"
+            | "m4v"
+            | "ts"
+            | "m2ts"
+            | "mts"
+            | "mpg"
+            | "mpeg"
+            | "wmv"
+            | "flv"
     )
 }
 
@@ -298,11 +310,11 @@ pub fn parse_media_info(input: &str) -> ParsedMedia {
         if let Some(ch) = w.chars().next() {
             mono.push(ch.to_ascii_uppercase());
         }
-        if mono.len() == 2 {
+        if mono.chars().count() == 2 {
             break;
         }
     }
-    if mono.len() < 2 {
+    if mono.chars().count() < 2 {
         mono.clear();
         for ch in title.chars().filter(|c| c.is_ascii_alphanumeric()).take(2) {
             mono.push(ch.to_ascii_uppercase());
@@ -397,6 +409,7 @@ pub fn discover_local(movie_path: &Path) -> Vec<SubtitleTrack> {
 /// Probe embedded subtitle streams via `ffprobe`. Returns empty cleanly if
 /// `ffprobe` is missing or the container has no subtitle tracks.
 pub fn discover_embedded(movie_path: &Path) -> Vec<SubtitleTrack> {
+    let safe_path = crate::media::safe_input_arg(movie_path);
     let output = match Command::new("ffprobe")
         .args([
             "-v",
@@ -407,8 +420,8 @@ pub fn discover_embedded(movie_path: &Path) -> Vec<SubtitleTrack> {
             "stream=index,codec_name:stream_tags=language,title",
             "-of",
             "json",
+            &safe_path,
         ])
-        .arg(movie_path)
         .stdin(Stdio::null())
         .output()
     {
@@ -466,20 +479,80 @@ pub fn discover_embedded(movie_path: &Path) -> Vec<SubtitleTrack> {
     tracks
 }
 
-/// Extract an embedded text subtitle stream to UTF-8 SRT bytes via `ffmpeg`.
+/// Extract an embedded text subtitle stream to UTF-8 SRT bytes via `ffmpeg`
+/// with bounded stdout (5 MiB) and a 15 s timeout.
 pub fn extract_embedded_srt(movie_path: &Path, stream_index: usize) -> Result<Vec<u8>, String> {
-    let output = Command::new("ffmpeg")
-        .args(["-v", "error", "-nostdin", "-i"])
-        .arg(movie_path)
-        .args(["-map", &format!("0:{stream_index}"), "-f", "srt", "pipe:1"])
+    const MAX_SUB_BYTES: u64 = 5 * 1024 * 1024;
+    const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+    let safe_path = crate::media::safe_input_arg(movie_path);
+    let mut child = Command::new("ffmpeg")
+        .args([
+            "-v",
+            "error",
+            "-nostdin",
+            "-i",
+            &safe_path,
+            "-map",
+            &format!("0:{stream_index}"),
+            "-f",
+            "srt",
+            "pipe:1",
+        ])
         .stdin(Stdio::null())
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|e| format!("ffmpeg extract subtitle: {e}"))?;
-    if !output.status.success() {
-        let msg = String::from_utf8_lossy(&output.stderr);
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "ffmpeg extract subtitle: missing stdout".to_string())?;
+    let stderr = child.stderr.take();
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout.take(MAX_SUB_BYTES + 1).read_to_end(&mut buf);
+        buf
+    });
+    let err_reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(err) = stderr {
+            let _ = err.take(4096).read_to_end(&mut buf);
+        }
+        buf
+    });
+    let started = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) if started.elapsed() < TIMEOUT => {
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = reader.join();
+                let _ = err_reader.join();
+                return Err("subtitle extraction timed out".into());
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = reader.join();
+                let _ = err_reader.join();
+                return Err(format!("ffmpeg extract subtitle: {e}"));
+            }
+        }
+    };
+    let bytes = reader.join().unwrap_or_default();
+    let err_bytes = err_reader.join().unwrap_or_default();
+    if bytes.len() as u64 > MAX_SUB_BYTES {
+        return Err("extracted subtitle exceeded 5 MiB limit".into());
+    }
+    if !status.success() {
+        let msg = String::from_utf8_lossy(&err_bytes);
         return Err(format!("could not extract subtitle: {}", msg.trim()));
     }
-    Ok(output.stdout)
+    Ok(bytes)
 }
 
 /// Compute OpenSubtitles 64 KB head + 64 KB tail movie hash (pure Rust).
@@ -547,6 +620,135 @@ pub fn save_sidecar(movie_path: &Path, lang: &str, srt_text: &str) -> Result<Pat
     Ok(dest)
 }
 
+/// Persistent private directory for subtitles downloaded during magnet/torrent
+/// or URL playback so they survive temp torrent cache deletion on exit.
+pub fn stream_subtitle_cache_dir() -> PathBuf {
+    if let Some(base) = std::env::var_os("XDG_CACHE_HOME").filter(|v| !v.is_empty()) {
+        PathBuf::from(base).join("hayato/subtitles")
+    } else if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
+        PathBuf::from(home).join(".cache/hayato/subtitles")
+    } else {
+        PathBuf::from("/tmp/hayato-subtitles")
+    }
+}
+
+fn sanitize_stream_stem(title: &str) -> String {
+    let raw = Path::new(title)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(title);
+    let clean: String = raw
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let trimmed = clean.trim().trim_matches('.');
+    if trimmed.is_empty() {
+        "stream".into()
+    } else {
+        trimmed.chars().take(120).collect()
+    }
+}
+
+/// Save a downloaded subtitle for a magnet/torrent/URL stream in the persistent
+/// `0700` subtitle cache with mode `0600`.
+pub fn save_stream_sidecar(title: &str, lang: &str, srt_text: &str) -> Result<PathBuf, String> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    let dir = stream_subtitle_cache_dir();
+    if !dir.exists() {
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&dir)
+            .map_err(|e| format!("create subtitle cache {}: {e}", dir.display()))?;
+    }
+    let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
+    let stem = sanitize_stream_stem(title);
+    let safe_lang: String = lang
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    let tag = if safe_lang.is_empty() {
+        "sub"
+    } else {
+        &safe_lang
+    };
+    let dest = dir.join(format!("{stem}.{tag}.srt"));
+    hayato_theme::store::write_atomic_mode(&dest, srt_text, 0o600)?;
+    Ok(dest)
+}
+
+/// Find previously downloaded subtitles in `~/.cache/hayato/subtitles/` matching
+/// a stream/torrent title.
+pub fn discover_cached_stream_subs(title: &str) -> Vec<SubtitleTrack> {
+    let dir = stream_subtitle_cache_dir();
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let stem_prefix = format!("{}.", sanitize_stream_stem(title)).to_ascii_lowercase();
+    let mut found = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(fname) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let low = fname.to_ascii_lowercase();
+        if low.starts_with(&stem_prefix) && low.ends_with(".srt") {
+            let lang = fname
+                .trim_end_matches(".srt")
+                .rsplit('.')
+                .next()
+                .unwrap_or("sub");
+            found.push(SubtitleTrack {
+                label: format!("Cached ({lang}) · {fname}"),
+                language: lang.to_string(),
+                detail: "saved from prior stream".into(),
+                source: TrackSource::Downloaded { path },
+            });
+        }
+    }
+    found
+}
+
+/// Build a [`SubtitleTrack`] list from explicit bundled torrent subtitle files.
+pub fn tracks_from_bundled(paths: &[PathBuf]) -> Vec<SubtitleTrack> {
+    let mut out = Vec::new();
+    for path in paths {
+        let Some(fname) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let is_vtt = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("vtt"));
+        let lang = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .and_then(|s| s.rsplit('.').next())
+            .filter(|s| s.len() <= 5 && s.chars().all(|c| c.is_ascii_alphabetic()))
+            .unwrap_or("sub")
+            .to_ascii_lowercase();
+        out.push(SubtitleTrack {
+            label: format!("Torrent ({lang}) · {fname}"),
+            language: lang,
+            detail: "bundled in torrent".into(),
+            source: TrackSource::Local {
+                path: path.clone(),
+                is_vtt,
+            },
+        });
+    }
+    out
+}
+
 /// Clean a movie filename into a high-hit-rate online search query while
 /// keeping the raw stem in `release_ref` for exact/high release scoring.
 ///
@@ -609,17 +811,21 @@ pub fn query_from_movie(movie_path: &Path) -> String {
     let normalized = stem.replace(['.', '_', '(', ')', '[', ']'], " ");
     let mut kept = Vec::new();
     for raw in normalized.split_whitespace() {
-        let token = raw.split('-').next().unwrap_or(raw);
-        let low = token.to_ascii_lowercase();
-        let raw_low = raw.to_ascii_lowercase();
+        let raw_trimmed = raw.trim_matches('-');
+        if raw_trimmed.is_empty() {
+            continue;
+        }
+        let prefix = raw_trimmed.split('-').next().unwrap_or(raw_trimmed);
+        let low = prefix.to_ascii_lowercase();
+        let raw_low = raw_trimmed.to_ascii_lowercase();
         if raw_low == "web-dl" || stop_tokens.contains(&low.as_str()) {
             break;
         }
-        kept.push(token);
+        kept.push(raw_trimmed);
         // Stop right after a plausible release year (1920..=2099) once we have a title.
         if kept.len() >= 2
-            && token.len() == 4
-            && let Ok(y) = token.parse::<u16>()
+            && raw_trimmed.len() == 4
+            && let Ok(y) = raw_trimmed.parse::<u16>()
             && (1920..=2099).contains(&y)
         {
             break;
@@ -750,5 +956,37 @@ mod tests {
         assert!(meta.contains("23.976fps"));
         assert!(meta.contains("1.4k dl"));
         assert!(meta.contains("Wyzie/charlie"));
+    }
+
+    #[test]
+    fn sanitizes_stream_stem_and_builds_bundled_torrent_tracks() {
+        assert_eq!(
+            query_from_movie(Path::new(
+                "Spider-Man.Brand.New.Day.2026.1080p.WEBRip.x264.AAC5.1-[YTS.GG - YTS.BZ].mp4"
+            )),
+            "Spider-Man Brand New Day 2026"
+        );
+        assert_eq!(
+            query_from_movie(Path::new(
+                "You.Can.See.Everything.2026.1080p.WEBRip.10Bit.DDP5.1.x265-NeoNoir.mkv"
+            )),
+            "You Can See Everything 2026"
+        );
+        assert_eq!(
+            sanitize_stream_stem("Spider-Man.Brand.New.Day.2026.1080p.[YTS.GG].mp4"),
+            "Spider-Man.Brand.New.Day.2026.1080p._YTS.GG_"
+        );
+        let tracks = tracks_from_bundled(&[
+            PathBuf::from("/tmp/rq-1/Movie.en.srt"),
+            PathBuf::from("/tmp/rq-1/Movie.es.vtt"),
+        ]);
+        assert_eq!(tracks.len(), 2);
+        assert_eq!(tracks[0].language, "en");
+        assert!(tracks[0].label.starts_with("Torrent (en)"));
+        assert_eq!(tracks[1].language, "es");
+        assert!(matches!(
+            tracks[1].source,
+            TrackSource::Local { is_vtt: true, .. }
+        ));
     }
 }

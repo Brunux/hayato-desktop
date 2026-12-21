@@ -73,12 +73,19 @@ fn tab_switches_to_url_and_p_toggles_proxy_only_when_the_draft_is_empty() {
     let mut s = screen(SourceMode::File, "");
     assert_eq!(send(&mut s, press(KeyCode::Tab)), Outcome::Consumed);
     assert_eq!(s.phase_name(), "source-url");
-    assert!(hint_keys(&s).iter().any(|k| k == "p"));
+    assert!(hint_keys(&s).iter().any(|k| k == "^P"));
     assert_eq!(send(&mut s, press(KeyCode::Char('p'))), Outcome::Consumed);
-    assert!(hint_keys(&s).iter().any(|k| k == "p"));
-    // With a draft, `p` types into the field instead of toggling.
+    assert!(hint_keys(&s).iter().any(|k| k == "^P"));
+    // With a draft, `p` types into the field instead of toggling, while `^P` still toggles.
     assert_eq!(send(&mut s, press(KeyCode::Char('h'))), Outcome::Consumed);
     assert_eq!(send(&mut s, press(KeyCode::Char('p'))), Outcome::Consumed);
+    assert_eq!(
+        send(
+            &mut s,
+            KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL)
+        ),
+        Outcome::Consumed
+    );
     assert_eq!(s.phase_name(), "source-url");
 }
 
@@ -167,6 +174,52 @@ fn esc_in_failed_returns_to_source_instead_of_closing() {
     assert!(hint_keys(&s).iter().any(|k| k == "?"));
     assert_eq!(send(&mut s, press(KeyCode::Esc)), Outcome::Consumed);
     assert_eq!(s.phase_name(), "source-file");
+}
+
+#[test]
+fn failed_screen_arrows_move_cursor_and_enter_dispatches_action() {
+    let make = || {
+        StreamingScreen::from_fixture(Fixture {
+            phase: Phase::Failed {
+                retry: hayato_streaming::screen::RetryTarget::Cast,
+            },
+            devices: vec![tv()],
+            selected_tv: Some("uuid:mock".into()),
+            source_mode: SourceMode::File,
+            recents: StoredState::default(),
+            title: String::new(),
+            source_text: "demo.mkv".into(),
+            reason: String::new(),
+            mode_label: "",
+            url: String::new(),
+            transport: TransportSnapshot::default(),
+            error_text: "TV is busy (UPnP 701)".into(),
+            input_text: "demo.mkv".into(),
+            progress: None,
+            pointer_mode: false,
+        })
+    };
+
+    // Down once -> Change source; Up back clamps at Retry.
+    let mut s = make();
+    assert_eq!(send(&mut s, press(KeyCode::Down)), Outcome::Consumed);
+    assert_eq!(send(&mut s, press(KeyCode::Enter)), Outcome::Consumed);
+    assert_eq!(s.phase_name(), "source-file");
+
+    // Down twice (or j/j) -> Choose another TV; extra Down clamps at 2.
+    let mut s = make();
+    assert_eq!(send(&mut s, press(KeyCode::Char('j'))), Outcome::Consumed);
+    assert_eq!(send(&mut s, press(KeyCode::Char('j'))), Outcome::Consumed);
+    assert_eq!(send(&mut s, press(KeyCode::Down)), Outcome::Consumed);
+    assert_eq!(send(&mut s, press(KeyCode::Enter)), Outcome::Consumed);
+    assert_eq!(s.phase_name(), "choose-tv");
+
+    // Down then Up -> back to Retry; missing fixture file stays in failed (not source/choose-tv).
+    let mut s = make();
+    assert_eq!(send(&mut s, press(KeyCode::Down)), Outcome::Consumed);
+    assert_eq!(send(&mut s, press(KeyCode::Up)), Outcome::Consumed);
+    assert_eq!(send(&mut s, press(KeyCode::Enter)), Outcome::Consumed);
+    assert_eq!(s.phase_name(), "failed");
 }
 
 #[test]
@@ -287,4 +340,191 @@ fn subtitle_search_hit_uses_stride_2_scroll_and_visible_results() {
     let design = Design::solarized().with_reduced_motion(true);
     let body = ratatui::layout::Rect::new(0, 2, 152, 42);
     assert_eq!(s.hit(body, 60, 7, &design), Some(8001));
+}
+
+#[test]
+fn source_recents_delete_and_undo_keep_focus_and_unwind_cleanly() {
+    let recents = StoredState {
+        recents: vec![
+            hayato_streaming::store::RecentFile {
+                path: "/tmp/first.mkv".into(),
+                played_at: 2,
+                missing: false,
+            },
+            hayato_streaming::store::RecentFile {
+                path: "/tmp/second.mp4".into(),
+                played_at: 1,
+                missing: false,
+            },
+        ],
+        ..StoredState::default()
+    };
+    let mut s = StreamingScreen::from_fixture(Fixture {
+        phase: Phase::Source {
+            mode: SourceMode::File,
+        },
+        devices: vec![tv()],
+        selected_tv: Some("uuid:mock".into()),
+        source_mode: SourceMode::File,
+        recents,
+        title: String::new(),
+        source_text: String::new(),
+        reason: String::new(),
+        mode_label: "",
+        url: String::new(),
+        transport: TransportSnapshot::default(),
+        error_text: String::new(),
+        input_text: String::new(),
+        progress: None,
+        pointer_mode: false,
+    });
+    // Down focuses Recents; Del removes selected history entry (with undo hint).
+    assert_eq!(send(&mut s, press(KeyCode::Down)), Outcome::Consumed);
+    assert!(hint_keys(&s).iter().any(|k| k == "Del"));
+    assert_eq!(send(&mut s, press(KeyCode::Delete)), Outcome::Consumed);
+    assert!(hint_keys(&s).iter().any(|k| k == "^Z"));
+    // Undo restores the removed entry.
+    assert_eq!(
+        send(
+            &mut s,
+            KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL)
+        ),
+        Outcome::Consumed
+    );
+    assert!(!hint_keys(&s).iter().any(|k| k == "^Z"));
+    // Esc unwinds Recents -> Input -> ChooseTv.
+    assert_eq!(send(&mut s, press(KeyCode::Esc)), Outcome::Consumed);
+    assert_eq!(s.phase_name(), "source-file");
+    assert!(hint_keys(&s).iter().any(|k| k == "^O"));
+    assert_eq!(send(&mut s, press(KeyCode::Esc)), Outcome::Consumed);
+    assert_eq!(s.phase_name(), "choose-tv");
+}
+
+#[test]
+fn playing_focus_switches_between_controls_and_subtitles_and_esc_unwinds() {
+    let mut s = StreamingScreen::from_fixture(Fixture {
+        phase: Phase::Playing,
+        devices: vec![tv()],
+        selected_tv: Some("uuid:mock".into()),
+        source_mode: SourceMode::File,
+        recents: StoredState::default(),
+        title: "demo.mkv".into(),
+        source_text: "/tmp/demo.mkv".into(),
+        reason: String::new(),
+        mode_label: "remux",
+        url: String::new(),
+        transport: TransportSnapshot::default(),
+        error_text: String::new(),
+        input_text: String::new(),
+        progress: None,
+        pointer_mode: false,
+    });
+    assert!(hint_keys(&s).iter().any(|k| k == "Space"));
+    assert!(hint_keys(&s).iter().any(|k| k == "-+"));
+    // Down auto-focuses embedded Subtitles pane.
+    assert_eq!(send(&mut s, press(KeyCode::Down)), Outcome::Consumed);
+    assert!(hint_keys(&s).iter().any(|k| k == "[]"));
+    // Up at row 0 returns focus cleanly to Controls.
+    assert_eq!(send(&mut s, press(KeyCode::Up)), Outcome::Consumed);
+    assert!(hint_keys(&s).iter().any(|k| k == "Space"));
+    // Down again, then Esc unwinds Subtitles -> Controls instead of closing the window.
+    assert_eq!(send(&mut s, press(KeyCode::Down)), Outcome::Consumed);
+    assert!(hint_keys(&s).iter().any(|k| k == "[]"));
+    assert_eq!(send(&mut s, press(KeyCode::Esc)), Outcome::Consumed);
+    assert!(hint_keys(&s).iter().any(|k| k == "Space"));
+    // Tab toggles back to Subtitles, and a second Esc in Controls closes.
+    assert_eq!(send(&mut s, press(KeyCode::Tab)), Outcome::Consumed);
+    assert!(hint_keys(&s).iter().any(|k| k == "[]"));
+    assert_eq!(send(&mut s, press(KeyCode::Esc)), Outcome::Consumed);
+    assert_eq!(send(&mut s, press(KeyCode::Esc)), Outcome::Continue);
+}
+
+#[test]
+fn local_mpv_hides_volume_and_proxy_controls_and_adapts_verbs() {
+    use hayato_streaming::session::LOCAL_TARGET_ID;
+
+    let mut s = StreamingScreen::from_fixture(Fixture {
+        phase: Phase::Source {
+            mode: SourceMode::Url,
+        },
+        devices: vec![tv()],
+        selected_tv: Some(LOCAL_TARGET_ID.into()),
+        source_mode: SourceMode::Url,
+        recents: StoredState::default(),
+        title: String::new(),
+        source_text: String::new(),
+        reason: String::new(),
+        mode_label: "mpv",
+        url: String::new(),
+        transport: TransportSnapshot::default(),
+        error_text: String::new(),
+        input_text: String::new(),
+        progress: None,
+        pointer_mode: false,
+    });
+    let hints = hint_keys(&s);
+    assert!(!hints.iter().any(|k| k == "^P"));
+    assert!(s.keybar().unwrap_or(&[]).iter().any(|h| h.label == "play"));
+
+    let mut playing = StreamingScreen::from_fixture(Fixture {
+        phase: Phase::Playing,
+        devices: vec![tv()],
+        selected_tv: Some(LOCAL_TARGET_ID.into()),
+        source_mode: SourceMode::File,
+        recents: StoredState::default(),
+        title: "demo.mkv".into(),
+        source_text: "/tmp/demo.mkv".into(),
+        reason: "native playback in mpv (no ffmpeg transcoding)".into(),
+        mode_label: "mpv",
+        url: "local IPC (0600)".into(),
+        transport: TransportSnapshot {
+            state: "PLAYING".into(),
+            status: "OK".into(),
+            position_secs: Some(12),
+            duration_secs: Some(120),
+            volume: None,
+            muted: None,
+        },
+        error_text: String::new(),
+        input_text: String::new(),
+        progress: None,
+        pointer_mode: false,
+    });
+    assert!(!hint_keys(&playing).iter().any(|k| k == "-+"));
+    assert_eq!(
+        send(&mut playing, press(KeyCode::Char('+'))),
+        Outcome::Consumed
+    );
+    assert_eq!(
+        send(&mut playing, press(KeyCode::Char('-'))),
+        Outcome::Consumed
+    );
+    assert_eq!(
+        send(&mut playing, press(KeyCode::Char('m'))),
+        Outcome::Consumed
+    );
+    let _ = &mut s;
+}
+
+#[test]
+fn switching_file_and_url_keeps_separate_drafts() {
+    let mut s = screen(SourceMode::Url, "magnet:?xt=urn:btih:0123456789abcdef");
+    // Switching URL -> File clears the visible field instead of leaking the magnet URI.
+    assert_eq!(send(&mut s, press(KeyCode::Tab)), Outcome::Consumed);
+    assert_eq!(s.phase_name(), "source-file");
+    // Pressing Esc now backs out to ChooseTv instead of clearing the hidden magnet draft.
+    assert_eq!(send(&mut s, press(KeyCode::Esc)), Outcome::Consumed);
+    assert_eq!(s.phase_name(), "choose-tv");
+
+    // Going URL -> File -> URL preserves both drafts cleanly.
+    let mut s2 = screen(SourceMode::Url, "magnet:?xt=urn:btih:0123456789abcdef");
+    assert_eq!(send(&mut s2, press(KeyCode::Tab)), Outcome::Consumed);
+    assert_eq!(s2.phase_name(), "source-file");
+    assert_eq!(send(&mut s2, press(KeyCode::Tab)), Outcome::Consumed);
+    assert_eq!(s2.phase_name(), "source-url");
+    // Draft is still present in URL mode, so first Esc clears it instead of leaving Source.
+    assert_eq!(send(&mut s2, press(KeyCode::Esc)), Outcome::Consumed);
+    assert_eq!(s2.phase_name(), "source-url");
+    assert_eq!(send(&mut s2, press(KeyCode::Esc)), Outcome::Consumed);
+    assert_eq!(s2.phase_name(), "choose-tv");
 }

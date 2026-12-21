@@ -22,6 +22,7 @@ struct TvLog {
 struct TvConfig {
     play_delay: Duration,
     transport_fault: bool,
+    reject_first_set_uri_701: AtomicBool,
 }
 
 struct MockTv {
@@ -41,6 +42,18 @@ impl MockTv {
     }
 
     fn start_with(play_delay: Duration, transport_fault: bool) -> Self {
+        Self::start_full(play_delay, transport_fault, false)
+    }
+
+    fn start_with_701_once() -> Self {
+        Self::start_full(Duration::ZERO, false, true)
+    }
+
+    fn start_full(
+        play_delay: Duration,
+        transport_fault: bool,
+        reject_first_set_uri_701: bool,
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -49,6 +62,7 @@ impl MockTv {
         let config = Arc::new(TvConfig {
             play_delay,
             transport_fault,
+            reject_first_set_uri_701: AtomicBool::new(reject_first_set_uri_701),
         });
         let thread_log = Arc::clone(&log);
         let thread_stop = Arc::clone(&stop);
@@ -176,7 +190,16 @@ fn handle(
             thread::sleep(Duration::from_millis(25));
         }
     }
-    let (status_line, response_body) = if action == "GetTransportInfo" && config.transport_fault {
+    let (status_line, response_body) = if action == "SetAVTransportURI"
+        && config
+            .reject_first_set_uri_701
+            .swap(false, Ordering::SeqCst)
+    {
+        (
+            "500 Internal Server Error",
+            "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body><u:Fault><detail><UPnPError><errorCode>701</errorCode><errorDescription>Transition not available</errorDescription></UPnPError></detail></u:Fault></s:Body></s:Envelope>".to_string(),
+        )
+    } else if action == "GetTransportInfo" && config.transport_fault {
         // Simulate a TV that stops answering status probes while its player
         // is still loading; playback itself must keep running locally.
         (
@@ -232,7 +255,11 @@ fn state_poll_errors_do_not_tear_down_a_playing_cast() {
     // player is loading or a connection prompt is on screen. That is not a
     // reason to stop the cast: the old worker failed after three poll errors.
     let tv = MockTv::start_with(Duration::ZERO, true);
-    let worker = CastWorker::start_url(tv.device(), "http://192.0.2.10/clip.mp4".into(), false);
+    let worker = CastWorker::start_url(
+        hayato_streaming::session::OutputTarget::Dlna(tv.device()),
+        "http://192.0.2.10/clip.mp4".into(),
+        false,
+    );
     let mut events = Vec::new();
     let started = std::time::Instant::now();
     while started.elapsed() < Duration::from_millis(3800) {
@@ -389,4 +416,29 @@ fn cancelling_while_the_tv_prompt_is_open_returns_promptly() {
         started.elapsed()
     );
     setter.join().unwrap();
+}
+
+#[test]
+fn upnp_701_sends_stop_and_retries_push_once() {
+    let tv = MockTv::start_with_701_once();
+    let device = tv.device();
+    let mut session =
+        CastSession::start_url(device, "http://192.0.2.10/clip.mp4", false, |_| {}).unwrap();
+    let actions = tv.actions();
+    assert_eq!(
+        actions,
+        vec!["SetAVTransportURI", "Stop", "SetAVTransportURI", "Play"]
+    );
+    session.stop();
+}
+
+#[test]
+fn seek_parses_signed_mm_ss_and_rejects_double_signs() {
+    let tv = MockTv::start();
+    let handle = hayato_streaming::session::transport_handle(tv.device());
+    assert!(handle.seek("-0:05").is_ok());
+    assert!(handle.seek("+01:02").is_ok());
+    assert!(handle.seek("+-10").is_err());
+    assert!(handle.seek("--10").is_err());
+    assert_eq!(handle.volume("+999").unwrap(), 100);
 }

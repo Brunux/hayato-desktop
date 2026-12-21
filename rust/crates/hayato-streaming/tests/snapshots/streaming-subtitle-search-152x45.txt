@@ -1,13 +1,13 @@
 Hayato · Streaming                                                                                                             Online Subs · Wyzie Subs
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ TVs · 2 found ────────────────────────────╮ ╭ Search Online · Wyzie Subs (es) ──────────────────────────────╮ ╭ Release details ─────────────────────╮
-│ ▍  UP7700PSB                   ● playing │ │ Query   Star Wars Episode III Revenge of the Sith 2005        │ │ Star.Wars.Episode.III.2005.1080p.Blu │
+╭ Outputs · 2 TVs ──────────────────────────╮ ╭ Search Online · Wyzie Subs (es) ──────────────────────────────╮ ╭ Release details ─────────────────────╮
+│ ▍   UP7700PSB                  ● playing │ │ Query   Star Wars Episode III Revenge of the Sith 2005        │ │ Star.Wars.Episode.III.2005.1080p.Blu │
 │      192.168.100.13 · webOS               │ │ Filter: [f] All   ·   Sort: [s] Match   ·   3 shown / 3 total │ │ Ray.x264-GROUP                       │
-│    SM9000PUA                             │ │                                                               │ │                                      │
+│     SM9000PUA                            │ │                                                               │ │                                      │
 │      192.168.100.24 · webOS               │ │ ▍ ✓ Star.Wars.Episode.III.2005.1080p.BluRay.x264-GROUP [USED] │ │ Movie    Star.Wars.Episode.III.2005… │
-│                                           │ │     es · SRT · UTF-8 · 23.976fps · 3.2k dl · Wyzie/charlie    │ │ Tags     [1080p ✓] [BluRay ✓]        │
-│                                           │ │   ↓ Star.Wars.III.Revenge.of.the.Sith.2005.720p.WEBRip        │ │                                      │
-│                                           │ │     es · SRT · UTF-8 · [HI] · 25fps · 980 dl · Wyzie/oscar    │ │ Match    high match                  │
+│ ─── Local ─────────────────────────────── │ │     es · SRT · UTF-8 · 23.976fps · 3.2k dl · Wyzie/charlie    │ │ Tags     [1080p ✓] [BluRay ✓]        │
+│     This device                          │ │   ↓ Star.Wars.III.Revenge.of.the.Sith.2005.720p.WEBRip        │ │                                      │
+│      mpv · local display                  │ │     es · SRT · UTF-8 · [HI] · 25fps · 980 dl · Wyzie/oscar    │ │ Match    high match                  │
 │                                           │ │   ✕ Star.Wars.III.2005.DVDScr.XviD-OLD                  [BAD] │ │ Format   SRT · UTF-8                 │
 │                                           │ │     es · SRT · CP1252 · 25fps · 120 dl · Wyzie/delta          │ │ HI / SDH No (dialogue)               │
 │                                           │ │                                                               │ │ FPS      23.976                      │
@@ -40,6 +40,6 @@ Hayato · Streaming                                                             
 │ │ Endpoint 192.168.100.14:49152         │ │ │                                                               │ │                                      │
 │ │ Security token hidden                 │ │ │                                                               │ │                                      │
 │ │ Subs     Spanish · Star.Wars.III.es.… │ │ │                                                               │ │ [Enter] apply   [b] toggle bad       │
-│ ╰───────────────────────────────────────╯ │ │ Saves beside movie as <title>.<lang>.srt · [b] flags out-of-… │ │ [f] filter  [s] sort  [Tab] query    │
+│ ╰───────────────────────────────────────╯ │ │ Saves as <title>.<lang>.srt · [b] flags bad sync              │ │ [f] filter  [s] sort  [Tab] query    │
 ╰───────────────────────────────────────────╯ ╰───────────────────────────────────────────────────────────────╯ ╰──────────────────────────────────────╯
- [Enter]  apply   [b]  bad sync   [f]  filter   [s]  sort   [Tab]  query   [Esc]  back
+ [Enter]  apply   [b]  bad   [f]  filter   [Tab]  query   [Esc]  back

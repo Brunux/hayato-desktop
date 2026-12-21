@@ -15,10 +15,10 @@ Hayato · Streaming           Subs · Spanish · Star.Wars.III.es.srt · sync +0
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│ Sync  +0.0s   FPS: Normal   (re-pushes at 0:12/1:02:03)                      │
-│  { -2s   [ -0.5s   0 reset   ] +0.5s   } +2s   f fps           [Tab] actions │
+│ Sync  +0.0s   FPS: Normal                                                    │
+│  { -2s   [ -0.5s   0 reset   ] +0.5s   } +2s   f fps                         │
 │                                                                              │
 │                                                                              │
-│  Enter apply   o search   w setup   d off   Esc back           [Tab] actions │
+│  Enter apply   o search   w setup   d off   Esc back                         │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- [Enter]  apply   [[]]  ±0.5s   [o]  search   [w]  setup   …        [Esc]  back
+ [Enter]  apply   [o]  search   [w]  setup   [d]  off   [Esc]  back

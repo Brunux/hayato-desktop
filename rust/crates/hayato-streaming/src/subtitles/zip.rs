@@ -54,7 +54,8 @@ with zipfile.ZipFile(p, 'r') as z:
     if best is None:
         sys.stderr.write("archive has no .srt or .vtt file\n")
         sys.exit(3)
-    raw = z.read(best)
+    with z.open(best, 'r') as f:
+        raw = f.read(max_file + 1)
     if len(raw) > max_file:
         sys.stderr.write("subtitle entry exceeded limit\n")
         sys.exit(2)

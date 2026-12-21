@@ -16,6 +16,7 @@ members = [
     "crates/hayato-steam",
     "crates/hayato-streaming",
     "crates/hayato-theme",
+    "crates/hayato-torrent",
     "crates/hayato-ui",
     "crates/spike-sixel",
 ]

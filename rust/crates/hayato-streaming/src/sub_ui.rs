@@ -153,6 +153,7 @@ pub const WIZARD_LANGS: [(&str, &str); 10] = [
 
 pub struct SubUiState {
     pub movie_path: Option<PathBuf>,
+    pub stream_title: Option<String>,
     pub tracks: Vec<SubtitleTrack>,
     pub track_list: ListState,
     pub active_index: usize,
@@ -167,10 +168,14 @@ pub struct SubUiState {
     pub fps_fix: FpsFix,
     pub cached_summary: String,
     pub cached_offset_line: String,
+    pub cached_card_title: String,
+    pub cached_tracks_title: String,
     pub notice: String,
     pub is_error: bool,
     pub busy: bool,
-    pub rx: Option<Receiver<SubWorkerMsg>>,
+    pub downloading: bool,
+    pub pending_applied: Option<(String, String)>,
+    pub rxs: Vec<Receiver<SubWorkerMsg>>,
 
     // Online search state
     pub search_query: Input,
@@ -197,6 +202,8 @@ pub struct SubUiState {
     pub wizard_list_area: Cell<Rect>,
     pub sync_strip: ActionStrip,
     pub sync_strip_area: Cell<Rect>,
+    pub sub_action_strip: ActionStrip,
+    pub sub_action_strip_area: Cell<Rect>,
     pub footer_strip: ActionStrip,
     pub footer_strip_area: Cell<Rect>,
 }
@@ -247,17 +254,27 @@ impl SubUiState {
             ActionItem::new("off-p05", "]", "+0.5s"),
             ActionItem::new("off-p2", "}", "+2s"),
             ActionItem::new("fps", "f", "fps"),
-        ]);
+        ])
+        .with_tab_hint(false);
+        let sub_action_strip = ActionStrip::new(vec![
+            ActionItem::new("search", "o", "search"),
+            ActionItem::new("setup", "w", "setup"),
+            ActionItem::new("off", "d", "off"),
+            ActionItem::new("full", "s", "full"),
+        ])
+        .with_tab_hint(false);
         let footer_strip = ActionStrip::new(vec![
             ActionItem::new("apply", "Enter", "apply"),
             ActionItem::new("search", "o", "search"),
             ActionItem::new("setup", "w", "setup"),
             ActionItem::new("off", "d", "off"),
             ActionItem::new("back", "Esc", "back"),
-        ]);
+        ])
+        .with_tab_hint(false);
 
         let mut state = Self {
             movie_path: None,
+            stream_title: None,
             tracks: vec![SubtitleTrack::off()],
             track_list: ListState::new().with_empty("No subtitle tracks found"),
             active_index: 0,
@@ -272,10 +289,14 @@ impl SubUiState {
             fps_fix: cfg.fps_fix,
             cached_summary: String::from("Off"),
             cached_offset_line: String::from("Offset +0.0s · FPS: Normal"),
+            cached_card_title: String::from("Subtitles · Off"),
+            cached_tracks_title: String::from("Tracks · 1"),
             notice: String::new(),
             is_error: false,
             busy: false,
-            rx: None,
+            downloading: false,
+            pending_applied: None,
+            rxs: Vec::new(),
             search_query: Input::new(),
             search_focus_input: false,
             results: Vec::new(),
@@ -300,6 +321,8 @@ impl SubUiState {
             wizard_list_area: Cell::new(Rect::default()),
             sync_strip,
             sync_strip_area: Cell::new(Rect::default()),
+            sub_action_strip,
+            sub_action_strip_area: Cell::new(Rect::default()),
             footer_strip,
             footer_strip_area: Cell::new(Rect::default()),
         };
@@ -310,6 +333,14 @@ impl SubUiState {
 
     pub fn summary_line(&self) -> &str {
         &self.cached_summary
+    }
+
+    pub fn card_title(&self) -> &str {
+        &self.cached_card_title
+    }
+
+    pub fn tracks_title(&self) -> &str {
+        &self.cached_tracks_title
     }
 
     pub fn offset_line(&self) -> &str {
@@ -329,6 +360,7 @@ impl SubUiState {
             .as_deref()
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned())
+            .or_else(|| self.stream_title.clone())
             .unwrap_or_default()
     }
 
@@ -385,10 +417,13 @@ impl SubUiState {
                 self.fps_fix.label()
             )
         };
+        self.cached_card_title = format!("Subtitles · {}", self.cached_summary);
+        self.cached_tracks_title = format!("Tracks · {}", self.tracks.len());
     }
 
     pub fn reset_for_movie(&mut self, movie_path: Option<PathBuf>) {
         self.movie_path = movie_path.clone();
+        self.stream_title = None;
         self.active_index = 0;
         self.active_label = "Off".into();
         self.active_result_id = None;
@@ -417,9 +452,39 @@ impl SubUiState {
         }
     }
 
+    /// Seed subtitle discovery, release-scoring query, and history key for a
+    /// magnet/torrent stream without pointing `movie_path` at the ephemeral
+    /// cache dir (downloaded subtitles go to `~/.cache/hayato/subtitles/`).
+    pub fn reset_for_stream(&mut self, title: &str, bundled_subs: &[PathBuf]) {
+        self.movie_path = None;
+        self.stream_title = Some(title.to_string());
+        self.active_index = 0;
+        self.active_label = "Off".into();
+        self.active_result_id = None;
+        self.active_raw = None;
+        self.active_cues.clear();
+        self.cached_cue_text.clear();
+        self.cached_cue_pos_secs = None;
+        self.notice.clear();
+        self.is_error = false;
+        self.results.clear();
+        self.visible_results.clear();
+        self.search_cursor = 0;
+        self.search_scroll = 0;
+        self.result_list.set_rows(Vec::new());
+        let query = subtitles::query_from_movie(std::path::Path::new(title));
+        self.search_query.set(query);
+        let mut list = vec![SubtitleTrack::off()];
+        list.extend(subtitles::discover_cached_stream_subs(title));
+        list.extend(subtitles::tracks_from_bundled(bundled_subs));
+        self.tracks = list;
+        self.refresh_track_rows();
+        self.update_summary();
+    }
+
     pub fn spawn_embedded_probe(&mut self, movie_path: PathBuf) {
         let (tx, rx) = mpsc::channel();
-        self.rx = Some(rx);
+        self.rxs.push(rx);
         self.busy = true;
         let _ = thread::Builder::new()
             .name("hayato-sub-probe".into())
@@ -436,7 +501,7 @@ impl SubUiState {
             return;
         };
         let (tx, rx) = mpsc::channel();
-        self.rx = Some(rx);
+        self.rxs.push(rx);
         self.busy = true;
         self.is_error = false;
         self.notice = format!("Extracting {}…", track.label);
@@ -478,6 +543,7 @@ impl SubUiState {
             .as_deref()
             .and_then(|p| p.file_stem())
             .and_then(|s| s.to_str())
+            .or(self.stream_title.as_deref())
             .unwrap_or("")
             .to_string();
         let hash = if provider == SubProvider::OpenSubtitles {
@@ -498,7 +564,7 @@ impl SubUiState {
             release_ref,
         };
         let (tx, rx) = mpsc::channel();
-        self.rx = Some(rx);
+        self.rxs.push(rx);
         self.busy = true;
         self.is_error = false;
         self.notice = format!("Searching {}…", provider.label());
@@ -510,11 +576,18 @@ impl SubUiState {
     }
 
     pub fn spawn_download(&mut self, result: SubtitleResult, cfg: &SubtitleConfig) {
+        if self.downloading {
+            self.is_error = false;
+            self.notice = "Download already in progress…".into();
+            return;
+        }
         let movie_path = self.movie_path.clone();
+        let stream_title = self.stream_title.clone();
         let api_key = cfg.api_key.clone().unwrap_or_default();
         let (tx, rx) = mpsc::channel();
-        self.rx = Some(rx);
+        self.rxs.push(rx);
         self.busy = true;
+        self.downloading = true;
         self.is_error = false;
         self.notice = format!("Downloading {}…", result.release);
         let _ = thread::Builder::new()
@@ -525,10 +598,31 @@ impl SubUiState {
                         let saved = if let Some(ref mp) = movie_path {
                             let normalized =
                                 srt::normalize_and_shift(&bytes, is_vtt, 0, FpsFix::None);
-                            subtitles::save_sidecar(mp, &result.language, &normalized)
-                                .unwrap_or_else(|_| {
-                                    PathBuf::from(format!("{}.srt", result.language))
-                                })
+                            match subtitles::save_sidecar(mp, &result.language, &normalized) {
+                                Ok(path) => path,
+                                Err(err) => {
+                                    let _ = tx.send(SubWorkerMsg::Error(format!(
+                                        "Could not save subtitle sidecar: {err}"
+                                    )));
+                                    return;
+                                }
+                            }
+                        } else if let Some(ref title) = stream_title {
+                            let normalized =
+                                srt::normalize_and_shift(&bytes, is_vtt, 0, FpsFix::None);
+                            match subtitles::save_stream_sidecar(
+                                title,
+                                &result.language,
+                                &normalized,
+                            ) {
+                                Ok(path) => path,
+                                Err(err) => {
+                                    let _ = tx.send(SubWorkerMsg::Error(format!(
+                                        "Could not save subtitle: {err}"
+                                    )));
+                                    return;
+                                }
+                            }
                         } else {
                             PathBuf::from(format!("{}.srt", result.language))
                         };
@@ -553,7 +647,7 @@ impl SubUiState {
         let api_key = self.wizard_key_input.text().trim().to_string();
         let lang = self.wizard_lang.clone();
         let (tx, rx) = mpsc::channel();
-        self.rx = Some(rx);
+        self.rxs.push(rx);
         self.busy = true;
         self.wizard_test_result = None;
         let _ = thread::Builder::new()
@@ -566,25 +660,35 @@ impl SubUiState {
 
     pub fn poll_worker(&mut self) -> Vec<SubWorkerMsg> {
         let mut msgs = Vec::new();
-        let mut done = false;
-        if let Some(rx) = &self.rx {
+        let mut keep = Vec::with_capacity(self.rxs.len());
+        for rx in self.rxs.drain(..) {
+            let mut finished = false;
             loop {
                 match rx.try_recv() {
                     Ok(msg) => {
-                        done = true;
+                        if matches!(
+                            msg,
+                            SubWorkerMsg::DownloadDone { .. } | SubWorkerMsg::Error(_)
+                        ) {
+                            self.downloading = false;
+                        }
                         msgs.push(msg);
                     }
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => {
-                        done = true;
+                        finished = true;
                         break;
                     }
                 }
             }
+            if !finished {
+                keep.push(rx);
+            }
         }
-        if done {
-            self.rx = None;
-            self.busy = false;
+        self.rxs = keep;
+        self.busy = !self.rxs.is_empty();
+        if !self.busy {
+            self.downloading = false;
         }
         msgs
     }
@@ -706,11 +810,15 @@ impl SubUiState {
 
     /// Build the shifted UTF-8 SRT string for the currently active subtitle.
     pub fn render_active_srt(&self) -> Option<String> {
+        self.render_active_srt_with_offset(self.offset_ms)
+    }
+
+    pub fn render_active_srt_with_offset(&self, offset_ms: i64) -> Option<String> {
         let (is_vtt, bytes) = self.active_raw.as_ref()?;
         Some(srt::normalize_and_shift(
             bytes,
             *is_vtt,
-            self.offset_ms,
+            offset_ms,
             self.fps_fix,
         ))
     }
@@ -968,15 +1076,11 @@ pub fn draw_subtitles_panel(
 
         if y < inner.bottom() {
             let sync_line = format!(
-                "Sync  {}   FPS: {}   (re-pushes at {})",
+                "Sync  {}   FPS: {}",
                 srt::format_offset(sub.offset_ms),
                 sub.fps_fix.label(),
-                if pos_label.is_empty() {
-                    "start"
-                } else {
-                    pos_label
-                }
             );
+            let _ = pos_label;
             put_trunc(
                 buf,
                 inner.x,
@@ -1016,7 +1120,7 @@ pub fn draw_subtitles_panel(
             };
             put_trunc(buf, inner.x, y, &msg, inner.width, design.style(st));
         }
-        if inner.height > 0 {
+        if inner.height > 0 && inner.width >= 54 {
             let f_area = Rect {
                 x: inner.x,
                 y: inner.bottom().saturating_sub(1),
@@ -1110,7 +1214,7 @@ fn draw_sync_and_online(
     y = y.saturating_add(2);
 
     let note = format!(
-        "Applying a track or offset while playing re-pushes at {}.",
+        "Changes re-push live at {}.",
         if pos_label.is_empty() {
             "current time"
         } else {
@@ -1446,7 +1550,7 @@ pub fn draw_subtitle_search(
     } else if !sub.notice.is_empty() {
         sub.notice.clone()
     } else {
-        "Saves beside movie as <title>.<lang>.srt · [b] flags out-of-sync".into()
+        "Saves as <title>.<lang>.srt · [b] flags bad sync".into()
     };
     if status_y >= y {
         let st = if sub.is_error {

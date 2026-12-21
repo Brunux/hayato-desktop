@@ -65,7 +65,7 @@
         "network",
         "pulseaudio",
         "backlight",
-        "idle_inhibitor",
+        "custom/awake",
         "battery",
         "custom/updates",
         "tray"
@@ -344,28 +344,26 @@
         "on-scroll-up": "brightnessctl set 5%+",
         "on-scroll-down": "brightnessctl set 5%-"
     },
-    // Keep the screen awake, on purpose, for the length of a film, a recipe or a
-    // download watch.  This is waybar's own module: it holds a
-    // zwp_idle_inhibitor_v1 on the bar's surface, so the session gains no helper
-    // process and no script, and a click is the whole interface.  The cup is
-    // always visible, because the control has to be visible to be turned on.
-    // It is the one switch with a single picture, so it says its state in
-    // colour instead: `dim` while the screen may sleep (the usual case), the
-    // accent - the current workspace's colour - while it is holding the screen
-    // awake; the two rules are in style.css, `#idle_inhibitor`.
-    // `start-activated` stays false so a login never inherits it.
+    // Keep awake (coffee cup): toggles ~/.config/bin/hayato-awake, which holds
+    // a systemd-logind handle-lid-switch inhibitor (honored via
+    // /etc/systemd/logind.conf.d/60-hayato-lid.conf) and reloads swayidle
+    // without idle timeouts while keeping before-sleep/after-resume intact.
+    // Closing the lid while awake locks the screen and turns off the display
+    // without suspending (etc/sway/config.d/29-lid.conf). While awake is off,
+    // no inhibitor is held and logind suspends on lid close as usual.
     //
-    // Sway's own `inhibit_idle` is not what this uses: it has no `toggle` (only
-    // focus|fullscreen|open|none|visible) and its user inhibitors belong to a
-    // view, which would tie "keep awake" to a window.  The applications that
-    // must not be interrupted are handled in config.d/32-idle-inhibit.conf, and
-    // mpv asks for its own inhibitor.
-    "idle_inhibitor": {
-        "format": "<span font_desc='JetBrains Mono 13'>\uf0f4</span>",
-        "tooltip-format-activated": "<span alpha='50%'>╭─</span> <b>IDLE // INHIBITED</b>\n<span alpha='45%'>│</span> ● AWAKE · screen sleep inhibited\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] allow sleep · [RMB] idle &amp; lock</span>",
-        "tooltip-format-deactivated": "<span alpha='50%'>╭─</span> <b>IDLE // BALANCED</b>\n<span alpha='45%'>│</span> ○ BALANCED · screen 2m30s · lock 5m · panel 6m\n<span alpha='50%'>╰─</span> <span alpha='65%'>[LMB] keep screen awake · [RMB] idle &amp; lock</span>",
-        "on-click-right": "~/.config/bin/hayato-settings --idle",
-        "start-activated": false
+    // Signal-driven (RTMIN+8) with a 30 s safety-net poll; the tooltip reads
+    // ~/.config/hayato/idle.conf live so it never drifts from Settings.
+    // Automatic per-window inhibitors (Chromium, papers, mpv) stay in
+    // config.d/32-idle-inhibit.conf.
+    "custom/awake": {
+        "exec": "~/.config/bin/hayato-awake status",
+        "return-type": "json",
+        "interval": 30,
+        "signal": 8,
+        "tooltip": true,
+        "on-click": "~/.config/bin/hayato-awake toggle",
+        "on-click-right": "~/.config/bin/hayato-settings --idle"
     },
     "battery": {
         // Use energy_full_design / charge_full_design so a transient ENODATA on

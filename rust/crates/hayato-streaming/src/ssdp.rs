@@ -136,6 +136,7 @@ pub fn discover_into(timeout: Duration, mut on_device: impl FnMut(Device)) -> ht
         .map_err(|e| format!("send SSDP search: {e}"))?;
 
     let deadline = Instant::now() + timeout;
+    const MAX_LOCATIONS: usize = 32;
     let mut locations = BTreeSet::new();
     let mut seen_udns = BTreeSet::new();
     let mut buffer = [0u8; 4096];
@@ -152,20 +153,28 @@ pub fn discover_into(timeout: Duration, mut on_device: impl FnMut(Device)) -> ht
                 .max(Duration::from_millis(1)),
         ));
         match socket.recv_from(&mut buffer) {
-            Ok((len, _)) => {
+            Ok((len, src)) => {
                 let text = String::from_utf8_lossy(&buffer[..len]);
-                if let Some(location) = parse_headers(&text)
+                if locations.len() < MAX_LOCATIONS
+                    && let Some(location) = parse_headers(&text)
+                    && is_valid_lan_location(&location, src.ip())
                     && locations.insert(location.clone())
-                    && let Ok(device) = describe(&location, Duration::from_secs(2))
-                    && !device.av_transport.is_empty()
                 {
-                    let key = if device.udn.is_empty() {
-                        device.location.clone()
-                    } else {
-                        device.udn.clone()
-                    };
-                    if seen_udns.insert(key) {
-                        on_device(device);
+                    let desc_timeout = deadline
+                        .saturating_duration_since(Instant::now())
+                        .min(Duration::from_secs(1))
+                        .max(Duration::from_millis(1));
+                    if let Ok(device) = describe(&location, desc_timeout)
+                        && !device.av_transport.is_empty()
+                    {
+                        let key = if device.udn.is_empty() {
+                            device.location.clone()
+                        } else {
+                            device.udn.clone()
+                        };
+                        if seen_udns.insert(key) {
+                            on_device(device);
+                        }
                     }
                 }
             }
@@ -181,6 +190,24 @@ pub fn discover_into(timeout: Duration, mut on_device: impl FnMut(Device)) -> ht
         }
     }
     Ok(())
+}
+
+fn is_valid_lan_location(location: &str, src_ip: std::net::IpAddr) -> bool {
+    let Ok(parsed) = http::parse_url(location) else {
+        return false;
+    };
+    let host = parsed
+        .host
+        .strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .unwrap_or(&parsed.host);
+    let Ok(loc_ip) = host.parse::<std::net::IpAddr>() else {
+        return false;
+    };
+    if loc_ip.is_loopback() || loc_ip.is_unspecified() {
+        return false;
+    }
+    loc_ip == src_ip
 }
 
 #[cfg(test)]

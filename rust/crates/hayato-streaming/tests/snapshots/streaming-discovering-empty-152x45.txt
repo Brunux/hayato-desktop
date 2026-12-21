@@ -1,11 +1,11 @@
 Hayato · Streaming                                                                                                                   0 TVs · searching…
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ TVs · 0 found ────────────────────────────╮ ╭ Discovering ───────────────────────────────────────────────────────────────────────────────────────────╮
+╭ Outputs · 0 TVs ──────────────────────────╮ ╭ Discovering ───────────────────────────────────────────────────────────────────────────────────────────╮
 │ ⠋ Searching on the local network…  SSDP · │ │ ⠋ Asking MediaRenderers on the local network (SSDP, 3 s)…                                              │
 │                                           │ │                                                                                                        │
-│                                           │ │                                                                                                        │
-│                                           │ │ TVs appear on the left as they answer; Enter on a row picks it immediately.                            │
-│                                           │ │                                                                                                        │
+│ ─── Local ─────────────────────────────── │ │                                                                                                        │
+│     This device                          │ │ TVs appear on the left as they answer; Enter on a row picks it immediately.                            │
+│      mpv · local display                  │ │                                                                                                        │
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │
 │                                           │ │                                                                                                        │

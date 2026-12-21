@@ -106,12 +106,14 @@ pub fn blocks<'a>(xml: &'a str, tag: &str) -> Vec<&'a str> {
     let mut rest = xml;
     while let Some((start, open_end, close_start)) = find_element(rest, tag) {
         found.push(&rest[open_end..close_start]);
-        let closing_len = if close_start > open_end {
-            tag.len() + 3
+        let next = if close_start > open_end {
+            match rest[close_start..].find('>') {
+                Some(gt) => close_start + gt + 1,
+                None => rest.len(),
+            }
         } else {
-            0
+            open_end
         };
-        let next = (close_start + closing_len).min(rest.len());
         if next <= start {
             break;
         }
@@ -202,5 +204,9 @@ mod tests {
         assert_eq!(found.len(), 2);
         assert_eq!(tag_value(found[0], "controlURL").unwrap(), "/a");
         assert_eq!(tag_value(found[1], "serviceType").unwrap(), "b");
+
+        let ns = "<ns:list><ns:service>one</ns:service><ns:service>two</ns:service></ns:list>";
+        let ns_found = blocks(ns, "service");
+        assert_eq!(ns_found, vec!["one", "two"]);
     }
 }

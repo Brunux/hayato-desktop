@@ -6,7 +6,9 @@ pub mod cast;
 pub mod cli;
 pub mod http;
 pub mod media;
+pub mod mpv;
 pub mod pick;
+pub mod rqbit_client;
 pub mod screen;
 pub mod server;
 pub mod session;
@@ -14,6 +16,7 @@ pub mod ssdp;
 pub mod store;
 pub mod sub_ui;
 pub mod subtitles;
+pub mod torrent;
 pub mod upnp;
 pub mod xml;
 

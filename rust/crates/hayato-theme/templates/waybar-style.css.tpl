@@ -102,7 +102,7 @@ tooltip label {
 #network,
 #pulseaudio,
 #backlight,
-#idle_inhibitor,
+#custom-awake,
 #battery {
     margin: 0;
     padding: 0 9px;
@@ -144,11 +144,11 @@ tooltip label {
 /* The keep-awake cup, both states of the one glyph: `dim` is the resting state,
    the accent (the current workspace's colour) is the promise. The tooltip says
    it in words too. */
-#idle_inhibitor.deactivated {
+#custom-awake.deactivated {
     color: {{ dim }};
 }
 
-#idle_inhibitor.activated {
+#custom-awake.activated {
     color: {{ accent }};
 }
 

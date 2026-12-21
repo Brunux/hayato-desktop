@@ -290,6 +290,21 @@ fn playing_shows_title_source_state_progress_and_volume() {
 }
 
 #[test]
+fn playing_local_mpv_hides_volume_and_shows_live_subtitles() {
+    use hayato_streaming::session::LOCAL_TARGET_ID;
+    snapshots("playing-local-mpv", || {
+        let mut f = fixture(Phase::Playing, vec![lg_tv(), bedroom_tv()], false);
+        f.selected_tv = Some(LOCAL_TARGET_ID.into());
+        f.mode_label = "mpv";
+        f.reason = "native playback in mpv (no ffmpeg transcoding)".into();
+        f.url = "local IPC (0600)".into();
+        f.transport.volume = None;
+        f.transport.muted = None;
+        f
+    });
+}
+
+#[test]
 fn playing_paused_reads_paused_not_playing() {
     snapshots("playing-paused", || {
         let mut f = fixture(Phase::Playing, vec![lg_tv(), bedroom_tv()], false);

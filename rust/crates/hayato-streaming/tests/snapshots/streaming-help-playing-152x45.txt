@@ -2,12 +2,12 @@ Hayato · Streaming                                                             
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ╭ Keys in this window ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ This screen                                       Everywhere                                        Session                                          │
-│ Space        play/pause                           Esc          back / close                         Alt+Space    Hayato Menu                         │
+│ Space        play                                 Esc          back / close                         Alt+Space    Hayato Menu                         │
 │ ←→           ±10s                                 ^C           hard cancel                          Alt+/        Help · Keys                         │
-│ s            subs                                 ^Y           copy                                 Alt+Shift+/  Help · Manual                       │
+│ -+           vol                                  ^Y           copy                                 Alt+Shift+/  Help · Manual                       │
 │ x            stop                                 ^S           share / save                         Alt+O        Settings                            │
-│ ?            keys                                 ^R           refresh                              Alt+Esc      Power                               │
-│ Esc          close                                Tab          row actions                                                                           │
+│ Esc          close                                ^R           refresh                              Alt+Esc      Power                               │
+│                                                   Tab          row actions                                                                           │
 │                                                   ^1..N        hub tab                                                                               │
 │                                                   ?            keys in this window                                                                   │
 │                                                                                                                                                      │

@@ -109,6 +109,8 @@ Hayato means "falconer" in old Japanese — chosen as a word, not a visual theme
 
 After **150 s** without input, the fullscreen **Hayato_** idle animation starts cycling pixel-art eagle frames with terminal text effects. Any key, pointer movement, or touch wakes it. At **300 s**, `swaylock` locks the session; at **360 s**, the display powers off (`output * power off`). Pressing any key or moving the pointer wakes the display, and your password unlocks the session.
 
+Clicking the **coffee cup** (`custom/awake`) on Waybar keeps the session awake and holds a `handle-lid-switch` inhibitor: idle timers pause, and closing the lid **locks the screen and turns off the display without suspending** (opening the lid turns the display back on). Turning the coffee cup off restores normal idle timers and lid-close suspend.
+
 ## Where things live
 
 | Path | Contents |

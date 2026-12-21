@@ -164,7 +164,7 @@ All shortcuts below are grounded directly in `files/etc/sway/config`, `files/hom
 | `network` | `bar-net` | Toggle Wi-Fi radio (`nmcli`) |
 | `pulseaudio` | `bar-audio` | Toggle sink mute (`wpctl`; scroll ±5%) |
 | `backlight` | `hayato-display` | Toggle `night-light` (scroll ±5%) |
-| `idle_inhibitor` | Toggle screen awake | `hayato-settings --idle` |
+| `custom/awake` | Toggle keep-awake (`hayato-awake toggle`) | `hayato-settings --idle` |
 | `battery` | `bar-power` | `hayato menu settings --row idle` |
 
 > [!NOTE]

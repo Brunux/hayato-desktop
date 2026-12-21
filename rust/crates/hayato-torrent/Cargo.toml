@@ -1,0 +1,19 @@
+[package]
+name = "hayato-torrent"
+version = "0.0.0"
+edition = "2024"
+description = "Hayato standalone sequential torrent/magnet streaming helper powered by librqbit"
+
+[[bin]]
+name = "hayato-torrent"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+librqbit = { version = "9.1", default-features = false, features = ["rust-tls", "disable-upload"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "io-std", "signal", "sync", "time"] }
+
+[dev-dependencies]
+tempfile = "3.10"

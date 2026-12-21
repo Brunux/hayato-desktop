@@ -179,7 +179,7 @@ fn apply_timing(ms: i64, scale: f64, offset_ms: i64) -> i64 {
     } else {
         ms
     };
-    (scaled + offset_ms).max(0)
+    scaled.saturating_add(offset_ms).max(0)
 }
 
 fn parse_timing_line(line: &str) -> Option<(i64, i64)> {
@@ -205,11 +205,16 @@ fn parse_timestamp(s: &str) -> Option<i64> {
     let sec = sec_str.parse::<i64>().ok()?;
     let ms = match ms_str.len() {
         0 => 0,
-        1 => ms_str.parse::<i64>().ok()? * 100,
-        2 => ms_str.parse::<i64>().ok()? * 10,
-        _ => ms_str[..3].parse::<i64>().ok()?,
+        1 => ms_str.parse::<i64>().ok()?.checked_mul(100)?,
+        2 => ms_str.parse::<i64>().ok()?.checked_mul(10)?,
+        _ => ms_str.get(..3)?.parse::<i64>().ok()?,
     };
-    Some((((h * 60 + m) * 60) + sec) * 1000 + ms)
+    h.checked_mul(60)?
+        .checked_add(m)?
+        .checked_mul(60)?
+        .checked_add(sec)?
+        .checked_mul(1000)?
+        .checked_add(ms)
 }
 
 pub fn format_ms(ms: i64) -> String {
@@ -340,6 +345,10 @@ mod tests {
 
         let scaled = normalize_and_shift(srt.as_bytes(), false, 0, FpsFix::NtscToPal);
         assert!(scaled.contains("00:10:25,626 --> 00:10:27,711"), "{scaled}");
+
+        // Malformed UTF-8 fractional part and overflow timestamps must not panic.
+        assert_eq!(parse_timestamp("00:00:01,00é"), None);
+        assert_eq!(parse_timestamp("9999999999999999:00:00,000"), None);
     }
 
     #[test]
