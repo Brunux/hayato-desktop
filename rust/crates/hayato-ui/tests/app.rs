@@ -235,3 +235,42 @@ fn a_release_event_is_not_a_press() {
     assert_eq!(app.handle(release), Outcome::Continue);
     assert_eq!(menu.list.cursor(), 0);
 }
+
+fn scroll(up: bool) -> Event {
+    Event::Mouse(MouseEvent {
+        kind: if up {
+            MouseEventKind::ScrollUp
+        } else {
+            MouseEventKind::ScrollDown
+        },
+        column: 2,
+        row: 2,
+        modifiers: KeyModifiers::NONE,
+    })
+}
+
+#[test]
+fn mouse_wheel_scrolls_and_help_overlay_dismisses_on_click() {
+    let mut menu = Menu::new();
+    {
+        let mut app = App::new(Header::new("Hayato")).screen(&mut menu);
+        assert_eq!(app.handle(scroll(false)), Outcome::Continue);
+    }
+    assert_eq!(menu.list.cursor(), 1);
+    {
+        let mut app = App::new(Header::new("Hayato")).screen(&mut menu);
+        assert_eq!(app.handle(scroll(true)), Outcome::Continue);
+    }
+    assert_eq!(menu.list.cursor(), 0);
+
+    // Opening `?` help blocks scrolling the list underneath and left-click closes it.
+    {
+        let mut app = App::new(Header::new("Hayato")).screen(&mut menu);
+        assert_eq!(app.handle(key(KeyCode::Char('?'))), Outcome::Continue);
+        assert!(app.help_open());
+        assert_eq!(app.handle(scroll(false)), Outcome::Continue);
+        assert_eq!(app.handle(click(2, 2)), Outcome::Continue);
+        assert!(!app.help_open());
+    }
+    assert_eq!(menu.list.cursor(), 0);
+}

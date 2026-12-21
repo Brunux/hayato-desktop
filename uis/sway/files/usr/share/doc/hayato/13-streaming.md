@@ -51,7 +51,7 @@ Press **`x`** or **`Esc`** while **Casting** to cancel immediately back to **Sou
 | Key | Action |
 |---|---|
 | `Space` | Play / Pause |
-| `←` / `→` | Seek −10 s / +10 s |
+| `←` / `→` | Seek −10 s / +10 s (or click anywhere along the progress scrubber bar) |
 | `↑` / `↓` / `Tab` | Focus **Subtitles** card / navigate track list (`↑` at row 0 returns to **Now playing**; `Enter` applies) |
 | `s` | Open full-pane **Subtitles** view |
 | `o` | Jump directly to **SubtitleSearch** (or Setup Wizard if unconfigured) |

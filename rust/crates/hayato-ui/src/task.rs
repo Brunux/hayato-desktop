@@ -1054,6 +1054,8 @@ pub struct TaskView {
     task: Task,
     log_focused: bool,
     keybar: Vec<KeyHint>,
+    log_area: std::cell::Cell<Rect>,
+    result_area: std::cell::Cell<Rect>,
 }
 
 impl TaskView {
@@ -1062,6 +1064,8 @@ impl TaskView {
             task,
             log_focused: false,
             keybar: Vec::new(),
+            log_area: std::cell::Cell::new(Rect::default()),
+            result_area: std::cell::Cell::new(Rect::default()),
         };
         view.update_keybar();
         view
@@ -1104,6 +1108,8 @@ impl TaskView {
 
 impl Screen for TaskView {
     fn draw(&mut self, ctx: &mut BodyCtx) {
+        self.log_area.set(Rect::default());
+        self.result_area.set(Rect::default());
         let area = ctx.area;
         if area.width < 8 || area.height < 6 {
             put(
@@ -1245,6 +1251,7 @@ impl Screen for TaskView {
             width: card_inner.width,
             height: log_height,
         };
+        self.log_area.set(log_area);
         self.task.log.render(log_area, ctx.buf, ctx.design);
         y += log_height;
 
@@ -1283,14 +1290,16 @@ impl Screen for TaskView {
             } else {
                 ctx.design.style(TextStyle::Title)
             };
+            let result_rect = Rect {
+                x: card_inner.x,
+                y,
+                width: card_inner.width,
+                height: result_height * stride,
+            };
+            self.result_area.set(result_rect);
             let inner = draw_card_with(
                 ctx.buf,
-                Rect {
-                    x: card_inner.x,
-                    y,
-                    width: card_inner.width,
-                    height: result_height * stride,
-                },
+                result_rect,
                 ctx.design,
                 Some(title),
                 role,
@@ -1313,6 +1322,36 @@ impl Screen for TaskView {
                     .style(TextStyle::Body)
                     .fg(ctx.design.color(ColorRole::Warn)),
             );
+        }
+    }
+
+    fn hit(&self, _area: Rect, x: u16, y: u16, _design: &Design) -> Option<usize> {
+        let res = self.result_area.get();
+        if res.width > 0 && x >= res.x && x < res.right() && y >= res.y && y < res.bottom() {
+            return Some(1);
+        }
+        let log = self.log_area.get();
+        if log.width > 0 && x >= log.x && x < log.right() && y >= log.y && y < log.bottom() {
+            return Some(0);
+        }
+        None
+    }
+
+    fn click(&mut self, row: Option<usize>) -> Outcome {
+        match row {
+            Some(0) => {
+                self.log_focused = true;
+                self.update_keybar();
+                Outcome::Consumed
+            }
+            Some(1) => {
+                if self.task.state == TaskState::Done {
+                    Outcome::Done(crate::app::exit::OK)
+                } else {
+                    Outcome::Done(crate::app::exit::FAILED)
+                }
+            }
+            _ => Outcome::Continue,
         }
     }
 
@@ -1880,5 +1919,31 @@ mod tests {
         // 5,001 lines trip the cap once and drop the oldest 1,000.
         assert_eq!(task.log.lines().len(), 4_001);
         assert_eq!(task.log.lines().first().unwrap(), "line 1000");
+    }
+
+    #[test]
+    fn clicking_log_focuses_and_clicking_result_closes() {
+        let (state, _) = temp_dirs();
+        let mut task = Task::new("mouse", "mouse test", &state);
+        run_task_to_end(&mut task, &["/bin/sh", "-c", "echo hi"]);
+        assert_eq!(task.state, TaskState::Done);
+        let mut view = TaskView::new(task);
+        let design = Design::solarized();
+        let area = Rect::new(0, 0, 80, 24);
+        let mut buf = Buffer::empty(area);
+        let mut ctx = BodyCtx {
+            area,
+            buf: &mut buf,
+            design: &design,
+        };
+        view.draw(&mut ctx);
+        let log = view.log_area.get();
+        let res = view.result_area.get();
+        assert!(log.height > 0 && res.height > 0);
+        let log_hit = view.hit(area, log.x, log.y, &design);
+        assert_eq!(view.click(log_hit), Outcome::Consumed);
+        assert!(view.log_focused);
+        let res_hit = view.hit(area, res.x, res.y, &design);
+        assert_eq!(view.click(res_hit), Outcome::Done(crate::app::exit::OK));
     }
 }

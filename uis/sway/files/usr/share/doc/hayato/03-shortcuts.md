@@ -176,6 +176,13 @@ Every pill on the top bar follows one rule: **left-click** opens the tool or tab
 | `battery` | Power panel | Settings › Power & Idle | — |
 | `custom/updates` | Software · Updates | Refresh update count | — |
 
+## Mouse & touch
+
+Hayato is keyboard-first, and every tool window also supports mouse and touch input:
+
+- **Left-click** selects rows, toggles pills/tabs, clicks action buttons (including the **Now playing** progress scrubber in [Streaming](13-streaming.md), audio/PiP controls in the live recording HUD, and result/log panes in task windows), or closes the `?` key-help overlay.
+- **Scroll wheel** scrolls lists and log panes across every Hayato window (`Screen::scroll` defaults to `Up`/`Down` unless a screen handles wheel events directly, such as volume/seek in Cassette or pane scrolling in Agent Console).
+
 ## Tablet mode
 
 On convertible devices, folding the keyboard back activates tablet mode: `wvkbd` (opaque, themed) rises over the bottom of the screen, the touchpad and typing keyboards are disabled (leaving `cros_ec_buttons` active so volume/power keys and the fold switch still work), and the accelerometer rotates the display once per second.

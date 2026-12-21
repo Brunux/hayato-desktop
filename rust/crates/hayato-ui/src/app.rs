@@ -91,6 +91,13 @@ pub trait Screen {
         None
     }
 
+    /// A mouse wheel step when [`Screen::event`] did not claim the event.
+    /// Defaults to moving selection or viewport with `Up`/`Down`.
+    fn scroll(&mut self, up: bool, design: &Design) -> Outcome {
+        let code = if up { KeyCode::Up } else { KeyCode::Down };
+        self.key(KeyEvent::new(code, KeyModifiers::NONE), design)
+    }
+
     /// Keys shown on the bottom band. A screen with no key bar uses the one set
     /// on [`App`]; this lets a task surface change its actions as its state
     /// changes. Returning a borrowed slice keeps a frame from allocating just
@@ -560,11 +567,42 @@ impl<'a> App<'a> {
                 }
             }
             Event::Mouse(mouse) if mouse.kind == MouseEventKind::Down(MouseButton::Left) => {
+                if self.help_open {
+                    self.help_open = false;
+                    return Outcome::Continue;
+                }
                 let row = self.screen.as_ref().and_then(|screen| {
                     screen.hit(self.body_area, mouse.column, mouse.row, &design)
                 });
                 let outcome = match self.screen.as_mut() {
                     Some(screen) => screen.click(row),
+                    None => Outcome::Continue,
+                };
+                if outcome == Outcome::Consumed {
+                    let current =
+                        Design::for_session(std::env::var("XDG_RUNTIME_DIR").ok().as_deref());
+                    if current.palette() != self.design.palette() {
+                        self.design = current;
+                    }
+                    return Outcome::Continue;
+                }
+                outcome
+            }
+            Event::Mouse(mouse)
+                if matches!(
+                    mouse.kind,
+                    MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
+                ) =>
+            {
+                if self.help_open {
+                    return Outcome::Continue;
+                }
+                let up = mouse.kind == MouseEventKind::ScrollUp;
+                let outcome = match self.screen.as_mut() {
+                    Some(screen) => match screen.event(&event, &design) {
+                        Outcome::Continue => screen.scroll(up, &design),
+                        other => other,
+                    },
                     None => Outcome::Continue,
                 };
                 if outcome == Outcome::Consumed {

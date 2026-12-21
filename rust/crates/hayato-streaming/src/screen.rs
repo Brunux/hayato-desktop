@@ -37,6 +37,20 @@ use crate::torrent::{self, TorrentInput, TorrentMetadata};
 pub const DUAL_PANE_MIN_WIDTH: u16 = 84;
 pub const STUDIO_SIZE: (u16, u16) = (1140, 740);
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(3);
+const SEEK_BAR_HIT_BASE: usize = 10_000;
+
+fn seek_target_for_col(bar_width: u16, rel_col: usize, duration_secs: u64) -> Option<u64> {
+    if bar_width == 0 || duration_secs == 0 || rel_col >= usize::from(bar_width) {
+        return None;
+    }
+    if bar_width == 1 {
+        return Some(0);
+    }
+    let rel = u128::from(rel_col as u64);
+    let span = u128::from(bar_width - 1);
+    let target = (rel * u128::from(duration_secs) + span / 2) / span;
+    Some((target as u64).min(duration_secs))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SourceMode {
@@ -490,6 +504,7 @@ pub struct StreamingScreen {
     playing_strip: ActionStrip,
     casting_strip: ActionStrip,
     action_strip_area: Cell<Rect>,
+    seek_bar_area: Cell<Rect>,
     progress_label: String,
     volume_label: String,
     volume_pct_label: String,
@@ -578,6 +593,7 @@ impl StreamingScreen {
             playing_strip: build_playing_strip(),
             casting_strip: build_casting_strip(),
             action_strip_area: Cell::new(Rect::default()),
+            seek_bar_area: Cell::new(Rect::default()),
             progress_label: String::from("—"),
             volume_label: String::new(),
             volume_pct_label: String::from(" —  "),
@@ -1938,6 +1954,7 @@ impl StreamingScreen {
             playing_strip: build_playing_strip(),
             casting_strip: build_casting_strip(),
             action_strip_area: Cell::new(Rect::default()),
+            seek_bar_area: Cell::new(Rect::default()),
             progress_label: String::from("—"),
             volume_label: String::new(),
             volume_pct_label: String::from(" —  "),
@@ -2011,6 +2028,7 @@ impl Screen for StreamingScreen {
         self.pick_area.set(Rect::default());
         self.mode_strip_area.set(Rect::default());
         self.action_strip_area.set(Rect::default());
+        self.seek_bar_area.set(Rect::default());
         let area = ctx.area;
         if area.width == 0 || area.height == 0 {
             return;
@@ -3103,6 +3121,28 @@ impl Screen for StreamingScreen {
                 }
                 Outcome::Consumed
             }
+            SEEK_BAR_HIT_BASE.. => {
+                if matches!(self.phase, Phase::Playing)
+                    && let Some(duration) = self.transport.duration_secs.filter(|&d| d > 0)
+                    && let Some(target) = seek_target_for_col(
+                        self.seek_bar_area.get().width,
+                        id - SEEK_BAR_HIT_BASE,
+                        duration,
+                    )
+                {
+                    self.transport.position_secs = Some(target);
+                    self.update_cached_labels();
+                    if let Some(cast) = &self.cast
+                        && let Ok(seconds) = i64::try_from(target)
+                    {
+                        cast.send(CastCommand::Seek {
+                            seconds,
+                            relative: false,
+                        });
+                    }
+                }
+                Outcome::Consumed
+            }
             other => {
                 // TV rows arrive as their unfiltered index (0..devices.len()).
                 if other < self.devices.len() {
@@ -3124,6 +3164,14 @@ impl Screen for StreamingScreen {
                 Outcome::Consumed
             }
         }
+    }
+
+    fn scroll(&mut self, up: bool, design: &Design) -> Outcome {
+        if matches!(self.phase, Phase::Playing) && self.playing_focus == PlayingFocus::Controls {
+            return Outcome::Continue;
+        }
+        let code = if up { KeyCode::Up } else { KeyCode::Down };
+        self.key(KeyEvent::new(code, KeyModifiers::NONE), design)
     }
 
     fn hit(&self, _area: Rect, x: u16, y: u16, design: &Design) -> Option<usize> {
@@ -3230,6 +3278,14 @@ impl Screen for StreamingScreen {
                 if slot < page_items && vis_idx < self.sub.visible_results.len() && vis_idx < 1000 {
                     return Some(8000 + vis_idx);
                 }
+            }
+        }
+        if matches!(self.phase, Phase::Playing)
+            && self.transport.duration_secs.is_some_and(|d| d > 0)
+        {
+            let bar = self.seek_bar_area.get();
+            if bar.width > 0 && y == bar.y && x >= bar.x && x < bar.right() {
+                return Some(SEEK_BAR_HIT_BASE + usize::from(x - bar.x));
             }
         }
         for (rect, id) in self.hit_boxes.iter().rev() {
@@ -5955,6 +6011,12 @@ impl StreamingScreen {
                 .saturating_sub(bar_x)
                 .saturating_sub(right_w + gap);
             if bar_w >= 8 {
+                self.seek_bar_area.set(Rect {
+                    x: bar_x,
+                    y,
+                    width: bar_w,
+                    height: 1,
+                });
                 let knob = ((progress * (bar_w.saturating_sub(1)) as f64).round() as u16)
                     .min(bar_w.saturating_sub(1));
                 let fill_st = Style::default().fg(design.color(ColorRole::Accent));
@@ -6769,5 +6831,98 @@ impl StreamingScreen {
             ));
             y = y.saturating_add(design.row_stride());
         }
+    }
+}
+
+#[cfg(test)]
+mod seek_tests {
+    use super::*;
+
+    #[test]
+    fn seek_target_maps_edges_and_midpoint_accurately() {
+        assert_eq!(seek_target_for_col(0, 0, 600), None);
+        assert_eq!(seek_target_for_col(20, 0, 0), None);
+        assert_eq!(seek_target_for_col(20, 20, 600), None);
+        assert_eq!(seek_target_for_col(1, 0, 600), Some(0));
+        assert_eq!(seek_target_for_col(21, 0, 600), Some(0));
+        assert_eq!(seek_target_for_col(21, 10, 600), Some(300));
+        assert_eq!(seek_target_for_col(21, 20, 600), Some(600));
+    }
+
+    #[test]
+    fn clicking_scrubber_seeks_and_live_stream_ignores_click() {
+        let design = Design::solarized();
+        let mut s = StreamingScreen::from_fixture(Fixture {
+            phase: Phase::Playing,
+            devices: vec![],
+            selected_tv: Some(LOCAL_TARGET_ID.into()),
+            source_mode: SourceMode::File,
+            recents: StoredState::default(),
+            title: "Test Movie".into(),
+            source_text: "/tmp/test.mkv".into(),
+            reason: "Direct".into(),
+            mode_label: "direct",
+            url: "http://127.0.0.1:8000/v".into(),
+            transport: TransportSnapshot {
+                state: "PLAYING".into(),
+                status: "OK".into(),
+                position_secs: Some(60),
+                duration_secs: Some(600),
+                volume: None,
+                muted: None,
+            },
+            error_text: String::new(),
+            input_text: String::new(),
+            progress: None,
+            pointer_mode: false,
+        });
+        let area = Rect::new(0, 0, 152, 45);
+        let mut buf = Buffer::empty(area);
+        let mut ctx = BodyCtx {
+            area,
+            buf: &mut buf,
+            design: &design,
+        };
+        s.draw(&mut ctx);
+        let bar = s.seek_bar_area.get();
+        assert!(bar.width >= 8, "scrubber bar should be recorded on draw");
+
+        let start_id = s.hit(area, bar.x, bar.y, &design);
+        assert_eq!(start_id, Some(SEEK_BAR_HIT_BASE));
+        assert_eq!(s.click(start_id), Outcome::Consumed);
+        assert_eq!(s.transport.position_secs, Some(0));
+
+        let mid_x = bar.x + (bar.width - 1) / 2;
+        let mid_id = s.hit(area, mid_x, bar.y, &design);
+        assert_eq!(s.click(mid_id), Outcome::Consumed);
+        let pos = s.transport.position_secs.unwrap();
+        assert!((290..=310).contains(&pos), "unexpected midpoint pos={pos}");
+
+        let end_id = s.hit(area, bar.right() - 1, bar.y, &design);
+        assert_eq!(s.click(end_id), Outcome::Consumed);
+        assert_eq!(s.transport.position_secs, Some(600));
+
+        // Clicking above or below the bar does not hit it.
+        assert_ne!(
+            s.hit(area, mid_x, bar.y + 1, &design)
+                .map(|id| id >= SEEK_BAR_HIT_BASE),
+            Some(true)
+        );
+
+        // Live stream (no duration) clears the scrubber hit area.
+        s.transport.duration_secs = None;
+        let mut buf2 = Buffer::empty(area);
+        let mut ctx2 = BodyCtx {
+            area,
+            buf: &mut buf2,
+            design: &design,
+        };
+        s.draw(&mut ctx2);
+        assert_eq!(s.seek_bar_area.get().width, 0);
+        assert_ne!(
+            s.hit(area, mid_x, bar.y, &design)
+                .map(|id| id >= SEEK_BAR_HIT_BASE),
+            Some(true)
+        );
     }
 }

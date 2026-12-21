@@ -32,6 +32,8 @@ pub struct LiveHudScreen {
     header: Header,
     keybar: Vec<KeyHint>,
     pulse_on: bool,
+    reduced_motion: bool,
+    hits: Vec<(Rect, usize)>,
 }
 
 impl LiveHudScreen {
@@ -52,9 +54,78 @@ impl LiveHudScreen {
                 KeyHint::new("Esc", "hide"),
             ],
             pulse_on: true,
+            reduced_motion: false,
+            hits: Vec::with_capacity(12),
         };
         s.refresh_telemetry();
         s
+    }
+
+    fn apply_action(&mut self, id: usize, reduced: bool) -> Outcome {
+        match id {
+            10 => {
+                super::set_audio_live(AudioMode::Off);
+                self.session.audio = AudioMode::Off;
+                self.status_note = "Audio muted (live)".to_string();
+            }
+            11 => {
+                super::set_audio_live(AudioMode::Mic);
+                self.session.audio = AudioMode::Mic;
+                self.status_note = "Audio switched to Mic (live)".to_string();
+            }
+            12 => {
+                super::set_audio_live(AudioMode::System);
+                self.session.audio = AudioMode::System;
+                self.status_note = "Audio switched to System line-out (live)".to_string();
+            }
+            13 => {
+                super::set_audio_live(AudioMode::Both);
+                self.session.audio = AudioMode::Both;
+                self.status_note = "Audio mixed: Mic + System (live)".to_string();
+            }
+            20 => {
+                super::toggle_pip_visible(reduced);
+                self.refresh_telemetry();
+                self.status_note = if self.session.cam_visible {
+                    "Webcam PiP shown".to_string()
+                } else {
+                    "Webcam PiP hidden (stream kept warm)".to_string()
+                };
+            }
+            21 => {
+                super::toggle_pip_sticky();
+                self.refresh_telemetry();
+                self.status_note = if self.session.cam_sticky {
+                    "Webcam pinned across all workspaces".to_string()
+                } else {
+                    "Webcam kept on current workspace".to_string()
+                };
+            }
+            22 => {
+                super::toggle_pip_mirror();
+                self.refresh_telemetry();
+                self.status_note = "Toggled webcam mirror".to_string();
+            }
+            23 => {
+                let next = self.session.cam_size.cycle();
+                self.session.cam_size = next;
+                super::move_pip_live(self.session.cam_corner, next, reduced);
+                self.status_note = format!("Resized webcam to {}", next.as_str().to_uppercase());
+            }
+            24 => {
+                let next = self.session.cam_corner.cycle();
+                self.session.cam_corner = next;
+                super::move_pip_live(next, self.session.cam_size, reduced);
+                self.status_note = format!("Glided webcam to {}", next.short());
+            }
+            30 => {
+                sway_ipc::unfullscreen_active();
+                self.fullscreen_active = false;
+                self.status_note = "Exited fullscreen so PiP stays on top".to_string();
+            }
+            _ => return Outcome::Continue,
+        }
+        Outcome::Consumed
     }
 
     #[cfg(test)]
@@ -149,6 +220,8 @@ impl Screen for LiveHudScreen {
     }
 
     fn draw(&mut self, ctx: &mut BodyCtx) {
+        self.hits.clear();
+        self.reduced_motion = ctx.design.reduced_motion();
         let inner = draw_card(ctx.buf, ctx.area, ctx.design, Some("Live recording"), true);
         if inner.width < 30 || inner.height < 12 {
             return;
@@ -204,11 +277,11 @@ impl Screen for LiveHudScreen {
             ctx.design.style(TextStyle::Dim),
         );
         let mut ax = inner.x;
-        for (key_lbl, mode, name) in [
-            ("1", AudioMode::Off, "Off"),
-            ("2", AudioMode::Mic, "Mic"),
-            ("3", AudioMode::System, "System"),
-            ("4", AudioMode::Both, "Both"),
+        for (hit_id, key_lbl, mode, name) in [
+            (10usize, "1", AudioMode::Off, "Off"),
+            (11, "2", AudioMode::Mic, "Mic"),
+            (12, "3", AudioMode::System, "System"),
+            (13, "4", AudioMode::Both, "Both"),
         ] {
             let active = self.session.audio == mode;
             let pill = format!("[{key_lbl} {name}]");
@@ -223,6 +296,7 @@ impl Screen for LiveHudScreen {
             let w = pill.len() as u16;
             if ax + w <= inner.right() {
                 let _ = put(ctx.buf, ax, aud_y + 1, &pill, w, st);
+                self.hits.push((Rect::new(ax, aud_y + 1, w, 1), hit_id));
                 ax += w + 1;
             }
         }
@@ -253,14 +327,22 @@ impl Screen for LiveHudScreen {
             } else {
                 "○ OFF"
             };
+            let pip_w = inner.width.saturating_sub(20);
+            let half_w = pip_w / 2;
             let _ = put_trunc(
                 ctx.buf,
                 inner.x,
                 cam_y + 1,
                 &format!("[v] Cam: {vis}  [s] Sticky: {sticky}"),
-                inner.width.saturating_sub(20),
+                pip_w,
                 ctx.design.style(TextStyle::Body),
             );
+            self.hits
+                .push((Rect::new(inner.x, cam_y + 1, half_w, 1), 20));
+            self.hits.push((
+                Rect::new(inner.x + half_w, cam_y + 1, pip_w - half_w, 1),
+                21,
+            ));
             let _ = put_trunc(
                 ctx.buf,
                 inner.x,
@@ -269,9 +351,15 @@ impl Screen for LiveHudScreen {
                     "[m] Mirror: {mir}  [z] Size: {}",
                     self.session.cam_size.as_str().to_uppercase()
                 ),
-                inner.width.saturating_sub(20),
+                pip_w,
                 ctx.design.style(TextStyle::Body),
             );
+            self.hits
+                .push((Rect::new(inner.x, cam_y + 2, half_w, 1), 22));
+            self.hits.push((
+                Rect::new(inner.x + half_w, cam_y + 2, pip_w - half_w, 1),
+                23,
+            ));
             let _ = put_trunc(
                 ctx.buf,
                 inner.x,
@@ -280,9 +368,11 @@ impl Screen for LiveHudScreen {
                     "[c] Corner: {} (TL/TR/BL/BR/CTR)",
                     self.session.cam_corner.short()
                 ),
-                inner.width.saturating_sub(20),
+                pip_w,
                 ctx.design.style(TextStyle::Code),
             );
+            self.hits
+                .push((Rect::new(inner.x, cam_y + 3, pip_w, 1), 24));
 
             if inner.width >= 48 {
                 self.draw_mini_monitor(ctx, inner.right().saturating_sub(18), cam_y);
@@ -301,6 +391,8 @@ impl Screen for LiveHudScreen {
                     .fg(ctx.design.color(ColorRole::Warn))
                     .add_modifier(Modifier::BOLD),
             );
+            self.hits
+                .push((Rect::new(inner.x, footer_y - 1, inner.width, 1), 30));
         }
         let _ = put_trunc(
             ctx.buf,
@@ -310,6 +402,21 @@ impl Screen for LiveHudScreen {
             inner.width,
             ctx.design.style(TextStyle::Dim),
         );
+    }
+
+    fn hit(&self, _area: Rect, x: u16, y: u16, _design: &Design) -> Option<usize> {
+        self.hits
+            .iter()
+            .rev()
+            .find(|(rect, _)| x >= rect.x && x < rect.right() && y >= rect.y && y < rect.bottom())
+            .map(|(_, id)| *id)
+    }
+
+    fn click(&mut self, row: Option<usize>) -> Outcome {
+        match row {
+            Some(id) => self.apply_action(id, self.reduced_motion),
+            None => Outcome::Continue,
+        }
     }
 
     fn key(&mut self, key: KeyEvent, design: &Design) -> Outcome {
@@ -323,84 +430,20 @@ impl Screen for LiveHudScreen {
         match key.code {
             KeyCode::Esc => Outcome::Done(hayato_ui::app::exit::ESCAPE),
             KeyCode::Char('q') if plain => Outcome::Done(hayato_ui::app::exit::ESCAPE),
-            KeyCode::Char(' ') if plain => {
+            KeyCode::Char(' ') | KeyCode::Enter if plain || key.code == KeyCode::Enter => {
                 super::trigger_stop();
                 Outcome::Done(hayato_ui::app::exit::OK)
             }
-            KeyCode::Enter => {
-                super::trigger_stop();
-                Outcome::Done(hayato_ui::app::exit::OK)
-            }
-            KeyCode::Char('1') if plain => {
-                super::set_audio_live(AudioMode::Off);
-                self.session.audio = AudioMode::Off;
-                self.status_note = "Audio muted (live)".to_string();
-                Outcome::Consumed
-            }
-            KeyCode::Char('2') if plain => {
-                super::set_audio_live(AudioMode::Mic);
-                self.session.audio = AudioMode::Mic;
-                self.status_note = "Audio switched to Mic (live)".to_string();
-                Outcome::Consumed
-            }
-            KeyCode::Char('3') if plain => {
-                super::set_audio_live(AudioMode::System);
-                self.session.audio = AudioMode::System;
-                self.status_note = "Audio switched to System line-out (live)".to_string();
-                Outcome::Consumed
-            }
-            KeyCode::Char('4') if plain => {
-                super::set_audio_live(AudioMode::Both);
-                self.session.audio = AudioMode::Both;
-                self.status_note = "Audio mixed: Mic + System (live)".to_string();
-                Outcome::Consumed
-            }
-            KeyCode::Char('v' | 'V') if plain => {
-                super::toggle_pip_visible(reduced);
-                self.refresh_telemetry();
-                self.status_note = if self.session.cam_visible {
-                    "Webcam PiP shown".to_string()
-                } else {
-                    "Webcam PiP hidden (stream kept warm)".to_string()
-                };
-                Outcome::Consumed
-            }
-            KeyCode::Char('s' | 'S') if plain => {
-                super::toggle_pip_sticky();
-                self.refresh_telemetry();
-                self.status_note = if self.session.cam_sticky {
-                    "Webcam pinned across all workspaces".to_string()
-                } else {
-                    "Webcam kept on current workspace".to_string()
-                };
-                Outcome::Consumed
-            }
-            KeyCode::Char('m' | 'M') if plain => {
-                super::toggle_pip_mirror();
-                self.refresh_telemetry();
-                self.status_note = "Toggled webcam mirror".to_string();
-                Outcome::Consumed
-            }
-            KeyCode::Char('c' | 'C') if plain => {
-                let next = self.session.cam_corner.cycle();
-                self.session.cam_corner = next;
-                super::move_pip_live(next, self.session.cam_size, reduced);
-                self.status_note = format!("Glided webcam to {}", next.short());
-                Outcome::Consumed
-            }
-            KeyCode::Char('z' | 'Z') if plain => {
-                let next = self.session.cam_size.cycle();
-                self.session.cam_size = next;
-                super::move_pip_live(self.session.cam_corner, next, reduced);
-                self.status_note = format!("Resized webcam to {}", next.as_str().to_uppercase());
-                Outcome::Consumed
-            }
-            KeyCode::Char('u' | 'U') if plain => {
-                sway_ipc::unfullscreen_active();
-                self.fullscreen_active = false;
-                self.status_note = "Exited fullscreen so PiP stays on top".to_string();
-                Outcome::Consumed
-            }
+            KeyCode::Char('1') if plain => self.apply_action(10, reduced),
+            KeyCode::Char('2') if plain => self.apply_action(11, reduced),
+            KeyCode::Char('3') if plain => self.apply_action(12, reduced),
+            KeyCode::Char('4') if plain => self.apply_action(13, reduced),
+            KeyCode::Char('v' | 'V') if plain => self.apply_action(20, reduced),
+            KeyCode::Char('s' | 'S') if plain => self.apply_action(21, reduced),
+            KeyCode::Char('m' | 'M') if plain => self.apply_action(22, reduced),
+            KeyCode::Char('z' | 'Z') if plain => self.apply_action(23, reduced),
+            KeyCode::Char('c' | 'C') if plain => self.apply_action(24, reduced),
+            KeyCode::Char('u' | 'U') if plain => self.apply_action(30, reduced),
             _ => Outcome::Continue,
         }
     }
@@ -433,5 +476,25 @@ mod tests {
         assert!(out.contains("Live recording"));
         assert!(out.contains("AUDIO MIX"));
         assert!(out.contains("WEBCAM PiP"));
+        assert!(
+            !screen.hits.is_empty(),
+            "HUD should record clickable hit regions"
+        );
+        // Audio pills 10..=13 are clickable.
+        let (mic_rect, mic_id) = screen
+            .hits
+            .iter()
+            .copied()
+            .find(|(_, id)| *id == 11)
+            .expect("Mic pill hit region");
+        assert_eq!(
+            screen.hit(
+                Rect::new(0, 0, 66, 20),
+                mic_rect.x,
+                mic_rect.y,
+                &Design::solarized()
+            ),
+            Some(mic_id)
+        );
     }
 }

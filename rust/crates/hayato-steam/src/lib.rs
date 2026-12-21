@@ -77,6 +77,7 @@ pub struct SteamScreen {
     qr_note: Option<String>,
     header: Header,
     keybar: Vec<KeyHint>,
+    hits: std::cell::RefCell<Vec<(Rect, usize)>>,
 }
 
 impl Default for SteamScreen {
@@ -115,6 +116,7 @@ impl SteamScreen {
             qr_note: None,
             header,
             keybar: Vec::new(),
+            hits: std::cell::RefCell::new(Vec::with_capacity(16)),
         };
         screen.refresh_chrome();
         screen
@@ -495,6 +497,7 @@ impl Screen for SteamScreen {
     }
 
     fn draw(&mut self, ctx: &mut BodyCtx) {
+        self.hits.borrow_mut().clear();
         self.header.status = Some(match &self.phase {
             Phase::Compose => {
                 if self.library.is_empty() {
@@ -707,6 +710,79 @@ impl Screen for SteamScreen {
         }
     }
 
+    fn hit(&self, _area: Rect, x: u16, y: u16, _design: &Design) -> Option<usize> {
+        self.hits
+            .borrow()
+            .iter()
+            .rev()
+            .find(|(rect, _)| x >= rect.x && x < rect.right() && y >= rect.y && y < rect.bottom())
+            .map(|(_, id)| *id)
+    }
+
+    fn click(&mut self, row: Option<usize>) -> Outcome {
+        let Some(id) = row else {
+            return Outcome::Continue;
+        };
+        match (self.phase.kind(), id) {
+            (PhaseKind::Compose, 100..=199) => {
+                if let Some(platform) = Platform::ALL.get(id - 100).copied() {
+                    self.platform = platform;
+                }
+                Outcome::Consumed
+            }
+            (PhaseKind::Compose, 200..) => {
+                let idx = id - 200;
+                if idx < self.library.len() {
+                    self.library_cursor = idx;
+                    self.input.set(self.library[idx].app_id.to_string());
+                }
+                Outcome::Consumed
+            }
+            (PhaseKind::Confirm, 300) => {
+                self.start_download();
+                Outcome::Consumed
+            }
+            (PhaseKind::Confirm, 301) => {
+                self.platform = self.platform.next();
+                if let Some(resolution) = &self.resolution {
+                    let app_id = resolution.app_id;
+                    self.start_resolve(app_id);
+                }
+                Outcome::Consumed
+            }
+            (PhaseKind::Resolving, 302) => {
+                self.back_to_compose(Some("Lookup cancelled"));
+                Outcome::Consumed
+            }
+            (PhaseKind::LoginQr, 302) => {
+                self.back_to_compose(Some("Sign-in cancelled"));
+                Outcome::Consumed
+            }
+            (PhaseKind::LoginQr, 303) => {
+                self.copy_qr_link();
+                Outcome::Consumed
+            }
+            (PhaseKind::Confirm | PhaseKind::Error, 302) => {
+                self.back_to_compose(None);
+                Outcome::Consumed
+            }
+            (PhaseKind::Downloading, 304) => {
+                if let Some(job) = &self.job {
+                    job.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                if let Some(progress) = &mut self.progress {
+                    progress.status = "Stopping the download…".to_string();
+                }
+                Outcome::Consumed
+            }
+            (PhaseKind::Error, 305) => {
+                self.start_qr();
+                Outcome::Consumed
+            }
+            _ => Outcome::Continue,
+        }
+    }
+
     fn keybar(&self) -> Option<&[KeyHint]> {
         Some(&self.keybar)
     }
@@ -780,14 +856,15 @@ impl SteamScreen {
                         format!("  ○ {}  ", platform.label())
                     };
                     let style = if selected { accent } else { dim };
-                    x = put(
-                        ctx.buf,
-                        x,
-                        y,
-                        &label,
-                        inner.right().saturating_sub(x),
-                        style,
-                    );
+                    let start_x = x;
+                    let max_w = inner.right().saturating_sub(x);
+                    x = put(ctx.buf, x, y, &label, max_w, style);
+                    let w = x.saturating_sub(start_x);
+                    if w > 0 {
+                        self.hits
+                            .borrow_mut()
+                            .push((Rect::new(start_x, y, w, 1), 100 + index));
+                    }
                 }
                 y += 1;
             }
@@ -877,6 +954,7 @@ impl SteamScreen {
                     if y >= bottom {
                         break;
                     }
+                    let row_y = y;
                     let selected = index == self.library_cursor;
                     let marker = if selected { "▸ " } else { "  " };
                     let status = entry.status_label();
@@ -905,6 +983,10 @@ impl SteamScreen {
                         put_trunc(ctx.buf, inner.x, y, &meta, inner.width, dim);
                         y += 1;
                     }
+                    let row_h = y.saturating_sub(row_y).max(1);
+                    self.hits
+                        .borrow_mut()
+                        .push((Rect::new(inner.x, row_y, inner.width, row_h), 200 + index));
                 }
             }
             put_trunc(
@@ -955,6 +1037,10 @@ impl SteamScreen {
                 inner.width,
                 dim,
             );
+            self.hits.borrow_mut().push((
+                Rect::new(inner.x, inner.bottom().saturating_sub(1), inner.width, 1),
+                302,
+            ));
         }
     }
 
@@ -1061,6 +1147,19 @@ impl SteamScreen {
             inner.width,
             dim,
         );
+        let third = inner.width / 3;
+        let mut hits = self.hits.borrow_mut();
+        hits.push((Rect::new(inner.x, bottom, third, 1), 300));
+        hits.push((Rect::new(inner.x + third, bottom, third, 1), 301));
+        hits.push((
+            Rect::new(
+                inner.x + third * 2,
+                bottom,
+                inner.width.saturating_sub(third * 2),
+                1,
+            ),
+            302,
+        ));
     }
 
     fn draw_login_qr(&self, ctx: &mut BodyCtx, url: Option<&str>) {
@@ -1150,6 +1249,19 @@ impl SteamScreen {
             ctx.area.width,
             dim,
         );
+        let foot_y = ctx.area.bottom().saturating_sub(1);
+        let half = ctx.area.width / 2;
+        let mut hits = self.hits.borrow_mut();
+        hits.push((Rect::new(ctx.area.x, foot_y, half, 1), 303));
+        hits.push((
+            Rect::new(
+                ctx.area.x + half,
+                foot_y,
+                ctx.area.width.saturating_sub(half),
+                1,
+            ),
+            302,
+        ));
     }
 
     fn draw_downloading(&self, ctx: &mut BodyCtx) {
@@ -1275,6 +1387,9 @@ impl SteamScreen {
             inner.width,
             dim,
         );
+        self.hits
+            .borrow_mut()
+            .push((Rect::new(inner.x, bottom, inner.width, 1), 304));
     }
 
     fn draw_error(&self, ctx: &mut BodyCtx, message: &str) {
@@ -1307,6 +1422,19 @@ impl SteamScreen {
             inner.width,
             dim,
         );
+        let third = inner.width / 3;
+        let mut hits = self.hits.borrow_mut();
+        hits.push((Rect::new(inner.x, bottom, third, 1), 302));
+        hits.push((Rect::new(inner.x + third, bottom, third, 1), 305));
+        hits.push((
+            Rect::new(
+                inner.x + third * 2,
+                bottom,
+                inner.width.saturating_sub(third * 2),
+                1,
+            ),
+            302,
+        ));
     }
 }
 
@@ -1382,5 +1510,31 @@ mod tests {
         let joined = lines.join(" ");
         assert!(joined.contains("Spacewar"));
         assert!(joined.contains("/home/u/Downloads/steam/480"));
+    }
+
+    #[test]
+    fn clicking_platform_pill_switches_platform() {
+        let design = Design::solarized();
+        let mut screen = SteamScreen::new();
+        let area = Rect::new(0, 0, 120, 32);
+        let mut buf = ratatui::buffer::Buffer::empty(area);
+        let mut ctx = BodyCtx {
+            area,
+            buf: &mut buf,
+            design: &design,
+        };
+        screen.draw(&mut ctx);
+        let win_rect = screen
+            .hits
+            .borrow()
+            .iter()
+            .copied()
+            .find(|(_, id)| *id == 101)
+            .map(|(r, _)| r)
+            .expect("Windows platform pill hit region");
+        let id = screen.hit(area, win_rect.x, win_rect.y, &design);
+        assert_eq!(id, Some(101));
+        assert_eq!(screen.click(id), Outcome::Consumed);
+        assert_eq!(screen.platform, Platform::Windows);
     }
 }

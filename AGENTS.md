@@ -818,6 +818,11 @@ Add a probe when a new state is introduced.
   on, `bindswitch --locked lid:on/off` (`etc/sway/config.d/29-lid.conf`) locks and powers off the
   display on close without suspending and powers it back on when reopened; with keep-awake off, no
   inhibitor is held and `logind` suspends normally.
+- **Universal mouse parity**: `hayato-ui`'s `App::dispatch` handles left-click to dismiss the `?`
+  help overlay and routes `ScrollUp`/`ScrollDown` through `Screen::event` first and then
+  `Screen::scroll` (defaulting to `Up`/`Down`, overridden where needed such as `StreamingScreen`'s
+  `PlayingFocus::Controls`). Every production `Screen` (including `TaskView`, `LiveHudScreen`, and
+  `SteamScreen`) implements `hit`/`click`.
 - Notification and clipboard settings are user config files read by their helpers.
   `hayato-notify` reads its file once at startup; saving a notification setting restarts
   the daemon and clears visible cards (`CardTheme::from_theme` derives recessed `header_bg`,
