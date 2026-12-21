@@ -246,7 +246,11 @@ if have hayato; then
 	if [ -n "$DESKTOP_REPO" ] && [ -d "$DESKTOP_REPO/rust/crates/hayato-cli/src/system" ]; then
 		_s020_strip_missing=""
 		for _m in net bluetooth clean colour audio kill remind notify clip about; do
-			grep -q 'ActionStrip' "$DESKTOP_REPO/rust/crates/hayato-cli/src/system/$_m.rs" 2>/dev/null ||
+			_m_path="$DESKTOP_REPO/rust/crates/hayato-cli/src/system/$_m.rs"
+			if [ "$_m" = "clean" ] && [ -f "$DESKTOP_REPO/rust/crates/hayato-software/src/clean.rs" ]; then
+				_m_path="$DESKTOP_REPO/rust/crates/hayato-software/src/clean.rs"
+			fi
+			grep -q 'ActionStrip' "$_m_path" 2>/dev/null ||
 				_s020_strip_missing="$_s020_strip_missing $_m"
 		done
 		if [ -z "$_s020_strip_missing" ]; then
