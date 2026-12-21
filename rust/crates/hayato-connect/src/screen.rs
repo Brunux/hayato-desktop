@@ -159,6 +159,7 @@ pub struct ConnectScreen {
     telemetry: ConnectTelemetry,
     activity: VecDeque<String>,
     alerts_log: VecDeque<String>,
+    pending_auth: VecDeque<(String, Confirm)>,
     list: ListState,
     actions: Vec<Option<RowAction>>,
     status_line: String,
@@ -228,6 +229,7 @@ impl ConnectScreen {
             telemetry,
             activity: VecDeque::with_capacity(MAX_ACTIVITY),
             alerts_log: VecDeque::with_capacity(8),
+            pending_auth: VecDeque::new(),
             list: ListState::new(),
             actions: Vec::new(),
             status_line: "Ready · scan QR on phone or Ctrl+S to send".to_string(),
@@ -303,6 +305,7 @@ impl ConnectScreen {
                 "Synced clipboard (24 B)".to_string(),
             ]),
             alerts_log: VecDeque::from(["[Signal] Alice: Hey — check the PDF".to_string()]),
+            pending_auth: VecDeque::new(),
             list: ListState::new(),
             actions: Vec::new(),
             status_line: "Ready · 1 trusted device".to_string(),
@@ -329,6 +332,18 @@ impl ConnectScreen {
         screen.rebuild_rows();
         screen.sync_chrome();
         screen
+    }
+
+    fn finish_auth_prompt(&mut self) {
+        if let Some((next_id, next_confirm)) = self.pending_auth.pop_front() {
+            self.phase = ConnectPhase::AuthorizePeer {
+                req_id: next_id,
+                confirm: next_confirm,
+            };
+            self.sync_chrome();
+        } else {
+            self.set_section(ConnectSection::Overview);
+        }
     }
 
     /// Whether an active transfer or pairing approval is currently in flight.
@@ -512,8 +527,17 @@ impl ConnectScreen {
                             "{device_label} ({remote_ip})\nGrants LAN access while Connect is open."
                         ))
                         .with_options(&["Deny", "Trust & Pair"]);
-                    self.phase = ConnectPhase::AuthorizePeer { req_id, confirm };
-                    self.sync_chrome();
+                    if matches!(self.phase, ConnectPhase::AuthorizePeer { .. }) {
+                        // Queue concurrent requests instead of overwriting the active prompt.
+                        self.pending_auth.push_back((req_id, confirm));
+                        self.status_line = format!(
+                            "Queued pairing request ({} waiting)",
+                            self.pending_auth.len()
+                        );
+                    } else {
+                        self.phase = ConnectPhase::AuthorizePeer { req_id, confirm };
+                        self.sync_chrome();
+                    }
                 }
                 ConnectEvent::PeerConnected(p) => {
                     let msg = format!("Connected: {} ({})", p.name, p.remote_ip);
@@ -1744,7 +1768,7 @@ impl Screen for ConnectScreen {
                         srv.respond_auth(req_id, true);
                     }
                     self.status_line = "Authorized pairing request".to_string();
-                    self.set_section(ConnectSection::Overview);
+                    self.finish_auth_prompt();
                 }
                 ConfirmAction::Chosen(_) | ConfirmAction::Cancelled => {
                     if let ConnectPhase::AuthorizePeer { req_id, .. } = &self.phase
@@ -1753,7 +1777,7 @@ impl Screen for ConnectScreen {
                         srv.respond_auth(req_id, false);
                     }
                     self.status_line = "Denied pairing request".to_string();
-                    self.set_section(ConnectSection::Overview);
+                    self.finish_auth_prompt();
                 }
                 ConfirmAction::None => {}
             }
@@ -2035,7 +2059,7 @@ impl Screen for ConnectScreen {
                         srv.respond_auth(req_id, true);
                     }
                     self.status_line = "Authorized pairing request".to_string();
-                    self.set_section(ConnectSection::Overview);
+                    self.finish_auth_prompt();
                 }
                 ConfirmAction::Chosen(_) | ConfirmAction::Cancelled => {
                     if let ConnectPhase::AuthorizePeer { req_id, .. } = &self.phase
@@ -2044,7 +2068,7 @@ impl Screen for ConnectScreen {
                         srv.respond_auth(req_id, false);
                     }
                     self.status_line = "Denied pairing request".to_string();
-                    self.set_section(ConnectSection::Overview);
+                    self.finish_auth_prompt();
                 }
                 ConfirmAction::None => {}
             }
@@ -2321,5 +2345,25 @@ mod tests {
             view.contains('\u{2580}') || view.contains('\u{2588}'),
             "Expected QR half/full blocks in right deck:\n{view}"
         );
+    }
+
+    #[test]
+    fn concurrent_auth_requests_queue_instead_of_overwriting() {
+        let mut screen = ConnectScreen::for_test();
+        screen.phase = ConnectPhase::AuthorizePeer {
+            req_id: "first".into(),
+            confirm: Confirm::new("Authorize?", "111-222").with_options(&["Deny", "Trust & Pair"]),
+        };
+        screen.pending_auth.push_back((
+            "second".into(),
+            Confirm::new("Authorize?", "333-444").with_options(&["Deny", "Trust & Pair"]),
+        ));
+        screen.finish_auth_prompt();
+        assert!(matches!(
+            &screen.phase,
+            ConnectPhase::AuthorizePeer { req_id, .. } if req_id == "second"
+        ));
+        screen.finish_auth_prompt();
+        assert!(matches!(screen.phase, ConnectPhase::Workspace { .. }));
     }
 }

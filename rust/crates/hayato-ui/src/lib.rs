@@ -59,7 +59,7 @@ pub use widgets::{
     ListState, LogPane, QrCode, Row, Tier, centered, draw_badge, draw_card, draw_card_with,
     draw_empty, draw_failure, draw_filter_bar, draw_gauge, draw_gauge_with, draw_header,
     draw_keybar, draw_progress, draw_qr, draw_qr_fit, draw_scrollbar, draw_signal_bars,
-    fallback_qr, list_layout, put_wrap, signal_bars, split_panes, wrap_lines,
+    fallback_qr, list_layout, put_wrap, signal_bars, split_panes, wrap_lines, wrap_words,
 };
 
 /// A buffer as text, one line per row, for tests that want to read the screen

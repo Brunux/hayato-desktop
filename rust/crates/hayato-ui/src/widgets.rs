@@ -146,6 +146,70 @@ pub fn wrap_lines(text: &str, max_width: usize, max_lines: usize) -> Vec<String>
     lines
 }
 
+/// Word-wrap `text` into display-width-bounded lines (CJK/wide-char safe via
+/// `unicode-width`), preserving explicit line breaks and hard-breaking only
+/// single words wider than `max_width`.
+pub fn wrap_words(text: &str, max_width: usize) -> Vec<String> {
+    let w = max_width.max(1);
+    let mut out = Vec::new();
+    for raw_line in text.lines() {
+        if raw_line.is_empty() {
+            out.push(String::new());
+            continue;
+        }
+        let mut current = String::new();
+        let mut cur_w = 0usize;
+        for word in raw_line.split_whitespace() {
+            let word_w: usize = word
+                .chars()
+                .map(|c| UnicodeWidthChar::width(c).unwrap_or(0))
+                .sum();
+            let push_long = |out: &mut Vec<String>, word: &str| -> (String, usize) {
+                let mut chunk = String::new();
+                let mut cw_sum = 0usize;
+                for ch in word.chars() {
+                    let cw = UnicodeWidthChar::width(ch).unwrap_or(0);
+                    if cw_sum + cw > w && !chunk.is_empty() {
+                        out.push(std::mem::take(&mut chunk));
+                        cw_sum = 0;
+                    }
+                    chunk.push(ch);
+                    cw_sum += cw;
+                }
+                (chunk, cw_sum)
+            };
+            if cur_w == 0 {
+                if word_w <= w {
+                    current.push_str(word);
+                    cur_w = word_w;
+                } else {
+                    let (chunk, cw) = push_long(&mut out, word);
+                    current = chunk;
+                    cur_w = cw;
+                }
+            } else if cur_w + 1 + word_w <= w {
+                current.push(' ');
+                current.push_str(word);
+                cur_w += 1 + word_w;
+            } else {
+                out.push(std::mem::take(&mut current));
+                if word_w <= w {
+                    current.push_str(word);
+                    cur_w = word_w;
+                } else {
+                    let (chunk, cw) = push_long(&mut out, word);
+                    current = chunk;
+                    cur_w = cw;
+                }
+            }
+        }
+        if !current.is_empty() {
+            out.push(current);
+        }
+    }
+    out
+}
+
 /// Write `text` wrapped across consecutive rows up to `bottom` (display-width
 /// safe via `unicode-width`). Returns the next available `y`.
 pub fn put_wrap(
@@ -4341,5 +4405,13 @@ mod tests {
             line.contains('\u{2026}'),
             "overflowing keybar should show ellipsis: {line:?}"
         );
+    }
+
+    #[test]
+    fn wrap_words_handles_blank_lines_long_tokens_and_wide_chars() {
+        assert_eq!(wrap_words("a\n\nb", 10), vec!["a", "", "b"]);
+        assert_eq!(wrap_words("abcdefghij", 4), vec!["abcd", "efgh", "ij"]);
+        // Fullwidth characters are 2 display columns wide each.
+        assert_eq!(wrap_words("\u{ff21}\u{ff22}\u{ff23}\u{ff24}", 4), vec!["\u{ff21}\u{ff22}", "\u{ff23}\u{ff24}"]);
     }
 }

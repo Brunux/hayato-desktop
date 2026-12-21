@@ -3593,62 +3593,10 @@ pub fn print_search(query: &str) {
 /// Word-wrap `text` into lines fitting within `max_width` display columns,
 /// hard-breaking only single tokens longer than `max_width`.
 fn wrap_text(text: &str, max_width: u16) -> Vec<String> {
-    let width = max_width as usize;
-    if width == 0 || text.is_empty() {
+    if max_width == 0 || text.is_empty() {
         return Vec::new();
     }
-    let mut lines = Vec::new();
-    let mut current = String::new();
-    let mut cur_w = 0usize;
-    for word in text.split_whitespace() {
-        let word_w = word.chars().count();
-        if cur_w == 0 {
-            if word_w <= width {
-                current.push_str(word);
-                cur_w = word_w;
-            } else {
-                let mut chunk = String::new();
-                let mut chunk_w = 0usize;
-                for ch in word.chars() {
-                    if chunk_w == width {
-                        lines.push(std::mem::take(&mut chunk));
-                        chunk_w = 0;
-                    }
-                    chunk.push(ch);
-                    chunk_w += 1;
-                }
-                current = chunk;
-                cur_w = chunk_w;
-            }
-        } else if cur_w + 1 + word_w <= width {
-            current.push(' ');
-            current.push_str(word);
-            cur_w += 1 + word_w;
-        } else {
-            lines.push(std::mem::take(&mut current));
-            if word_w <= width {
-                current.push_str(word);
-                cur_w = word_w;
-            } else {
-                let mut chunk = String::new();
-                let mut chunk_w = 0usize;
-                for ch in word.chars() {
-                    if chunk_w == width {
-                        lines.push(std::mem::take(&mut chunk));
-                        chunk_w = 0;
-                    }
-                    chunk.push(ch);
-                    chunk_w += 1;
-                }
-                current = chunk;
-                cur_w = chunk_w;
-            }
-        }
-    }
-    if !current.is_empty() {
-        lines.push(current);
-    }
-    lines
+    hayato_ui::wrap_words(text, max_width as usize)
 }
 
 /// Draw `text` word-wrapped within `width`, stopping before `max_y` (exclusive).

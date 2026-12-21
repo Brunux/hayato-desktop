@@ -3343,33 +3343,12 @@ fn draw_rail_row(
 }
 
 fn wrap_text(text: &str, max_w: usize) -> Vec<String> {
-    let w = max_w.max(12);
-    let mut out = Vec::new();
-    for raw_line in text.lines() {
-        if raw_line.is_empty() {
-            out.push(String::new());
-            continue;
-        }
-        let mut current = String::new();
-        for word in raw_line.split_whitespace() {
-            if current.is_empty() {
-                current.push_str(word);
-            } else if current.chars().count() + 1 + word.chars().count() <= w {
-                current.push(' ');
-                current.push_str(word);
-            } else {
-                out.push(std::mem::take(&mut current));
-                current.push_str(word);
-            }
-        }
-        if !current.is_empty() {
-            out.push(current);
-        }
-    }
+    let out = hayato_ui::wrap_words(text, max_w.max(12));
     if out.is_empty() {
-        out.push(String::new());
+        vec![String::new()]
+    } else {
+        out
     }
-    out
 }
 
 #[cfg(test)]

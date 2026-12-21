@@ -121,7 +121,7 @@ if [ -d "$_DESKTOP_CHECKS_DIR/checks" ]; then
 elif [ -d "$_DESKTOP_CHECKS_DIR/desktop.d" ]; then
 	_DESKTOP_CHECKS_DIR="$_DESKTOP_CHECKS_DIR/desktop.d"
 fi
-_ALL_DESKTOP_CHECKS="session framework games theme mcp brand fonts display-audio admin audio"
+_ALL_DESKTOP_CHECKS="session-core session-bar session-tools session-capture session-apps framework games theme mcp brand fonts display-audio admin audio"
 _RUN_DESKTOP_CHECKS="${ONLY_CHECKS:-$_ALL_DESKTOP_CHECKS}"
 for _chk_name in $_RUN_DESKTOP_CHECKS; do
 	_chk_file="$_DESKTOP_CHECKS_DIR/${_chk_name}.sh"
