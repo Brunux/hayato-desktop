@@ -1,115 +1,144 @@
-# rust/
+# `desktop/rust/` — Hayato Rust Workspace
 
-The Rust side of Hayato: the workspace that `docs/plan-ui.md` grows into the session UI
-framework (`hayato-ui`, `hayato-theme`, `hayato` multi-call binary, `hayato mcp`).
+Cargo workspace (`resolver = "2"`) housing all **17 crates** behind the Hayato OS `0.8.0` desktop session, standalone apps, domain libraries, MCP server, and rendering spike.
 
-It holds the workspace's 17 crates (`hayato-cli`, `hayato-ui`, `hayato-theme`,
-`hayato-mcp`, `hayato-notify`, `hayato-filer`, `hayato-games-core`,
-`hayato-games`, `hayato-music-core`, `hayato-cassette`, `hayato-streaming`,
-`hayato-steam`, `hayato-share`, `hayato-connect`, `hayato-software`,
-`hayato-agent`, and `spike-sixel`).
-The framework is built by `scripts/build-hayato.sh` and installed by
-`scripts/install-hayato.sh`; `hayato` reports the repository's `VERSION`
-(compiled in), which is what `check-system.sh` compares with the image record.
+`scripts/build-hayato.sh` builds the workspace in release mode, checks each versioned binary against `VERSION`, installs the 7 shipped binaries into `/usr/bin/`, creates the `hayato-music` symlink and `hayato --symlinks` multi-call links, and packs the `hayato_*.deb` package.
 
-## `crates/hayato-cli` - the binary
+## Workspace Crates (17)
 
-`hayato`, the session's multi-call binary (`specs/001-core.md`): the command
-table, the `argv[0]`/words dispatch, the host (`foot` window or this terminal),
-the terminal restore and the two states spec 001 draws. `cargo test -p
-hayato-cli` runs the unit tests and `tests/cli.rs`, which drives the real binary
-in a pty.
+| Crate | Kind | Role |
+|---|---|---|
+| `hayato-agent` | lib | Local-model Agent Console: managed `127.0.0.1` `llama-server`, SSE streaming, hardened tool execution, and MCP host bridge |
+| `hayato-cassette` | bin | Terminal-native local and Spotify cyberdeck music player (`hayato-cassette`, symlinked as `hayato-music`) |
+| `hayato-cli` | bin | Multi-call `hayato` session binary (menu, hubs, settings, capture, share, agents, greeter, installer, gamepad, MCP host) |
+| `hayato-connect` | lib | Zero-daemon encrypted phone-to-computer workspace (TLS/WSS + KDE Connect v7/v8) |
+| `hayato-filer` | bin | Minimalistic native Rust GTK4 file browser (`hayato-filer`) |
+| `hayato-games` | bin | GTK4 + WebKitGTK host for Hayato HTML games (`hayato-games`) |
+| `hayato-games-core` | lib | Shared game scan, model, paths, platform, and launch rules for the TUI library and GTK host |
+| `hayato-mcp` | lib | Model Context Protocol (MCP) server, tool manifest, and schema validator |
+| `hayato-music-core` | lib | Audio engine, DSP spectrum/beat analyzer, library indexer, lyrics, MPRIS2, setup, and Spotify backend |
+| `hayato-notify` | bin | Wayland layer-shell `org.freedesktop.Notifications` daemon (`hayato-notify`) |
+| `hayato-share` | lib | Shared LAN HTTP share server, LocalSend v2 discovery/push, and `SharePayload` types |
+| `hayato-software` | lib | Software Hub catalog, APT manager, fail-closed `pkg_guard` safety gate, and disk cleanup |
+| `hayato-steam` | bin | Standalone Steam downloader: PICS depot lookup, QR sign-in, and CDN downloads (`hayato-steam`) |
+| `hayato-streaming` | bin + lib | DLNA/UPnP TV casting Studio: SSDP discovery, SOAP controls, byte-range LAN HTTP server, and `ffmpeg` fallback (`hayato-streaming`) |
+| `hayato-theme` | lib | 17 built-in palettes, 15 templated desktop surfaces, contrast checks, wallpaper management, atomic writes, and XDG paths |
+| `hayato-ui` | lib | Shared Ratatui shell, design tokens, widgets, Nerd Font glyph table, privilege gate, terminal restore, and launcher helpers |
+| `spike-sixel` | bin | Validation spike proving `foot` + `ratatui-image` sixel rendering (not shipped) |
 
-## `crates/hayato-ui` - the widgets
+## Shipped Binaries
 
-The frame's building blocks; spec 001 ships the empty state and the error card,
-spec 002 (`specs/002-design-system.md`) grows the design system here.
+`scripts/build-hayato.sh` defines the single source of truth for packaged executables:
 
-## `crates/hayato-theme` - the palette
+| Binary | Package check | Notes |
+|---|---|---|
+| `hayato` | `--version` matches `VERSION` | Multi-call binary; `hayato --symlinks` populates `~/.config/bin/` / `/usr/bin/` aliases |
+| `hayato-notify` | executable presence | Resident Wayland layer-shell notification daemon started by `20-notifications.conf` |
+| `hayato-games` | `--version` matches `VERSION` | Ships alongside `crates/hayato-games/data/` in `/usr/share/hayato/games/` |
+| `hayato-cassette` | `--version` matches `VERSION` | Also symlinked at `/usr/bin/hayato-music` |
+| `hayato-filer` | `--version` matches `VERSION` | Native GTK4 file manager bound to `Alt+Shift+F` |
+| `hayato-streaming` | `--version` matches `VERSION` | DLNA/UPnP casting Studio CLI & TUI |
+| `hayato-steam` | `--version` matches `VERSION` | Standalone Steam downloader extracted from `hayato-cli` |
 
-The colour roles a surface asks for (`Palette`, `Rgb`), Tokyo Night today.
-Spec 004 turns it into the engine that owns `theme.toml` and the generated
-palette files.
+## Core Framework Crates
 
-## `crates/hayato-streaming` - DLNA/UPnP TV casting
+### `hayato-cli` — multi-call session binary
 
-`hayato streaming` / `hayato-streaming` (spec 028): the Studio screen, SSDP
-discovery of MediaRenderers, AVTransport/RenderingControl SOAP controls, an
-ephemeral token-gated LAN HTTP server with byte ranges, and an `ffmpeg`
-remux/transcode fallback with `-progress` parsing. The TV is the transport
-authority and the single teardown path stops the TV, closes the listener and
-reaps `ffmpeg` (no daemon).
+Owns `argv[0]` / subcommand dispatch (`command`, `host`, `paths`, `term`, `version`), root menu and hub views (`menu`, `files`, `system`, `installer`, `greeter`, `gamepad`, `padmap`, `ask`, `notify`, `task_cmd`, `theme`, `tools`), and the `hayato mcp` host adapter (`mcp.rs`). Extracting domain logic into library and binary crates keeps `hayato-cli` free of heavy dependencies such as `tungstenite`, `steamroom`, `steamroom-client`, `tokio`, and `prost-build`.
 
-## `crates/hayato-steam` - Steam game downloads
+### `hayato-ui` — design system, shell & helpers
 
-Standalone `hayato-steam` binary extracted from `hayato-cli` (removes
-`steamroom`, `steamroom-client`, `tokio`, and `prost-build` from `hayato-cli`).
+Provides the shared window shell and primitives so surfaces never touch `ratatui::Frame` directly (enforced by `scripts/checks/framework.sh`):
 
-## `crates/hayato-share` - LAN share server & LocalSend v2
+- **Shell & tokens**: `app` (`App`, `BodyCtx`, `Screen`, `EmptyScreen`, `FailureScreen`, `Outcome`), `design` (`Border`, `ColorRole`, `Density`, `Design`, `Space`, `TextStyle`), `card`, `glyphs`, `pictures` (optional `ratatui-image` feature).
+- **Widgets**: `widgets` (`ListState`, `Row`, `Header`, `KeyHint`, `Input`, `Confirm`, `ActionStrip`, `LogPane`, `QrCode`, `split_panes`, `wrap_lines`, `wrap_words`, signal bars, gauges, scrollbars, and progress).
+- **Terminal & process helpers**:
+  - `hayato_ui::term` — terminal session lifecycle (`active`, `Session::enter`, `restore`)
+  - `hayato_ui::launch` — executable lookup and process helpers (`is_executable_file`, `sibling_or_path`, `exec_tool`, `have_cmd`, `out`, `checked`, `missing`, `spawn_detached_argv`, `should_spawn_foot`, `spawn_foot`)
+  - `hayato_ui::privileged` — unified privilege gate wrappers (`probe`, `classify`, `verify`, `verify_in`, `run_cached`, `ensure`, `gated`, `run`, `start_task`, `refused_task`) paired with `privilege` (`PrivGate`, `PrivRequest`, `Secret`, `Verdict`)
+  - `reap`, `recording`, `runtime`, `task` (`Task`, `TaskView`, `Step`).
 
-Shared library crate owning `SharePayload`, LocalSend v2 discovery/push with
-HTTPS certificate-fingerprint pinning (`--pinnedpubkey`), and the token-gated
-LAN HTTP server helpers reused by `hayato-connect` and `hayato-cli`.
+### `hayato-theme` — 17-theme engine
 
-## `crates/hayato-connect` - encrypted phone-to-computer workspace
+Owns the 17 compiled-in palettes (`builtin`: `tokyo-night` default, `solarized`, `catppuccin`, `rose-pine`, `nord`, `gruvbox`, `everforest`, `kanagawa`, `dracula`, `one-dark`, `hackerman`, `lumon`, `matte-black`, `obsidian`, `omacon`, `catppuccin-latte`, `flexoki-light`) and renders **15 templated surfaces** (`SURFACES` in `store.rs`): `foot`, `waybar`, `mako`, `starship`, `btop`, `lazygit`, `nvim`, `fzf`, `swaylock`, `sway` (`~/.config/sway/config.d/35-theme.conf`), `greeter`, `gtk3`, `gtk4`, `games`, and `filer`.
 
-Library crate owning the zero-daemon TLS/WSS + KDE Connect v7/v8 workspace
-(`TrustStore`, `ConnectServer`, `KdeService`, folder sync, alerts, camera,
-media, and `ConnectScreen`). Depends on `hayato-share`, `hayato-ui`, and
-`hayato-theme` (keeps `tungstenite` out of `hayato-cli`).
+Key shared utilities:
 
-## `crates/hayato-software` - Software Hub, `pkg_guard`, and cleanup
+- `hayato_theme::store::write_atomic_mode` — atomic file write enforcing explicit Unix permissions on both creation and overwrite (plus `write_atomic_bytes_mode`).
+- `hayato_theme::xdg::Paths` — XDG directory resolution (`resolve`, `from_process`, `ensure`).
+- `contrast`, `render`, `theme` (`Theme`, `Roles`, `Motion`, `Hex`), and `wallpaper` (generation, thumbnails, lookup).
 
-Library crate owning `software/{apt,catalog,meta_cache,mod}.rs`, `pkg.rs`,
-`pkg_guard.rs` (fail-closed simulation, `Purg` + `:arch` protection, `--`
-separators), and `clean.rs`.
+### `hayato-mcp` — desktop MCP server
 
-## `crates/hayato-agent` - local-model Agent Console
+Protocol framing (`server`), tool registry (`manifest`), and input validator (`schema`) used by `hayato mcp` and bridged into the local Agent Console via `hayato-agent`.
 
-Library crate owning managed `127.0.0.1` `llama-server`, SSE streaming, SSRF- and
-symlink-hardened tool execution, and `AgentConsoleScreen`, bridged to
-`hayato-cli`'s `hayato-mcp::Server<Desk>` and desktop helpers via `AgentHost`.
+## Extracted Domain Crates
 
-## `crates/spike-sixel`
+### `hayato-streaming` — DLNA/UPnP TV casting
 
-The only technical risk of the UI plan, validated first: foot renders sixels natively, and
-`ratatui-image` can draw the theme's PNGs and document pictures through them. The spike draws
-the 48 px Hayato mark and a screenshot in one full-screen frame, prints the protocol the
-terminal answered, and leaves its measurements behind.
+Standalone binary and library (`cast`, `cli`, `http`, `media`, `pick`, `screen`, `server`, `session`, `ssdp`, `store`, `sub_ui`, `subtitles`, `upnp`, `xml`). Discovers MediaRenderers over SSDP, drives AVTransport/RenderingControl via SOAP, serves media through an ephemeral token-gated LAN HTTP server with byte ranges, and falls back to `ffmpeg` remux/transcode with `-progress` parsing. Teardown stops the TV, closes the listener, and reaps `ffmpeg` with no resident daemon.
+
+### `hayato-steam` — Steam game downloads
+
+Standalone binary (`parse`, `store`, `worker`) extracted from `hayato-cli` for PICS depot lookup, QR sign-in, and CDN downloads. Keeps `steamroom`, `steamroom-client`, `tokio`, and `prost-build` out of `hayato-cli`.
+
+### `hayato-share` — LAN share server & LocalSend v2
+
+Shared library owning `payload` (`SharePayload`), `localsend` (LocalSend v2 discovery/push with HTTPS certificate-fingerprint pinning), and `server` (token-gated LAN HTTP server helpers reused by `hayato-connect` and `hayato-cli`).
+
+### `hayato-connect` — encrypted phone-to-computer workspace
+
+Library crate owning the zero-daemon TLS/WSS and KDE Connect v7/v8 workspace (`alerts`, `camera`, `crypto`, `kdeconnect`, `media`, `screen`, `server`, `sync`, `trust`). Depends on `hayato-share`, `hayato-ui`, and `hayato-theme`, keeping `tungstenite` out of `hayato-cli`.
+
+### `hayato-software` — Software Hub, `pkg_guard` & cleanup
+
+Library crate owning `software` (`apt`, `catalog`, `meta_cache`), `pkg`, `pkg_guard` (fail-closed simulation, `Purg` and `:arch` protection, `--` argument separators), and `clean` (disk cleanup).
+
+### `hayato-agent` — local-model Agent Console
+
+Library crate owning `engine` (managed `127.0.0.1` `llama-server` + SSE streaming), `tools` / `extra_tools` (SSRF- and symlink-hardened tool execution), and `console` (`AgentConsoleScreen`), bridged to `hayato-cli`'s `hayato-mcp::Server` and desktop helpers.
+
+## Media, Files, Notifications & Games Crates
+
+- **`hayato-music-core`** — Playback `engine`, `dsp` spectrum/beat analyzer, `library` indexer, `lyrics`, `mpris`, `providers`, `connect`, modular `setup` flows, and `spotify` backend.
+- **`hayato-cassette`** — Terminal-native music player UI (`screen`, `art`, `sway_ipc`, `wizard`).
+- **`hayato-filer`** — Lightweight GTK4 file manager (`fs`, `ui`, `prefs`, `state`, `theme`, `tools`).
+- **`hayato-notify`** — Wayland layer-shell notification daemon (`dbus`, `wayland`, `render`, `font`, `config`, `control`, `history`, `model`).
+- **`hayato-games-core`** — Shared `library` scanner, `launch` rules, `paths`, and `platform` definitions.
+- **`hayato-games`** — GTK4 + WebKitGTK HTML game runner (`app`, `scheme`, `serve`, `host.js`).
+
+## `spike-sixel` — Validation Tool
+
+Not shipped in the `.deb`. Validates that `foot` renders sixel images through `ratatui-image` (`default-features = false`, `features = ["crossterm"]` to avoid pulling `libchafa-dev`). Similarly, `hayato-cli` enables only `image`'s `png` feature to keep compile time and binary size minimal.
 
 ```sh
-cargo build --release
-# in a real foot on the device:
+cargo build --profile quick --bin spike-sixel --manifest-path Cargo.toml
 foot --app-id=spike-sixel --window-size-pixels=1100x650 \
-  -e rust/target/release/spike-sixel \
-     uis/sway/files/usr/share/icons/Hayato/48x48/apps/hayato.png \
-     docs/screenshots/hayato-r1-sway.png
+  -e target/quick/spike-sixel \
+     ../uis/sway/files/usr/share/icons/Hayato/48x48/apps/hayato.png \
+     ../uis/sway/files/home/Pictures/Wallpapers/hayato.png
 ```
 
-It writes `/tmp/opencode/spike-drawn` when a frame is on screen (protocol, cell size,
-terminal size, draw time), appends every event to `/tmp/opencode/spike-events`, and exits on
-a key or after 30 s.
+## Build Profiles & Verification
 
-What it established (device: Hayato, foot 1.28, release build, 150x45 cells):
+`Cargo.toml` defines two optimized profiles:
 
-- `Picker::from_query_stdio()` gets `ProtocolType::Sixel` and a 9x20 cell.
-- A 1366x912 picture fills the pane at full size; the first frame costs **169 ms**
-  (resize + quantize + sixel encode), every later repaint of the same frame **1-2 ms**
-  (the encoded protocol is an unchanged cell, so ratatui's diff sends nothing).
-- The fixed `Image` widget **draws nothing** when the protocol does not fit the area; use
-  `StatefulImage` with `new_resize_protocol` instead. `Resize::Fit` only shrinks — a hero
-  that must fill its card needs `Resize::Scale`.
-- `ratatui-image`'s default features pull `libchafa-dev` through `chafa-dyn`; sixel does not
-  need it, so the dependency is declared with `default-features = false` and
-  `features = ["crossterm"]`. The build host stays free of chafa.
-- The `image` crate is declared with `png` + `jpeg` only: its default features are every codec
-  it has (AVIF, EXR, TIFF, WebP, GIF, QOI, …), measured at +98 s of build and +1.4 MB of binary
-  for formats nothing here opens (`docs/optimization.md` §13). A codec is opt-in.
+| Profile | Settings | Intended use |
+|---|---|---|
+| `[profile.release]` | `opt-level = 3`, `lto = "thin"`, `codegen-units = 1`, `panic = "abort"`, `strip = "symbols"` | Shipped CI images and `hayato_*.deb` packages |
+| `[profile.quick]` | Inherits `release`, `opt-level = 2`, `lto = false`, `codegen-units = 4`, `incremental = true` | Fast local release-like iteration |
 
-## Building
+```sh
+# From desktop/ (pin to big cores 4-7 on 8-core ARM64 hosts)
+taskset -c 4-7 cargo fmt --manifest-path rust/Cargo.toml --all -- --check
+taskset -c 4-7 cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -j 4 -- -D warnings
+taskset -c 4-7 cargo test --manifest-path rust/Cargo.toml --workspace --locked -j 4
 
-`cargo build` in this directory builds the whole workspace. `target/` is ignored; build
-scripts that ship binaries set `CARGO_TARGET_DIR` under `$WORK_DIR`
-(`$HOME/.cache/debian-aarch64`) like every other build artifact in this repository.
+# Fast local binary iteration
+taskset -c 4-7 cargo build --profile quick --locked --manifest-path rust/Cargo.toml -j 4
 
-Versions are pinned in `Cargo.lock` (committed: this workspace will ship binaries).
+# Run framework checks after packaging or installing
+./scripts/check-desktop.sh --only framework --only theme
+```
+
+Dependencies are pinned in `Cargo.lock`, which is committed for reproducible release builds.

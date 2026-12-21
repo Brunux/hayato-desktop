@@ -1,34 +1,47 @@
-# Share
+# Share & Phone Connect
 
-**Share** (`hayato share`) unifies sending files, receiving uploads over Wi-Fi,
-encrypted phone pairing, and offline QR codes in one tabbed window.
+Send files over Wi-Fi, receive browser uploads, pair a phone with encrypted TLS/WSS or KDE Connect, and generate offline QR codes — all without background daemons.
 
-## Tabs
+## At a glance
 
-Switch tabs with **`Ctrl+1` … `Ctrl+4`**, **`Ctrl+PgDn` / `Ctrl+PgUp`**,
-gamepad **`F23`**, or by clicking a tab pill:
+| Surface | Shortcut | CLI | What it does |
+|---|---|---|---|
+| **Share Hub** | **`Alt+Ctrl+U`** | `hayato share` | 4-tab hub: **Send**, **Receive**, **Phone**, and **QR** |
+| **Send** | `Ctrl+1` | `hayato share --tab send [PATH...]` | Share files, folders, links, images, or clipboard text via LAN QR, Direct QR, or LocalSend v2 |
+| **Receive** | `Ctrl+2` | `hayato share --tab receive` (`hayato menu drop`) | Ephemeral Wi-Fi upload server saving incoming files into `~/Downloads` |
+| **Phone** | `Ctrl+3` | `hayato share --tab phone` (`hayato connect`) | Encrypted phone workspace (TLS 1.3/WSS + KDE Connect v7/v8) |
+| **QR** | `Ctrl+4` | `hayato share --tab qr` (`hayato menu qr`) | Offline Wi-Fi, clipboard, or custom text QR codes (saveable as PNG) |
 
-1. **Send** (`hayato share --tab send [PATH...]`) — Share files, folders,
-   images, links, or clipboard text via LAN QR, Direct QR, LocalSend v2,
-   Clipboard, or Notes.
-2. **Receive** (`hayato share --tab receive`, alias `hayato menu drop`) — Start
-   an ephemeral Wi-Fi upload server and save incoming files into `~/Downloads`.
-3. **Phone** (`hayato share --tab phone`, alias `hayato connect`) — Encrypted
-   phone-to-computer workspace (TLS/WSS + KDE Connect LAN protocol) with
-   6-digit SAS pairing, file transfer, clipboard bridge, remote media, phone
-   camera, and scoped alerts.
-4. **QR** (`hayato share --tab qr`, alias `hayato menu qr`) — Generate Wi-Fi
-   network, clipboard, or custom text QR codes and optionally save them as PNGs.
+Switch tabs with **`Ctrl+1`–`Ctrl+4`**, **`Ctrl+PgDn` / `Ctrl+PgUp`**, gamepad **`F23`**, or by clicking any tab pill. Press **`?`** for keys and **`Esc`** to close.
 
-## Zero-Daemon Lifecycle
+## Zero-daemon lifecycle
 
-No background listener stays running when Share is closed. Switching away from
-**Send**, **Receive**, or an idle **Phone** tab stops its local server and
-discovery scanner immediately; if a phone transfer or pairing approval is in
-progress, **Phone** stays live until it completes or the window closes.
+No listener or discovery scanner runs while Share is closed. Switching away from **Send**, **Receive**, or an idle **Phone** tab tears down its local server and scanner immediately. If **Phone** has an active transfer or pairing approval in flight, it stays live until that finishes or the window closes.
+
+## Sending & receiving (`hayato-share`)
+
+`hayato-share` powers both **Send** and **Receive** with a shared ephemeral HTTP server and LocalSend v2 discovery/push:
+
+- **LocalSend v2 discovery**: joins UDP multicast `224.0.0.167:53317` **only** while **Send** is open to discover nearby iOS, Android, macOS, and Linux LocalSend devices.
+- **Cert-pinned HTTPS push**: pushes files or text to `/api/localsend/v2/prepare-upload` and `/upload` using `curl`. For `https` peers, Hayato verifies the peer certificate hash against the announced fingerprint and pins its public key (`--pinnedpubkey`). Upload tokens pass via stdin (`curl -K -`), never on the command line.
+- **QR & Receive**: **Send** exposes a QR code for instant phone downloads; **Receive** serves a one-session upload page saving directly into `~/Downloads`.
+
+## Phone workspace (`hayato-connect`)
+
+The **Phone** tab (`hayato connect`) pairs securely over your local Wi-Fi using two supported transports:
+
+- **Web App (TLS 1.3 / WSS)**: scan the one-time QR code and verify the 6-digit SAS code. No app install required on the phone.
+- **KDE Connect v7/v8**: interoperates over LAN TLS TCP ports `1716–1764` using Hayato's existing `openssl` dependency.
+
+### Pairing queue & trust store
+
+- **Concurrent pairing queue**: incoming pairing requests queue in order (`pending_auth`) instead of overwriting each other, protected by per-address rate-limiting/back-off (`PairThrottle`).
+- **Mode `0600` trust store**: paired devices are stored atomically with `0600` permissions in `~/.config/hayato/connect/devices.json`, recording each peer's secret hash (or pinned TLS cert SHA-256 fingerprint for KDE Connect) and per-device **capabilities** (`files`, `clipboard`, `links`, `media`, `camera`, `notifications`, `folder_sync`, `input`, `run_command`).
+- **Features**: bidirectional file transfer, clipboard bridge, remote media controls, phone camera preview, folder sync, and scoped alerts — all enforced against the paired device's capability flags.
+
+> [!NOTE]
+> Waybar refreshes its Connect indicator via `RTMIN+8` when Phone Connect state changes.
 
 ## Casting to a TV
 
-Casting a movie or URL to a DLNA/UPnP TV (`hayato streaming`) is a separate
-window with the same rule: the ephemeral LAN server lives only while a cast is
-open and is torn down when the window closes. See `13-streaming.md`.
+To cast a local video or URL to a DLNA/UPnP TV on the same Wi-Fi, use [Streaming](13-streaming.md) (`hayato streaming`), which follows the same ephemeral zero-daemon server rule.

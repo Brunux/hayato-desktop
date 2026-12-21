@@ -1,27 +1,36 @@
 # Capture
 
-**Capture** (`hayato capture`, `Alt+Ctrl+C`, or `Capture` in the root menu) is
-the single hub for taking screenshots, recording the screen, snapping webcam
-photos, scanning text or QR codes, and picking colours.
+Take screenshots, record your screen or webcam, snap camera photos, OCR text or QR codes, and pick pixel colours from one tabbed hub.
 
-Switch tabs with **`Ctrl+1`–`Ctrl+5`**, **`Ctrl+PgDn` / `Ctrl+PgUp`**, gamepad
-**`F23`**, or by clicking any tab pill. Press **`?`** for the window's keys.
+## At a glance
+
+| Entry | Shortcut | CLI | What it opens |
+|---|---|---|---|
+| **Capture · Shot** | **`Alt+Ctrl+C`** | `hayato capture --tab shot` | Screenshot menu (also `hayato-capture`) |
+| **Capture · Record** | **`Alt+Ctrl+R`** | `hayato capture --tab record` | Screen & webcam recorder (also `hayato-studio`) |
+| **Capture · Scan** | **`Alt+I`** | `hayato capture --tab scan` | Region OCR, QR decode, and translate (also `hayato-lens`) |
+| **Quick area shot** | **`Alt+Shift+S`** | `screenshot -n save area` | Immediate drag-to-capture with no hub window |
+
+Switch tabs inside Capture with **`Ctrl+1`–`Ctrl+5`**, **`Ctrl+PgDn` / `Ctrl+PgUp`**, **`Tab` / `Shift+Tab`**, gamepad **`F23`**, or by clicking a tab pill. Press **`?`** for in-window help and **`Esc`** to close.
 
 ## Tabs
 
-| Tab | Deep link / alias | What it does |
-|---|---|---|
-| **Shot** (`Ctrl+1`) | `hayato capture --tab shot` (`hayato-capture`) | Whole screen, area (save or clipboard), window, or annotated area (`swappy`), saved under `~/Pictures/Screenshots/<date>/` |
-| **Record** (`Ctrl+2`) | `hayato capture --tab record` (`hayato-studio`, `Alt+Ctrl+R`) | Screen recording and webcam video (`wf-recorder` to `~/Videos`; press `v` to switch between Screen and Webcam source) |
-| **Camera** (`Ctrl+3`) | `hayato capture --tab camera` (`hayato-camera`) | Webcam photo snap to `~/Pictures` (`Space` snaps photo) |
-| **Scan** (`Ctrl+4`) | `hayato capture --tab scan` (`hayato-lens`, `Alt+I`) | Drag an area to OCR text (`a`), decode a QR code (`q`), translate an area (`t`), or translate the clipboard (`c`) |
-| **Colour** (`Ctrl+5`) | `hayato capture --tab colour` (`hayato-color`) | Pick a pixel colour, copy its hex value, and inspect the palette |
+| Tab | Key | CLI / Alias | Action & output |
+|---|---|---|---|
+| **Shot** | `Ctrl+1` | `hayato capture --tab shot` (`hayato-capture`) | Whole screen, area (save or clipboard), window, or annotated area (`swappy`) → `~/Pictures/Screenshots/<date>/` |
+| **Record** | `Ctrl+2` | `hayato capture --tab record` (`hayato-studio`) | Screen recording and webcam video via `wf-recorder` → `~/Videos/` (press `v` to toggle Screen vs. Webcam) |
+| **Camera** | `Ctrl+3` | `hayato capture --tab camera` (`hayato-camera`) | Webcam photo snap → `~/Pictures/` (`Space` captures) |
+| **Scan** | `Ctrl+4` | `hayato capture --tab scan` (`hayato-lens`) | Quick picks: **`a`** OCR (`tesseract`), **`q`** QR decode (`zbarimg`), **`t`** translate area, **`c`** translate clipboard |
+| **Colour** | `Ctrl+5` | `hayato capture --tab colour` (`hayato-color`) | Pick a screen pixel colour, copy its hex value, and inspect the palette |
 
-## Quick screenshot & REC HUD
+## Quick screenshot & Live REC HUD
 
-- **Quick area shot (`Alt+Shift+S`)**: drags a region with `slurp`, saves and
-  copies immediately with no menu window, and posts a notification card.
-- **Live REC HUD**: once a screen recording starts, Capture closes and a pulsing
-  **REC** indicator appears on Waybar — left-click opens the Live HUD for live
-  PipeWire audio mixing (`Off` / `Mic` / `System` / `Both`) and webcam PiP
-  corner positioning; right-click stops the recording cleanly.
+- **Quick area shot (`Alt+Shift+S`)**: selects a region with `slurp`, saves directly to `~/Pictures/Screenshots/<date>/`, copies to the clipboard, and posts a clickable notification card (left-click opens the folder in [Files](10-files.md)).
+- **Live REC HUD**: starting a recording closes Capture and shows a pulsing **REC** pill on Waybar while suppressing normal notifications (critical alerts still appear):
+  - **Left-click** opens the Live HUD to toggle PipeWire audio (`Off` / `Mic` / `System` / `Both`) and webcam PiP corner position.
+  - **Right-click** stops the recording cleanly.
+
+> [!TIP]
+> Default audio source and webcam overlay state are saved in `~/.config/hayato/record.conf`. For area recordings, the webcam overlay window is positioned inside the selected capture area.
+
+For sharing captured files or QR codes with another device, see [Share](12-share.md).

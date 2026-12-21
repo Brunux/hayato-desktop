@@ -1,96 +1,100 @@
-# Hayato Cassette — Music Player
+# Music (`hayato-cassette`)
 
-**Hayato Cassette** (`hayato-cassette`, also linked as `hayato-music`) is Hayato OS's
-terminal-native music player combining a **streamlined deck + library layout** (Top Source Filter
-Tabs `[ All ] [ Spotify ] [ Local ]` + Search Box, Left Library Sidebar, Persistent
-`HAYATO // CASSETTE DECK` with Album Art, Transport Controls, Live Visualizer, Scrubber &
-Volume, Center Track List, Toggleable Right Drawer, and Shortcut Keybar) with Hayato's
-**Cyber-HUD** aesthetic (Sixel album art, 32-band FFT spectrum, and beat-reactive theme borders).
+Listen to local audio files and Spotify Connect together in a terminal-native cyberdeck player with Sixel album art, a 32-band FFT spectrum, and Waybar progress controls.
 
-Built on a modular `MusicProvider` architecture (`hayato-music-core/src/providers/`), it
-supports **Spotify** (OAuth 2.0 PKCE + 2026 Web API `/items` + Connect live sync + Liked Songs
-+ `403` `context_uri` editorial playlist playback) and **Local Audio** (MP3, FLAC, OGG Vorbis,
-Opus, WAV, M4A/AAC) side by side.
+## At a glance
 
-## Opening & Scratchpad
+| Feature | Detail |
+|---|---|
+| **Open / Hide** | **`Alt+M`** (or `Alt+Space` → *Cassette*) — hides to scratchpad while audio keeps playing |
+| **Quit cleanly** | **`q`** (stops playback and exits with zero background processes) |
+| **Layout toggle** | **`w`** switches between Cyberdeck (`1120×680`) and Mini HUD (`560×300`) — size persists |
+| **Local formats** | MP3, FLAC, OGG Vorbis, Opus, WAV, M4A/AAC (default folder `~/Music`) |
+| **Spotify** | OAuth 2.0 PKCE + Web API + optional embedded `librespot` **This Device** receiver |
+| **MPRIS2** | `org.mpris.MediaPlayer2.hayato_cassette` (`playerctl` + hardware media keys) |
 
-- Press **`Alt+M`** (or choose **Cassette** in `Alt+Space`) to summon Hayato Cassette.
-- Press **`Alt+M`** or **`Esc`** on the library view to hide it to Sway's scratchpad while music keeps playing.
-  Hiding does **not** quit: the process stays alive until you press `q`. The key bar shows both
-  (`Esc hide` · `q quit`), and so does the bar pill's tooltip.
-- Press **`q`** to stop playback and quit cleanly (zero background processes).
-- Press **`w`** to toggle between the full Cyberdeck (`1120×680`) and the compact **Mini HUD** (`560×300`). Your chosen size persists across Waybar clicks, `Alt+M` toggles, and restarts.
+## Command-line flags
 
-## Controls (Simple Lowercase Keymap)
+```sh
+hayato-cassette                    # launch player (also aliased as hayato-music)
+hayato-cassette --toggle           # show/hide scratchpad window (used by Alt+M)
+hayato-cassette --mini             # launch in compact Mini HUD (560x300)
+hayato-cassette --play track.flac  # play a local file directly
+hayato-cassette --bar              # emit Waybar JSON payload (used by Waybar)
+hayato-cassette --setup            # open the Setup Wizard hub
+hayato-cassette --setup spotify    # jump directly to Spotify setup
+hayato-cassette --setup local      # jump directly to Local Music setup
+```
+
+> [!NOTE]
+> Pressing **`Alt+M`** or **`Esc`** on the library view hides Cassette to Sway's scratchpad while music keeps playing. Press **`q`** to stop playback and quit completely.
+
+## Controls
 
 | Key | Action |
 |---|---|
-| `Space` | Play / Pause (active provider: Spotify Connect or Local) |
+| `Space` | Play / Pause (active provider) |
 | `n` / `p` | Next / Previous track |
-| `[` / `]` | Seek ±5s (`{` / `}` for ±30s) — works from any pane |
+| `[` / `]` | Seek ±5 s (`{` / `}` for ±30 s) — works from any pane |
 | `+` / `-` / `m` | Volume ±5% / Mute |
-| `s` / `r` | Shuffle / Repeat (`Off → All → One`) |
-| `F5` / `Ctrl+r` | Refresh playlists/devices & rescan local `~/Music` |
-| `/` or `Ctrl+k` | Focus Search card |
+| `s` / `r` | Shuffle / Repeat (`Off` → `All` → `One`) |
+| `F5` / `Ctrl+R` | Refresh playlists/devices & rescan local `~/Music` |
+| `/` or `Ctrl+K` | Focus search |
 | `d` | Open Audio Output / Device Picker |
-| `l` | Toggle Synced Lyrics (local `.lrc` + LRCLIB online cache) |
+| `l` | Toggle synced lyrics (local `.lrc` + LRCLIB online cache) |
 | `o` or `,` | Toggle Options / Settings |
-| `v` / `f` | Cycle Visualizer mode / Fullscreen Visualizer |
-| `b` / `u` | Toggle Library Sidebar / Up Next Queue |
-| `Tab` / `←` / `→` | Switch focus between visible panes |
-| `Enter` / `a` | Play track (or open playlist) / Add track to queue |
-| `Ctrl+s` | Share current track or Spotify link via **Hayato Share** |
-| `:` / `?` / `q` | Command Palette / Keymap Help / Quit |
+| `v` / `f` | Cycle visualizer mode / Fullscreen visualizer |
+| `b` / `u` | Toggle library sidebar / Up Next queue |
+| `w` | Toggle Cyberdeck (`1120×680`) / Mini HUD (`560×300`) |
+| `Tab` / `←` / `→` | Move focus between visible panes |
+| `Enter` / `a` | Play track (or open playlist) / Add to queue |
+| `Ctrl+S` | Share current track or Spotify link via [Hayato Share](12-share.md) |
+| `:` / `?` / `q` | Command palette / Keymap help / Quit |
 
-## Waybar & Media Keys
+## Waybar indicator & progress hairline
 
-While Cassette is playing or paused, a compact **`♫ <track>`** pill (**`· <track>`** when paused)
-appears on Waybar with a `2 px` bottom progress hairline and micro-HUD tooltip (`CASSETTE // PLAYING`):
-- **Left-click** plays/pauses playback.
-- **Right-click** toggles the Cassette window.
-- **Scroll up/down** skips next/previous track.
+When playing or paused, Waybar shows a compact `custom/cassette` pill (`♫ <track>` playing, `· <track>` paused) with a **2 px bottom progress hairline** and hover tooltip (`CASSETTE // PLAYING`). Cassette appears in **Full** and **Compact** Waybar module profiles and hides in **Minimal** (configurable in **Settings → Appearance → Bar modules**).
 
-Cassette exposes a standard MPRIS2 service (`org.mpris.MediaPlayer2.hayato_cassette`), so
-hardware media keys (`XF86AudioPlay`, `Next`, `Prev`) and `playerctl` control it natively.
+| Waybar input | Action |
+|---|---|
+| **Left-click** | Toggle Cassette window (`hayato-cassette --toggle`) |
+| **Right-click** | Play / Pause (`playerctl -p hayato_cassette play-pause`) |
+| **Scroll up / down** | Next / Previous track |
 
-## Setup Wizard (Spotify & Local Music)
+Hardware media keys (`XF86AudioPlay`, `XF86AudioPause`, `XF86AudioNext`, `XF86AudioPrev`) route through `playerctl` automatically.
 
-Cassette includes a **modular, backend-driven Setup Wizard** (`hayato-cassette --setup [spotify|local]`, or **Options (`o`) → Setup Wizard**, Command Palette **`:`**, or pressing **`d`** before signing in to Spotify). Every music backend plugs into the same resumable stepper so future services integrate without changing the UI:
+## Setup wizard (`--setup`)
 
-1. **Music services hub**: Choose **Spotify** or **Local Music** and inspect live readiness progress.
-2. **Spotify (4 steps, auto-resumes where you left off)**:
-   - **Step 1 — Developer app & Client ID**: Press **`o`** to open Spotify's Developer Dashboard, **`y`** (or **`Ctrl+y`** while typing) to copy the Redirect URI (`http://127.0.0.1:8898/callback`), and paste your 32-character Client ID with live inline validation.
-   - **Step 2 — Sign in (Browser PKCE)**: Press **`Enter`** to authorize in your browser with a live spinner and elapsed timer. Press **`Esc`** at any time to cancel waiting and release port `8898` immediately.
-   - **Step 3 — This Device audio (optional, recommended for Premium)**: Enable the embedded `librespot` Spotify Connect receiver (**1-click browser pairing** or tapping **`Hayato Cassette`** in Spotify on your phone on the same Wi-Fi) so Spotify plays directly on this Chromebook with live 32-band FFT spectrum and defaults to **This Device** (`● This Device ▾`) on every launch, or press **`s`** to skip and use external speakers/phone Connect.
-     **Nothing is advertised on the network until you opt in**: Cassette announces `Hayato Cassette` on the LAN (mDNS plus a listening port) only after you enable This Device audio, or on later launches once it holds This Device credentials. Signing out of Spotify removes those credentials and stops the announcement. Opening Cassette just to play local music never opens a LAN port.
-   - **Step 4 — Verify & ready**: Live checklist of Client ID, account tier, This Device audio, and synced playlists/devices. Press **`Enter`** to refresh and start listening, or **`b`** to configure another backend.
-3. **Local Music (3 steps)**: Add or remove music folders (`~` expansion with live existence checks), trigger a background library scan, and verify indexed tracks.
-4. **Credential security**: Credentials are stored strictly at `~/.config/hayato/cassette/` (`0600`, written to a private temporary file and renamed into place). Tokens are passed to `curl` on its standard input, never on its command line, so other accounts cannot read them from `ps`. The sign-in callback on `127.0.0.1:8898` only accepts the answer carrying the random `state` Cassette sent; any other request is ignored.
+Launch with **`hayato-cassette --setup [spotify|local]`**, **Options (`o`) → Setup Wizard**, command palette **`:`**, or pressing **`d`** before signing in to Spotify. Progress resumes where you left off.
 
-## Audio Output / Device Picker
+### Spotify (4 steps)
 
-Press **`d`** to choose where Spotify plays. The picker asks Spotify for the current device
-list as soon as it opens, so a stale or empty list fixes itself without leaving the card.
+1. **Developer app & Client ID**: press **`o`** to open Spotify's Developer Dashboard, **`y`** (`Ctrl+Y` while typing) to copy the Redirect URI (`http://127.0.0.1:8898/callback`), and paste your 32-character Client ID with inline validation.
+2. **Sign in (Browser PKCE)**: press **`Enter`** to authorize in your browser. Press **`Esc`** anytime to cancel and release port `8898` immediately.
+3. **This Device audio (optional, Premium)**: enable the embedded `librespot` Spotify Connect receiver (**1-click browser pairing** or select **`Hayato Cassette`** on your phone on the same Wi-Fi) for local playback with 32-band FFT spectrum, or press **`s`** to skip and control external Connect devices.
+4. **Verify & ready**: confirms Client ID, account tier, This Device status, and synced playlists/devices.
 
-- **This Device** (`Hayato Cassette`) is listed as soon as its receiver is ready, even before
-  Spotify has registered it — an offline start or a receiver that just came up always leaves
-  something to choose.
-- **`r`** (or **`R`**, or **`F5`**) asks Spotify again and keeps the picker open. The card shows
-  `Refreshing…`, and if the request fails it shows the reason instead of an empty list.
-- **`Enter`** switches playback to the highlighted device; **`e`** enables This Device audio.
-- An empty card means Spotify genuinely lists no Connect devices: start playback somewhere, or
-  press **`r`** once the network is back.
+> [!IMPORTANT]
+> Nothing is advertised on your LAN until you opt into **This Device** audio. Opening Cassette strictly for local music never opens a listening port or mDNS announcement, and signing out removes saved receiver credentials immediately.
 
-## Song & Playlist Cache
+### Local Music (3 steps)
 
-When playing Spotify on **This Device** (`Hayato Cassette`), played tracks are automatically
-cached on disk under `~/.cache/hayato/cassette/librespot-audio/` so replaying previously heard
-songs reads from local storage instead of re-streaming over the network, while Spotify playlist
-and Liked Songs listings are cached in `~/.cache/hayato/cassette/spotify-cache.json` (`0600`,
-15-minute TTL; press **`F5`** / **`Ctrl+r`** to force a live refresh).
+Add or remove folders (with `~` expansion and live existence checks), trigger a background scan, and verify indexed tracks.
 
-- Open **Options (`o`) → Song Cache Limit** to inspect current disk usage and cached song count,
-  and cycle the LRU cache budget (**`1 GB`** default ≈ 90–110 tracks at 320 kbps, **`2 GB`**,
-  **`Off`**, **`256 MB`**, or **`512 MB`**).
-- Choose **Options (`o`) → Clear Song & Playlist Cache** to free cached audio and playlist
-  metadata without signing out.
+### Credential safety
+
+Credentials live exclusively in `~/.config/hayato/cassette/` with mode `0600` (written atomically). OAuth tokens are passed to `curl` over stdin — never on the command line — and the `127.0.0.1:8898` callback accepts only requests carrying the random `state` token sent by Cassette.
+
+## Audio output picker (`d`)
+
+Press **`d`** to switch Spotify playback devices:
+
+- **This Device** (`Hayato Cassette`) appears as soon as its receiver is ready, even before Spotify registers it online.
+- **`r`** / **`R`** / **`F5`** refreshes the device list in place and surfaces errors instead of hiding them.
+- **`Enter`** transfers playback to the selected device; **`e`** enables This Device audio.
+
+## Song & playlist cache
+
+- **Audio cache** (when using **This Device**): `~/.cache/hayato/cassette/librespot-audio/` — defaults to **`1 GB`** LRU budget (~90–110 tracks at 320 kbps). Adjust in **Options (`o`) → Song Cache Limit** (`Off`, `256 MB`, `512 MB`, `1 GB`, `2 GB`).
+- **Playlist/metadata cache**: `~/.cache/hayato/cassette/spotify-cache.json` (`0600`, 15-minute TTL; press **`F5`** / **`Ctrl+R`** to force refresh).
+- **Clear cache**: **Options (`o`) → Clear Song & Playlist Cache** frees disk space without signing out.

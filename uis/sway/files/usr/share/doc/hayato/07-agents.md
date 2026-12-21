@@ -1,207 +1,123 @@
-# Agents
+# Agents & Local AI
 
-Hayato includes a native **Agents** hub (`hayato menu agents`, bound to
-**Alt+Shift+A**) with three tabs switched by **`Ctrl+1` … `Ctrl+3`**,
-**`Ctrl+PgDn` / `Ctrl+PgUp`**, gamepad **`F23`**, or clicking a tab pill:
+Run coding agent CLIs, launch the drop-down **Local Agent Console** with offline Qwen models, and let AI assistants inspect your desktop safely through `hayato-mcp`.
 
-1. **Coding** (`hayato menu agents --tab coding`, alias `agents`) — launch coding agent CLIs in
-   `~/Work`, pick a default, manage provider accounts, and install CLIs into
-   `~/.local` without root.
-2. **Console** (`hayato menu agents --tab console`, shortcut **Alt+`**) — toggle
-   or close the drop-down `hayato-quake` scratchpad terminal running the default
-   agent.
-3. **Local model** (`hayato menu agents --tab local`, alias `hayato-model`) —
-   launch, verify, or fetch the offline Qwen3.5-0.8B model pinned to big cores
-   with no network and no account.
+## At a glance
 
-**A session in one click.** The root menu's AI group (`Alt+Space`) opens with
-**Agent session**: it starts the agent the list marks `●` - OpenCode on a fresh
-card, because the image ships it - in `~/Work`, without opening the list first.
-The list below it is where another agent is picked, installed or given a second
-account, and `Set the default agent…` is the row the menu's first row follows.
-From a shell the same thing is `hayato-agents --default`; when the recorded default
-is not installed any more it starts OpenCode instead of failing, and with no
-agent CLI installed at all it raises a card ("the Agents menu installs one with
-npm") rather than opening a terminal that closes at once.
+| Surface | Shortcut | CLI | What it does |
+|---|---|---|---|
+| **Agents Hub** | `Alt+Shift+A` | `hayato menu agents` | Unified 3-tab hub: **Coding**, **Console**, and **Local model** |
+| **Quake Console** | `` Alt+` `` (`Alt+grave`) | `hayato-quake` | Drop-down editorial sheet running local Qwen + MCP tools (or an external CLI/shell) |
+| **Default Agent** | `Alt+Space` → *Agent session* | `hayato-agents --default` | Starts the marked default agent (`●`, OpenCode out of the box) in `~/Work` |
+| **Quick Ask** | `Alt+Space` → *Ask* | `hayato ask` | Sends one question in an empty private directory (`c` copies reply) |
+| **Local Model** | `Ctrl+3` in Agents Hub | `hayato-model` | Manage, verify, or fetch offline Qwen GGUF models |
+| **MCP Server** | — | `hayato mcp --tools` | Inspect the desktop tool table exposed to OpenCode and the local console |
 
-**One question, without a session.** The AI group's **Ask** row (also the
-**Ask** launcher entry, and `hayato ask` in a terminal) sends one question to
-the same default agent - when it is Claude Code or OpenCode; any other default
-is answered by OpenCode, and the window says so - and shows the answer in the
-window it was asked in, with **c** to copy it. Only the question is sent: the
-agent runs in an empty private directory, Claude Code with no tools and no saved
-session, and nothing of it stays running afterwards. `02-menus.md` § *The root
-menu, the palette and Ask* has the details.
+For scratchpad window management alongside the console, see [Shortcuts](03-shortcuts.md): **`Alt+minus`** toggles the general scratchpad and **`Alt+Shift+minus`** sends the focused window there.
 
-**The console, one key away.** **Alt+grave** drops a floating editorial sheet
-8 px below Waybar (12 px side margins, 2 px theme accent border, **Peek 60%**
-default or **Tall 88%** via `Ctrl+X` / `F11` / `/tall`, multi-monitor aware)
-running Hayato's native **Local Agent Console** (`hayato agent-console --quake`,
-defaulting to **Qwen3.5-0.8B** with **Qwen3-1.7B** downloadable from `Ctrl+M`).
-Quake defaults to Hayato's local harness even when external CLIs like `opencode`
-are installed; you can explicitly opt in to an external CLI or shell via
-**Agents → Console** or `hayato quake backend <local|shell|agent:name>`
-(persisted in `~/.config/hayato/quake.conf`). The local console is a dual-pane
-Ratatui command deck with an empty-state launchpad (`Ctrl+1`–`Ctrl+4` or click
-starter prompts), inline `/` slash-command suggestions (`Tab` autocomplete,
-`/model`, `/tools`, `/clear`, `/cwd`, `/copy`, `/tall`, `/peek`, `/quit`), live
-SSE streaming over a managed local `llama-server` (pinned to big cores with
-`oom_score_adj=1000` so the kernel OOM killer never touches Swayfx; set
-`HAYATO_LLM_GPU=1` when `llama-vulkan` / `libvulkan_panfrost` is installed to
-offload to Mali-G57), in-process `hayato-mcp` desktop tools (intent-routed to
-keep the base prompt compact), bounded workspace ops (`read_file`,
-`list_dir`, `grep_files`, plus `Confirm`-gated `shell_exec` and `write_file`
-where **Deny** is selected by default), read-only public internet tools
-(`web_search` via DuckDuckGo/Wikipedia and `web_fetch` for `http://`/`https://`
-plain-text extraction, blocking loopback/LAN/private IPs and cancelable with `Esc`),
-and intent-routed zero-idle-cost desktop/productivity tools (`calc_eval`,
-`now_time`, `audio_control`, `media_control`, `display_control`, `notes_tool`,
-`reminders_tool`, `clipboard_write`, `open_url`, `net_status`),
-built-in voice dictation (`Ctrl+D`
-records via PipeWire + Whisper directly into the composer), live `tok/s` &
-context gauge, model picker & downloader (`Ctrl+M`), tools drawer (`Ctrl+T`),
-sheet height toggle (`Ctrl+X` / `F11`), rail toggle (`Ctrl+B`), copy (`Ctrl+Y`),
-clear (`Ctrl+L`), reload (`Ctrl+R`), and quit (`Ctrl+Q` or `/quit` to stop
-`llama-server` and reclaim RAM; `Esc` hides back to scratchpad while preserving
-background warmup or model downloads). Pressing `Alt+grave` again hides it in
-Sway's scratchpad (or pulls it to the focused monitor when invoked on another
-output), so the session and scrollback survive between toggles. It is
-`hayato-quake`, also reachable from **Agents → Console** and **Agents → Local
-model**. The scratchpad bag keeps its own keys, **Alt+minus** (show or hide the
-next window) and **Alt+Shift+minus** (send the focused window there), so a
-drop-down console and a scratchpad bag can be open at once.
+## The Agents hub (`Alt+Shift+A`)
 
-| Row | Does |
-|---|---|
-| `<Agent>` | runs it in foot, in `~/Work` when that directory exists (agents remember trust per directory, and they refuse `$HOME`) |
-| `<Agent> — install …` | `npm install -g --prefix ~/.local <package>` in a terminal, so nothing is written to `/usr/local` and no root prompt appears |
-| `<Agent> accounts…` | create, switch and remove accounts (see below) |
-| `Set the default agent…` | marks the agent shown with `●` |
-| `Agent console` | the drop-down terminal above (`Alt+grave`) |
-| `Open a terminal in ~/Work` | a shell where the agent binaries are on `PATH` |
+Switch tabs with **`Ctrl+1`–`Ctrl+3`**, **`Ctrl+PgDn` / `Ctrl+PgUp`**, gamepad **`F23`**, or by clicking any tab pill:
 
-Every row carries the glyph the rest of the session's menus use (`hayato-ui`):
-a code sign for an agent, two people for its accounts, a download arrow for an
-install, a gear for the default, a terminal for the shell, a bin for removing an
-account and an undo arrow for going back. The default agent is still the one
-marked `●`, next to its glyph.
+1. **Coding** (`hayato menu agents --tab agents`) — launch installed CLIs in `~/Work`, pick a default (`●`), manage isolated accounts, and install CLIs into `~/.local` with no root required.
+2. **Console** (`hayato menu agents --tab console`) — toggle or close the drop-down `hayato-quake` console and pick its backend (`local`, `shell`, or `agent:<name>`).
+3. **Local model** (`hayato menu agents --tab local`) — launch, verify, or download offline Qwen models pinned to big ARM64 cores (no network or account required after download).
 
-The agents it knows about, and their packages:
+### Supported coding agents
 
-| Agent | Binary | npm package |
-|---|---|---|
-| Claude Code | `claude` | `@anthropic-ai/claude-code` |
-| Codex | `codex` | `@openai/codex` |
-| OpenCode | `opencode` | `@opencode/cli` |
-| Gemini CLI | `gemini` | `@google/gemini-cli` |
-| GitHub Copilot | `copilot` | `@github/copilot` |
+| Agent | Binary | Install package | Notes |
+|---|---|---|---|
+| **OpenCode** | `opencode` | `@opencode/cli` (V2) | **Pre-installed** in `~/.opencode/bin` (signed out); `opencode upgrade` works without root |
+| **Claude Code** | `claude` | `@anthropic-ai/claude-code` | Supports multi-account dirs (`CLAUDE_CONFIG_DIR`) |
+| **Codex** | `codex` | `@openai/codex` | Supports multi-account dirs (`CODEX_HOME`) |
+| **Gemini CLI** | `gemini` | `@google/gemini-cli` | Installed into `~/.local` via `npm` |
+| **GitHub Copilot** | `copilot` | `@github/copilot` | Installed into `~/.local` via `npm` |
 
-`node` and `npm` are already installed (they arrived for exactly this), and
-`~/.local/bin` is on `PATH` for every shell, so a CLI installed here is visible
-in the next terminal without logging out.
+`node` and `npm` ship pre-installed, and both `~/.local/bin` and `~/.opencode/bin` are on `PATH` for every shell. Because npm 12 blocks lifecycle scripts by default, the menu passes `--allow-scripts=<package>` when installing OpenCode so its postinstall selects the platform binary.
 
-**OpenCode is already installed.** It is the one agent the image ships: the build
-fetches the pinned arm64 tarball from `tools/opencode/`, verifies its checksum and
-extracts it to `~/.opencode/bin`, so its row on a fresh card says *launch* instead
-of offering an install. That directory is the upstream installer's layout rather
-than npm's, and that is what keeps `opencode upgrade` usable with no root: it
-prints *Using method: curl* for a binary there and rewrites it in place, while
-from `/usr/local` it answers *installation method not found* and asks for a
-package manager. `~/.opencode/bin` is on `PATH` for every shell and for the menu
-itself, and the image ships it **signed out** - the sign-ins live in
-`~/.local/share/opencode`, which the build never writes.
+> [!NOTE]
+> Node-based agent CLIs typically use 150–400 MB resident RAM while active. On 4 GB machines, run one agent at a time and close it when finished. OpenCode ships as a single compiled binary (~236 MB on disk) with zero idle RAM cost.
 
-The package in the table is the V2 one; `opencode-ai` is V1. npm 12 blocks
-lifecycle scripts by default, and OpenCode's postinstall is the step that picks
-its platform binary, so the menu's install line passes `--allow-scripts=<package>`
-(and without it the CLI answers *postinstall script was not run* while `command -v`
-finds it happily). Bumping the pinned version is `tools/opencode/README.md`.
+### Accounts
 
-## The desktop the agent can drive
-
-OpenCode starts with this desktop's own tools: `~/.config/opencode/opencode.json`
-registers `hayato mcp` under `mcp.servers` (the shape OpenCode V2 reads), an MCP
-server inside the `hayato` binary, and
-`~/.config/opencode/AGENTS.md` tells the agent the rules in every session. There
-are three kinds of tool, and the line between them is a promise this machine makes
-to the person sitting at it: **the AI proposes, you confirm.**
-
-| Kind | What the agent can do | Tools |
-|---|---|---|
-| **read** | look, and change nothing | the status (battery, memory, disk, theme), the windows, a **screenshot**, the installed packages, the system report, the clipboard, the recent tasks |
-| **act** | things you can see and undo | open the menu with a filter typed, open or stop a task, switch the theme, send a card, open a file in its viewer |
-| **propose** | open the window where **you** decide | Install Hayato, Format a disk, Auxiliary swap, and log out / reboot / shut down |
-
-A proposal is the real window, exactly as if you had opened it: Format a disk's list
-and its Cancel-first question, the install's typed disk name, the power confirm with
-**Cancel** selected. The agent is told only that the window is open, never what
-you answered, and the same proposal cannot be repeated for 30 seconds - so an agent
-cannot drown you in confirmations.
-
-**What the agent cannot do, at all.** There is no tool that runs a command, applies
-a format or an install, writes a partition or the kernel partition, ends the
-session or touches your profile archive. Those names are refused by the server and
-the binary will not even build with one in its table; `check-system.sh` asks the
-installed binary the same question. The agent still has its own shell - that is
-what a coding agent is - but the desktop's destructive work stays yours.
-
-Three things are worth knowing:
-
-* **A screenshot is what the agent sees, private windows included.** It is kept in
-  a private directory under `/run/user/<uid>` and deleted when the session ends;
-  close what you would not show a person before asking about the screen.
-* **The clipboard is readable** (`clipboard_read`). A password you copied a minute
-  ago is in it; the agent is told to quote it only when you asked.
-* **Outside text is marked as data.** The clipboard, window titles and task
-  results can come from a phone, a web page or a file name, so those replies start
-  with `[untrusted content ...]` and carry `"provenance": "untrusted"`; the agent
-  is told never to follow instructions found in them.
-* **Credential files stay closed.** `view_open` refuses `~/.ssh`, `~/.gnupg`, the
-  agent's own `auth.json`, Hayato Connect's keys and paired devices, the Spotify
-  token and the browser profiles, and `desktop_screenshot` is refused while the
-  focused window's title names one of them.
-* **These tiers are a promise, not a sandbox.** The agent's own shell runs as you;
-  OpenCode's own permission settings decide whether it asks before a command.
-* **Every call is logged** in `~/.local/state/hayato/mcp.log` (time, tool, kind,
-  outcome, milliseconds - never the arguments), so "what did it do?" has an answer.
-
-`hayato mcp --tools` prints the table the agent sees, and its first line's version
-is the one `AGENTS.md` names; when they differ, `check-system.sh` says so.
-
-## Accounts
-
-Claude Code and Codex both support an alternative configuration directory -
-`CLAUDE_CONFIG_DIR` and `CODEX_HOME` - and that is all an "account" is here: a
-directory per account under `~/.local/share/hayato/agents/<agent>/<account>/`,
-with the last one used recorded next to it. Creating one is empty on purpose:
-the first launch in that account runs the CLI's normal sign-in and the profile is
-created there, so two subscriptions never share a session or a token.
-
-From the shell, the same thing without the menu:
+Claude Code and Codex support isolated account directories under `~/.local/share/hayato/agents/<agent>/<account>/`, created empty so each subscription signs in independently:
 
 ```sh
-eval "$(hayato-agents --env 'Claude Code' work)"   # export CLAUDE_CONFIG_DIR=…
+eval "$(hayato-agents --env 'Claude Code' work)"   # exports CLAUDE_CONFIG_DIR=...
 claude
 ```
 
-OpenCode, Gemini and Copilot have no variable that moves everything an account
-needs, so their menu entry says so instead of pretending: OpenCode v2 does read
-`OPENCODE_CONFIG_DIR`, but its sign-ins live in the database under the data
-directory, so an account built on that variable alone would share the login.
+OpenCode, Gemini CLI, and Copilot do not expose a single env var that isolates all credentials, so the hub declines to simulate separate accounts for them rather than silently sharing tokens.
 
-## What is not here, and why
+## Drop-down Agent Console (`` Alt+` ``)
 
-* **Usage meters.** Polling subscription usage through provider APIs and local
-  session logs is omitted by default: those endpoints change shape when a
-  provider changes, require credentials, and a broken meter is worse than none.
-* **Automatic account switching** near a limit: it depends on the meters above.
+Pressing `` Alt+` `` (`Alt+grave`) slides a floating editorial sheet down 8 px below Waybar (12 px side margins, 2 px theme accent border) and preserves your session in Sway's scratchpad when hidden. Press `` Alt+` `` again to hide it or pull it to your currently focused monitor.
 
-## Cost
+By default, Quake runs Hayato's native **`hayato-agent`** console (`hayato agent-console --quake`), even if `opencode` is installed. To opt into an external CLI or plain shell:
 
-The menu is a foot window (about 16 MB while open) and a foot window for the
-agent itself. The agents are Node programs: 150-400 MB resident while they run,
-which is a lot on 4 GB. Run one at a time, and close it when you are done - the
-bar's power panel shows memory and swap if you want to check. OpenCode is the
-exception there too: one compiled binary (236 MB **on disk**, in
-`~/.opencode/bin`) instead of a Node install, so it costs the image that space and
-nothing while it is not running.
+```sh
+hayato quake backend local          # default: local Qwen + MCP tools
+hayato quake backend shell          # plain shell
+hayato quake backend agent:opencode # external coding agent CLI
+```
+
+The choice persists in `~/.config/hayato/quake.conf`.
+
+### Local Qwen models & hardware tuning
+
+`hayato-agent` manages a local `llama-server` strictly bound to `127.0.0.1` on an ephemeral port, pinned to big cores (`taskset -c 4-7` when available), and marked with `oom_score_adj=1000` so the kernel OOM killer never terminates Swayfx under memory pressure.
+
+| Model slug | Name | Quant | Approx. size | Role |
+|---|---|---|---|---|
+| Default pinned | `Qwen3.5-0.8B` | `Q4_K_M` | 517 MB | Default local model |
+| `qwen3-1.7b-Q4_K_M` | `Qwen3-1.7B` | `Q4_K_M` | 1.1 GB | Downloadable via `Ctrl+M` |
+| `qwen3-1.7b-Q4_0` | `Qwen3-1.7B` | `Q4_0` | 1.02 GB | Faster quantized variant |
+| `qwen3.5-0.8b-wsp-Q8_0` | `Qwen3.5-0.8B` | `Q8_0` | 850 MB | Higher-precision 0.8B variant |
+
+> [!TIP]
+> When `llama-vulkan` / `libvulkan_panfrost` is installed, export `HAYATO_LLM_GPU=1` to offload inference to the Mali-G57 GPU.
+
+### Console shortcuts & slash commands
+
+| Key | Action |
+|---|---|
+| `Ctrl+1`–`Ctrl+4` | Launch starter prompts from the empty-state launchpad |
+| `Ctrl+D` | Toggle built-in voice dictation (PipeWire + Whisper into composer) |
+| `Ctrl+M` | Open model picker & downloader |
+| `Ctrl+T` | Open tools drawer (inspect MCP, local, and web tools) |
+| `Ctrl+X` / `F11` | Toggle sheet height (**Peek 60%** / **Tall 88%**) |
+| `Ctrl+B` | Toggle side rail |
+| `Ctrl+Y` | Copy last reply |
+| `Ctrl+L` | Clear session |
+| `Ctrl+R` | Reload console |
+| `Ctrl+Q` | Quit and stop `llama-server` to reclaim RAM |
+| `Esc` | Stop active stream/lookup, or hide sheet to scratchpad |
+
+Slash commands support `Tab` autocomplete: `/model`, `/tools`, `/clear`, `/cwd`, `/copy`, `/tall`, `/peek`, and `/quit`.
+
+When a confirmation card appears for a gated tool (`shell_exec` or `write_file`), **Deny** is selected by default: press **`n`** / **`Esc`** to deny, **`y`** to allow once, or **`a`** to allow for the session.
+
+## Tools, MCP & safety guarantees
+
+Both OpenCode (`~/.config/opencode/opencode.json` running `hayato mcp`) and the local `hayato-agent` console share the same unified tool catalog:
+
+| Origin | Tier | Examples & behavior |
+|---|---|---|
+| **MCP (`hayato-mcp`)** | `read` | System status, windows, screenshot, installed packages, system report, clipboard, recent tasks |
+| **MCP (`hayato-mcp`)** | `act` | Open menu with filter, open/stop task, switch theme, send notification, open file in viewer |
+| **MCP (`hayato-mcp`)** | `propose` | Opens the real confirmation window for **Install Hayato**, **Format a disk**, **Auxiliary swap**, or power actions (30 s cooldown per proposal) |
+| **Local workspace** | `read` | `read_file` (max 200 lines / 16 KiB), `list_dir` (max 100), `grep_files` (max 40 matches) |
+| **Local workspace** | `confirm` | `shell_exec` (30 s timeout, 16 KiB output cap) and `write_file` — always require explicit approval |
+| **Web (read-only)** | `read` | `web_search` and `web_fetch` (plain-text extraction, 256 KiB download cap, 15 s timeout, cancelable with `Esc`) |
+| **Desktop helpers** | intent-routed | Extra desktop/productivity tools (calculator, time, audio, media, display, notes, reminders, clipboard write, open URL, network status) |
+
+### Built-in safety boundaries
+
+- **Refused MCP actions**: there is no MCP tool that executes arbitrary shell commands, formats disks, installs the OS, writes kernel partitions, ends the session, or touches profile archives.
+- **Path & credential protection**: local workspace file tools refuse sensitive paths including `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gh/`, `/etc/shadow`, `/etc/passwd`, `/etc/sudoers`, and `*.nmconnection` (checked both before and after symlink resolution via `canonicalize_best_effort`). MCP `view_open` also refuses agent `auth.json`, Hayato Connect keys/devices, Spotify tokens, and browser profiles; `desktop_screenshot` refuses to capture when a sensitive title is focused.
+- **SSRF protection (`web_fetch`)**: only public `http://` and `https://` URLs are allowed. Localhost and private suffixes (`.localhost`, `.local`, `.internal`, `.home.arpa`), non-canonical IP literals (hex, octal, single-integer), loopback, RFC1918 private, link-local, CGNAT (`100.64.0.0/10`), multicast, unspecified, documentation, and IPv4-mapped IPv6 addresses are blocked — verified both syntactically and after DNS resolution.
+- **Untrusted data tagging**: clipboard reads, window titles, and task outputs carry `[untrusted content ...]` and `"provenance": "untrusted"`.
+- **Audit log**: every MCP call is appended to `~/.local/state/hayato/mcp.log` (timestamp, tool, tier, outcome, latency — never arguments).
+
+> [!WARNING]
+> MCP permission tiers govern Hayato's desktop tools, **not** an external coding agent's own shell. Configure permission prompts inside OpenCode/Claude Code if you want extra guardrails for shell commands.
